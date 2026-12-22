@@ -40,8 +40,8 @@ make scrutiny-check       # 等价于全部巡检
 `checks/scrutiny/` 下，本地运行时放在本目录。
 
 开发时使用 [Staros-Labs/scrutiny](https://github.com/Staros-Labs/scrutiny) 分支。
-Hub/Spoke 部署中的 Web 与 collector 必须使用同一发布版本；Docker 镜像固定为
-`ghcr.io/starosdev/scrutiny:<版本>-web` / `<版本>-collector`，裸机二进制按发布页的
+Hub/Spoke 部署中的 Web 与 collector 必须使用同一发布版本；Scrutiny 自身的 Docker 镜像固定为
+GHCR 上 `starosdev/scrutiny` 的 `<版本>-web` / `<版本>-collector` 标签，裸机二进制按发布页的
 `SHA256SUMS.txt` 校验后再替换。若所有 collector 同时停止更新，先比较服务端与 collector
 的 `--version` 输出，再检查 Agent 日志中的 API/JSON 兼容错误。
 

@@ -3,7 +3,8 @@
 > 核实日期：2026-08-29  
 > 对象文档：[collection-service-dependency-extensibility-assessment.md](collection-service-dependency-extensibility-assessment.md)  
 > 方法：对照当前源码逐条核实评估文档的事实性声明，并在此基础上修订演进方向。  
-> 本文不含未验证的推断；所有结论均附代码证据。
+> 本文不含未验证的推断；所有结论均附代码证据。  
+> 历史说明：文中引用的 Go 源码、Collector 镜像与 Compose 文件均已删除；插件现在只在 DSH 宿主中运行，见 [DSH Desktop 运行手册](ops-deployment-backup-upgrade-rollback.md)。
 
 ## 核实结论总览
 
@@ -21,7 +22,7 @@
 | 4 | JSONL 事件为 module_start/target_start/check/note/target_end/module_end 六类，check 无服务实体字段 | 属实 | `lib/check-jsonl.sh:30-93`；`internal/contract/jsonl.go:54-123` default 拒绝未知类型；check 字段为 collectorTarget/checkId/status/label/message |
 | 5 | nodes[].observability 是显式 selector 绑定，用于限制只读查询范围 | 属实 | `internal/model/types.go:41-53`；`docs/collector-api.md:62-63` Collector 拒绝未登记 selector、不接受任意查询表达式 |
 | 6 | Collector 启动时读取一次 inventory，同一快照传给 Queue/API/Scrutiny/Protection/Observability，无热重载 | 属实 | `cmd/collector/main.go:37` 单次 Load，`:55-71` 依次注入各组件；全仓库无 watcher/reload/SIGHUP 代码 |
-| 7 | inventory.yaml、check.sh、lib/、checks/ 打进 Collector 镜像，容器根文件系统只读 | 属实 | `web/deploy/collector.Dockerfile:23-26`；`web/docker-compose.yml:21` `read_only: true` |
+| 7 | inventory.yaml、check.sh、lib/、checks/ 打进 Collector 镜像，容器根文件系统只读 | 属实 | 当时的 collector Dockerfile 第 23–26 行；生产 Compose 文件第 21 行 `read_only: true`（均已删除） |
 | 8 | Edge 只有 from、to、kind、label | 属实 | `internal/model/types.go:55-60`，恰好四字段 |
 | 9 | Node 混合物理宿主、虚拟客体、集群和逻辑服务 | 属实 | 核实时的站点 `inventory.yaml`：PVE 宿主与 OpenWrt（物理）、fnOS 等经 `kind: virtual` edge 挂在 PVE 下、k3s 集群（address 为网段）、Scrutiny 逻辑服务（address 为域名）；对应示例见 `inventory.example.yaml` 的 `lab-pve`/`lab-router`、`lab-nas`、`k3s`、`smart` |
 | 10 | x/y 坐标由 inventory 人工提供 | 属实 | `internal/model/types.go:39-40` `X/Y int`；`inventory.yaml` 每个节点手写 `x:`/`y:` |

@@ -16,24 +16,24 @@
 插件包 resources/                  # 构建时由 scripts/sync-resources.js 从仓库根复制
   inventory.yaml                   # 默认模板，来自仓库根 inventory.example.yaml（虚构示例）
   check.sh  lib/  checks/          # 巡检脚本与 shell 库；不含 checks/*/*.conf
-dataDir/                           # DSH_HOME/nestwatch 或 /data/nestwatch（持久卷）
+dataDir/                           # $DSH_HOME/nestwatch（默认 ~/.dsh/nestwatch）
   collector.db                     # SQLite（schema homelab-inspector v1）
   workspace/
     inventory.yaml                 # 真实站点配置（首次用模板初始化，可视化编辑写这里，升级不覆盖）
-    check.sh  lib/  checks/        # 每次启动从插件资源/镜像同步，升级即生效
+    check.sh  lib/  checks/        # 每次启动从插件资源同步，升级即生效
     checks/<module>/*.conf         # 由 inventory 生成，保存配置时重写
     checks/fnos/systemd-ignore.conf      # 手写忽略规则（可选），仓库只提供 *.conf.example
     checks/scrutiny/ignored-devices.conf
 ```
 
-仓库只提交虚构的 `inventory.example.yaml`；真实 inventory、忽略规则、部署 `.env` 与验证证据保存在
+仓库只提交虚构的 `inventory.example.yaml`；真实 inventory、忽略规则与验证证据保存在
 私有配置库。在源码仓库直接运行根入口（`make check`、`./check.sh`、`mise run inventory-*`）时，
 真实清单放在仓库根 `inventory.yaml`，生成的 conf 也写在仓库内，两者都被 `.gitignore` 忽略。
 
 - 引擎启动：`prepareWorkspace()` 同步脚本 → 首次复制模板 inventory → 生成 conf →
   以 `workspace/` 为 repoRoot 打开快照、队列与执行器。
-- 容器：`NESTWATCH_REPO_ROOT=/app` 提供只读脚本源；workspace 落在持久卷，兼容只读根。
-- 桌面：未配置 `repoRoot` 时默认使用包内 `resources/`；workspace 落在 `$DSH_HOME/nestwatch`。
+- DSH Desktop 与 DSH Web：未配置 `repoRoot` 时默认使用包内 `resources/`；workspace 落在
+  `$DSH_HOME/nestwatch`。插件只在 DSH 宿主中运行，没有容器部署。
 
 ## 配置 API（Typert Remote）
 
@@ -65,4 +65,4 @@ dataDir/                           # DSH_HOME/nestwatch 或 /data/nestwatch（�
 - 可视化配置是 NestWatch 内部配置写，不是设备写操作；不改变 Agent 只读边界。
 - 字段级错误目前来自服务端校验消息（单条），表单定位到分区的精度有限。
 - 保护任务/连线的表单为结构化编辑，复杂字段（如多来源 provider 细节）仍建议用 YAML。
-- 未验证：桌面真机安装、`docker-smoke`、真实设备巡检、生产旧库迁移。
+- 未验证（2026-12-05）：桌面真机安装、真实设备巡检、生产旧库迁移。当时列出的容器冒烟已随容器部署删除。

@@ -205,7 +205,7 @@ check_host() {
   begin_target "$host" "$loc"
 
   local out
-  if ! out="$(printf '%s\n' "$REMOTE_SCRIPT" | ssh $SSH_OPTS "$host" 'sh -s' 2>/dev/null)"; then
+  if ! out="$(printf '%s\n' "$REMOTE_SCRIPT" | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes $SSH_OPTS "$host" 'sh -s' 2>/dev/null)"; then
     mark 2 "ssh" "无法连接或采集失败"
     TARGET_ERROR="ssh_unreachable"
     end_target

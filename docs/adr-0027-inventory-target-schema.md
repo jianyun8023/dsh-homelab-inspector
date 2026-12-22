@@ -189,8 +189,9 @@ CI 先执行 `generate --check`（不覆盖）和现有 inventory 加载校验�
 
 ### 阶段 4：部署边界
 
-生成、校验和提交属于开发/CI；生产部署仍须由人工运行既有 `mise run verify` 与
-`mise run deploy`，本 ADR 不授权自动部署或任何设备写操作。Collector 当前启动时
+生成、校验和提交属于开发/CI；生产部署仍须由人工运行既有 `mise run verify` 后再执行
+（当时是 Compose 部署脚本；容器部署删除后改为按运行手册在 DSH Desktop 安装插件），本 ADR
+不授权自动部署或任何设备写操作。Collector 当前启动时
 只加载一次 inventory；生成后的文件必须与同一提交中的 inventory 一起打包，禁止跨版本
 混用。
 

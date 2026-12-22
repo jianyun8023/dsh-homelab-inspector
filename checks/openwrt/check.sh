@@ -191,7 +191,7 @@ check_host() {
   nestwatch_target_start "$host" "$loc"
 
   local out
-  if ! out="$(printf 'WG_STALE=%s\n%s\n' "$WG_STALE_S" "$REMOTE_SCRIPT" | ssh $SSH_OPTS "$host" 'sh -s' 2>/dev/null)"; then
+  if ! out="$(printf 'WG_STALE=%s\n%s\n' "$WG_STALE_S" "$REMOTE_SCRIPT" | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes $SSH_OPTS "$host" 'sh -s' 2>/dev/null)"; then
     mark 2 "ssh" "无法连接或采集失败" "ssh" "ssh_unreachable"
     return
   fi

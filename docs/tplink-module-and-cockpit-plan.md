@@ -2,6 +2,11 @@
 
 > 本文档是交给实施者（人或 AI）的完整交接材料，包含已实机验证的事实、改动清单、
 > 约束和验收标准。实施时以仓库当前源码为准复核文中行号（行号可能漂移，符号名不会）。
+>
+> 历史说明：文中的 Go 采集器、collector 镜像与 Compose 部署均已删除。TP-Link 采集现在由插件内的
+> `scripts/tplink-collector.js` 完成，插件只在 DSH 宿主中运行；当前做法见
+> [checks/tplink/README.md](../checks/tplink/README.md) 与
+> [DSH Desktop 运行手册](ops-deployment-backup-upgrade-rollback.md)。
 
 ## 1. 目标
 
@@ -129,7 +134,7 @@ Go 采集器 `cmd/tplink-collector`（纯标准库，无第三方 Go 模块）�
 - 确认 `internal/inventory` 校验与 `/v1/inventory` 输出透传该字段；补/改单测。
 - 不改 projection，不动 JSONL 契约。
 
-### 3.5 部署（`web/deploy/collector.Dockerfile` + `web/docker-compose.yml`）
+### 3.5 部署（当时的 collector Dockerfile 与 Compose 文件，均已删除）
 
 - Dockerfile：
   - 多阶段构建编译 Go 二进制 `nestwatch-tplink`，`COPY checks ./checks`；
@@ -167,7 +172,7 @@ Go 采集器 `cmd/tplink-collector`（纯标准库，无第三方 Go 模块）�
 4. 根 `./check.sh`：tplink FAIL 不阻塞其它模块。
 5. `go test ./...`（Edge label 相关）通过。
 6. `mise run build && mise run test` 通过。
-7. `mise run docker-smoke` 通过（Dockerfile/compose 有变更）。
+7. 当时的容器冒烟通过（Dockerfile/Compose 有变更；容器部署现已删除）。
 8. `git status` 无任何凭据文件。
 
 ## 6. 后续 UI 演进上下文（供下阶段参考，本期不实施）

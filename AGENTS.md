@@ -16,25 +16,24 @@
 
 ## 项目目标与权限边界
 
-本项目（NestWatch）是以 DeepSeek Harness 为宿主的 Homelab 外部管控中枢。优先完成“观察真实状态 → 诊断 → 触发只读巡检 → 验证结果 → 保留审计依据”的闭环，以及开发态 Agent 产生可审查变更的自主进化闭环。驾驶舱和视觉迭代应服务于这些目标或明确的运维需求。
+本项目（NestWatch）是以 DeepSeek Harness 为宿主的 Homelab 外部管控中枢，以插件形式安装进 DSH（生产为 DSH Desktop 的 `desktop` profile），采集、存储、投影与界面全部在 DSH 宿主进程内运行，没有容器部署或独立采集服务。优先完成“观察真实状态 → 诊断 → 触发只读巡检 → 验证结果 → 保留审计依据”的闭环，以及开发态 Agent 产生可审查变更的自主进化闭环。驾驶舱和视觉迭代应服务于这些目标或明确的运维需求。
 
-- **生产运行态 Agent**：使用 `homelab-readonly` preset，仅开放已登记的 Homelab 只读工具和 Web Search。不得加入 Shell、文件编辑、Web Fetch、子 Agent 或后台作业能力。边界由 `web/packages/harness/cordis.prod.yml`、`cordis.bundle.yml` 中的 preset 和对应测试共同维护。
+- **运维 Agent**：使用插件 bundle（`web/packages/harness/cordis.bundle.yml`）中的 `homelab-readonly` preset，只有 persona、仅搜索的 Web Search 和已登记的 Homelab 只读工具。不得加入 Shell、文件编辑、Web Fetch、子 Agent、Agent Team 或后台作业能力；边界由该 preset 与 `test/harness.test.js` 的 preset 测试维护。这是 preset 级边界而不是整机锁定：用户 profile 中的其它 preset 仍有完整工具，Homelab 运维会话必须选择 `homelab-readonly`。bundle 只声明宿主插件与两个受限 preset，不得禁用或改写宿主的其它插件。
 - **开发态 Agent**：在仓库中修改代码，使用 `cordis.dev.yml` 开发配置。Harness 自主迭代须完成构建、测试及必要的浏览器验证，默认止于可审查变更，不包含自行部署生产。
 - **基础设施写操作**：重启服务、修改设备配置、恢复备份和自动修复尚未授权。扩展前须先设计并获得用户确认，包含类型化动作与目标白名单、审批、前置条件、超时、幂等、执行后验证、审计及回退；不得暴露任意 Shell 作为生产控制接口。
 - **人工确认入口**：驾驶舱可以确认/取消确认异常，这是 NestWatch 内部状态更新，不改变原始异常级别和健康真值，也不代表允许设备写操作；生产 Agent 不得获得该确认工具。
 - `web/packages/harness/src/diagnosis.js` 只有诊断契约，不是已上线的生产模型诊断入口。
 
-### 宿主边界（Phase 4 之后）
+### 宿主边界
 
-采集器并入插件后，**Harness 宿主进程本身持有 SSH 私钥、kubeconfig 和子进程执行能力**：引擎在宿主内执行 `checks/<module>/check.sh`，并由这些脚本调用 `ssh` / `kubectl` / 设备 HTTP API。这是相对“独立 Collector 容器”的实质边界变化，接受它的前提是下列缓解同时成立：
+插件运行在 DSH 宿主进程内（DSH Desktop 以登录用户身份运行），**宿主进程持有 SSH 私钥、kubeconfig 和子进程执行能力**：引擎执行 `checks/<组件>/check.sh` 与固定的只读备份命令，由它们调用 `ssh` / `kubectl` / 设备 HTTP API，使用当前用户的 `~/.ssh` 与 kubeconfig。没有容器隔离，因此下列约束必须同时成立：
 
-- 凭据单独目录只读挂载（`${SSH_DIR}` → `/home/harness/.ssh:ro`、`${KUBECONFIG_FILE}` → `/home/harness/.kube/config:ro`），只由引擎模块在子进程环境中读取；模型工具、RPC 与浏览器都不可达。
 - 子进程只执行插件内固定的脚本：由 inventory 组件推导出的 `checks/<组件>/check.sh`，以及 `src/collector/sources/backups.ts` 中按 provider 固定的只读备份脚本。参数只来自 inventory 校验过的 module/target，以及经 `src/collector/protection-params.ts` 按 provider 严格校验的 `protectionJobs[].params` 与覆盖对象 id；这些值以位置参数（`set -- '<quoted>'`）或 argv 传入，不拼进脚本正文。SSH alias 与 kubectl context 必须匹配 `SOURCE_PATTERN`，不能以 `-` 开头。不存在接受模型传入任意命令的接口。
-- 生产模型工具集不变：仍只有 Homelab 只读工具与 Web Search，没有 Shell、文件、编辑、子 Agent、后台作业。
-- 子进程能力不暴露为 Typert Remote 或 Agent 工具；网关只提供只读投影、只读诊断和只读巡检入队。
-- 生产容器保留只读根文件系统、非 root（`10002:10001`）、`cap_drop: [ALL]`、`no-new-privileges`；只读根下唯一例外是一次性 `volume-init` 的卷权限初始化。
+- SSH 一律 `BatchMode=yes` 与 `StrictHostKeyChecking=yes`：巡检脚本把这两个选项放在可覆盖的 `SSH_OPTS` 之前（ssh 取第一次出现的值），备份来源由 `sshArgs` 固定传入；用户 `~/.ssh/config` 与 `SSH_OPTS` 都不能放宽。`test/registry.test.js` 守护该约束。
+- 凭据不经模型、RPC 或浏览器可达：TP-Link 密码经 DSH 凭据服务只注入 TP-Link 脚本，其它脚本按组件环境变量白名单运行。
+- `homelab-readonly` preset 的工具集只有 Homelab 只读工具与 Web Search；子进程能力不暴露为 Typert Remote 或 Agent 工具，网关只提供只读投影、只读诊断和只读巡检入队。
 
-如果将来要突破以上任一条（例如把子进程或凭据读取暴露给模型、允许任意命令），必须先重新设计并取得用户确认。
+如果将来要突破以上任一条（例如把子进程或凭据读取暴露给模型、允许任意命令、在其它 preset 中挂载 Homelab 工具），必须先重新设计并取得用户确认。
 
 ## 架构与代码入口
 
@@ -48,7 +47,7 @@
        → Scrutiny、Prometheus/Loki、Backup & Sync 来源
 ```
 
-Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与界面；Bash/POSIX sh 负责异构设备巡检。`/v1` Unix Socket API、Go Collector 与 collector 容器已删除，历史留在 git。
+Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与界面；Bash/POSIX sh 负责异构设备巡检。`/v1` Unix Socket API、Go Collector、collector 容器与容器部署（Compose、镜像、生产 profile）都已删除，历史留在旧仓库。
 
 | 路径 | 职责 / 修改入口 |
 | --- | --- |
@@ -71,7 +70,7 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `web/packages/harness/src/client/` | React 驾驶舱、projection store、RPC 白名单与展示组件 |
 | `web/packages/harness/test/`、`scripts/browser-acceptance.js` | Harness 单元/边界测试、采集引擎测试与浏览器验收 |
 | `tests/`、`web/tests/` | 根巡检入口与 JSONL 契约测试 |
-| `web/docker-compose*.yml`、`web/deploy/` | 单服务容器、Host 信任冒烟、镜像与部署脚本 |
+| `web/packages/harness/scripts/pack-bundle.js` | 打包插件 bundle `web/dist/homelab-harness-<version>.tgz` |
 | `docs/` | 设计与运维说明（示例使用虚构站点） |
 
 ## 修改规则
@@ -117,11 +116,9 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `mise run test` | Harness 单元/边界测试、JSONL 契约与根巡检入口测试 |
 | `mise run inventory-dry-run` / `inventory-write` / `inventory-check` | 预览 / 写入 / 校验目标清单（依赖 `mise run build` 产物） |
 | `mise run test-ui` | Playwright 桌面与手机验收；依赖本机 Chrome，可用 `PLAYWRIGHT_CHROME_PATH` 指定 |
-| `mise run docker-smoke` | 单服务镜像构建、容器启动、token 登录、Host 信任与引擎 schema 冒烟 |
 | `mise run scan-site-data` | 站点数据与密钥扫描 |
 | `mise run verify-ci` | 静态检查、站点数据扫描、build、test；不含浏览器验收 |
 | `mise run verify` | 部署前完整门禁：静态检查、站点数据扫描、build、test、test-ui |
-| `mise run deploy` | 同步 Compose、增补远端 `.env` 缺失键并启动；需显式设置 `NESTWATCH_DEPLOY_HOST` 与 `NESTWATCH_DEPLOY_DIR`；不拉镜像、不执行门禁 |
 | `make check` / `make openwrt-check` | 真实全量 / 单模块巡检 |
 | `./checks/openwrt/check.sh lab-router` | 真实单目标巡检；加 `--format=jsonl` 可验证 JSONL 模式 |
 
@@ -130,22 +127,20 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 - **纯文档**：核对路径、命令、事实依据与 diff，不必运行构建或设备巡检。
 - **采集引擎、共享契约或 Harness**：至少运行 `mise run build` 和 `mise run test`。
 - **UI 交互、布局或视觉结果**：追加 `mise run test-ui`，新增交互应补充对应桌面/手机断言。
-- **容器、Host 信任、原生依赖或部署配置**：追加 `mise run docker-smoke`；本机 Docker 不可用时必须记录为未验证，不得伪造通过。
+- **插件打包或安装配置**（`package.json` 的 `files`/`dsh` 字段、`cordis.bundle.yml`、`scripts/pack-bundle.js`、`sync-resources.js`）：打包后检查 tarball 内容（`lib/`、`resources/`、无 `.conf`、无站点数据），并在 DSH Desktop 中安装验证引擎启动；无法安装时记录为未验证。
 - **巡检脚本**：对修改脚本执行 `bash -n`；对模块清单全部真实目标验证文本/JSONL；临时调整阈值验证 WARN/FAIL，并确认根入口不会短路。设备不可达或无法执行时，明确列出未验证项，不能用 fixture 替代真机结论。
 - **inventory / 生成器**：先 `mise run build`（生成 `lib/collector`），再执行 `mise run inventory-check`。
 
-CI 配置以 `.github/workflows/verify.yml` 和 `publish-images.yml` 为准（只发布 harness 镜像，镜像内只有示例清单）。部署前完整门禁需单独执行，`deploy` 不会代跑；验证失败不得推进部署。常规迭代无需额外生成报告和截图归档，按里程碑或用户要求记录证据即可。
+CI 配置以 `.github/workflows/verify.yml` 为准，不发布镜像。安装到 DSH Desktop 前先跑完整门禁 `mise run verify`；验证失败不得安装。常规迭代无需额外生成报告和截图归档，按里程碑或用户要求记录证据即可。
 
 ## 凭据与部署
 
 - 不提交密钥、密码、模型凭据、kubeconfig 或含秘密的输出；inventory 只存声明性配置。
-- SSH alias 来自既有配置，`known_hosts` 只读挂载；生产保持 `BatchMode yes` 和 `StrictHostKeyChecking yes`，不得关闭主机密钥校验。
-- 采集引擎以 harness 用户（uid `10002`、gid `10001`）在容器内执行 `ssh` / `kubectl`，因此 `SSH_DIR` 与 kubeconfig 必须对该 uid 可读（`chown -R 10002:10001`，私钥 `0600`、`known_hosts` `0644`）；不要为了绕过权限校验放宽挂载或主机密钥校验。
-- 凭据只注入 Harness 宿主进程的引擎；模型凭据（`DEEPSEEK_API_KEY`）与采集凭据分开注入。Harness 不得挂载 Docker Socket 或不必要的源码。
-- Harness 保持非 root、只读根文件系统、最小 capability；一次性 `volume-init` 的卷权限初始化例外以 Compose 为准。
-- `collector-data` 卷挂到 `/data/nestwatch`，`volume-init` 负责把该卷与 `harness-data` 都 chown 给 `10002:10001`。本版本不能读取 NestWatch 旧库：从旧部署切换时使用新的数据卷，旧卷保留不删，由维护者转换并导入原有配置（见 `docs/component-model.md`）。
-- Compose 默认绑定 `127.0.0.1:3080`；非 localhost 浏览器入口需要 TLS。不得直接向公网暴露 Harness，任何公网入口必须先完成认证设计。具体主机、地址、认证与历史证据查阅运行文档，不能从配置推断当前部署状态。
-- 生产使用明确的镜像提交标签或 digest；升级、数据卷备份/恢复和回滚按部署 runbook 执行，不自动清除数据卷。
+- 部署方式只有插件 bundle：`mise run build` 后用 `scripts/pack-bundle.js` 打包，完全退出 DSH Desktop，再用应用自带 CLI `dsh plugin --profile desktop add <tgz>` 安装（或在应用 设置 → 插件 中添加）。不使用 Docker、Compose 或镜像。
+- 数据在 `$DSH_HOME/nestwatch`（默认 `~/.dsh/nestwatch`）：`collector.db` 与 `workspace/`。数据库不兼容 NestWatch 旧库；从旧版本切换时退出应用，把旧目录整个移走备份，再把转换好的配置放进新 `workspace/`。不得删除用户数据目录。
+- TP-Link 密码用 DSH 凭据引用 `NESTWATCH_TPLINK_PASSWORD`；Prometheus/Loki/Grafana 与调度开关等设置从宿主进程环境读取，DSH 启动时会加载 `$DSH_HOME/.env`。模型凭据由 DSH 自身管理，与采集凭据分开。
+- 宿主机需要巡检脚本用到的 `bash`、`ssh`、`kubectl`、`jq`、`curl`、`dig` 与 PATH 上的 `node`；SSH 使用当前用户的配置与 `known_hosts`，不得为了让巡检通过而关闭主机密钥校验。
+- DSH Web 入口默认只监听本机；非 localhost 浏览器入口需要 TLS，不得直接向公网暴露，任何公网入口必须先完成认证设计。具体主机、地址与历史证据查阅私有配置库，不能从配置推断当前部署状态。
 
 ## 文档导航与交付
 
@@ -157,6 +152,6 @@ CI 配置以 `.github/workflows/verify.yml` 和 `publish-images.yml` 为准（�
 - [docs/verification-plan.md](docs/verification-plan.md)：全面验证计划与覆盖矩阵（含未覆盖项与前置条件）。
 - [docs/autonomous-evolution-loop.md](docs/autonomous-evolution-loop.md)：开发态 UI 迭代与证据归档。
 - [docs/dns-control-plane.md](docs/dns-control-plane.md)、[docs/protection-control-plane.md](docs/protection-control-plane.md)：领域语义与采集依据。
-- [docs/ops-deployment-backup-upgrade-rollback.md](docs/ops-deployment-backup-upgrade-rollback.md)：部署、备份、升级和回滚流程。
+- [docs/ops-deployment-backup-upgrade-rollback.md](docs/ops-deployment-backup-upgrade-rollback.md)：DSH Desktop 安装、备份、升级和回滚流程。
 
 提交使用 Conventional Commits，例如 `fix(collector): preserve anomalies on target error`。交付或 PR 说明实际修改、已执行验证、未执行的实时检查及原因；只有验证完成才能登记为完成，且保留本地、fixture 或真机证据的环境边界。

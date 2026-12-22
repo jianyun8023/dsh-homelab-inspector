@@ -398,126 +398,49 @@ test('活动任务阻止重复触发，状态同步失败后继续重试', async
   stop()
 })
 
-/** 读取 composition 中被显式 `disabled: true` 的行 id。 */
-function disabledIds(file) {
-  const ids = new Set()
-  let currentId = null
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const idMatch = line.trimStart().match(/^- id: (.+)$/)
-    if (idMatch) {
-      currentId = idMatch[1].trim()
-      continue
-    }
-    if (currentId && /^\s+disabled: true\s*$/.test(line)) ids.add(currentId)
-  }
-  return ids
+/** bundle 中某个 preset 的声明段：从它的 `- id:` 行到下一个顶层 preset。 */
+function presetSection(bundle, id) {
+  const start = bundle.indexOf(`    - id: ${id}\n`)
+  assert.notEqual(start, -1, `bundle 应声明 ${id}`)
+  const next = bundle.indexOf('\n    - id: ', start + 1)
+  return bundle.slice(start, next === -1 ? undefined : next)
 }
 
-test('生产 profile 显式禁用 base 工具能力行，维持只读边界', () => {
-  // base profile 注册的模型可控能力工具；生产必须逐行禁用 Shell、文件、编辑、
-  // Web Fetch、子 Agent 和后台作业，Web Search 是唯一明确放行的外部能力。
-  // web-search-deepseek 自 2026-09-19 起作为搜索 provider 启用，不再属于禁用清单。
-  // 0.1.5 起模型工具由 agent preset 挂载：tool-web 在 host 层保持禁用，
-  // 由 homelab-readonly preset 以仅搜索配置恢复（见下方 Web Search 测试）。
-  const banned = [
-    'bash-sandbox', 'pwsh-sandbox', 'shell-env', 'tool-bash', 'tool-pwsh',
-    'tool-fs', 'tool-fs-search', 'tool-skill', 'skill-filesystem',
-    'tool-jobs',
-    'tool-subagent', 'tool-subagent-fork', 'tool-subagent-control',
-    'tool-workflow', 'tool-web',
-    // 0.3 新增：Agent Team 与进程内子 Agent provider。
-    'agent-team', 'tool-agent-team', 'subagent-spawn-in-process', 'subagent-fork-in-process'
-  ]
-  const prod = disabledIds(new URL('../cordis.prod.yml', import.meta.url))
-  for (const id of banned) assert.ok(prod.has(id), `生产 profile 应禁用 ${id}`)
-  // 除已被禁用的 hmr/client-hmr 和依赖 shell 服务的 permission-presets 外，
-  // 生产 profile 不应再出现任何未登记的禁用行。
-  const allowed = [
-    'hmr', 'client-hmr', 'permission',
-    // 0.2.1 起 shipped preset 以显式声明行提供，生产逐个禁用；0.3 新增 preset-chat。
-    'preset-standard', 'preset-chat', 'preset-ptc', 'preset-minimal', 'preset-cordis'
-  ]
-  const unexpected = [...prod].filter((id) => !allowed.includes(id) && !banned.includes(id))
-  assert.deepEqual(unexpected, [])
+/** preset 段内挂载的插件包名。 */
+function presetPlugins(section) {
+  return [...section.matchAll(/^\s+name: '([^']+)'$/gm)].map((match) => match[1])
+}
 
-  // 开发 profile 保留完整能力，不受只读边界影响。
-  const dev = disabledIds(new URL('../cordis.dev.yml', import.meta.url))
-  for (const id of banned) assert.equal(dev.has(id), false, `开发 profile 不应禁用 ${id}`)
+const bundleSource = fs.readFileSync(new URL('../cordis.bundle.yml', import.meta.url), 'utf8')
+
+test('只读运维 preset 只挂载 persona、仅搜索的 Web 与 Homelab 只读工具', () => {
+  // 插件运行在 DSH Desktop 等宿主中，只读边界由这个 preset 承担：会话选择它时，
+  // 模型只能看到下面这些工具，没有 Shell、文件、编辑、Web Fetch、子 Agent 或后台作业。
+  const section = presetSection(bundleSource, 'preset-homelab-readonly')
+  assert.deepEqual(presetPlugins(section), [
+    '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-persona', '@deepseek-ai/dsh-tool-web', '@homelab/harness/tools'
+  ])
+  assert.match(section, /- id: tool-web\n\s+name: '@deepseek-ai\/dsh-tool-web'\n\s+config:\n\s+search: true\n\s+fetch: false\n\s+searchTimeoutMs: 60000/m)
+  assert.doesNotMatch(bundleSource, /fetch: true/)
+  assert.doesNotMatch(section, /dsh-tool-bash|dsh-tool-pwsh|dsh-tool-fs|dsh-subagent|dsh-tool-workflow|dsh-tool-jobs|dsh-agent-team|dsh-tool-str-replace-editor|dsh-shell/i)
 })
 
-test('生产 profile 仅开启通用 Web Search，保持 Web Fetch 关闭', () => {
-  const prod = fs.readFileSync(new URL('../cordis.prod.yml', import.meta.url), 'utf8')
-  assert.match(prod, /^- id: web\n\s+config:\n\s+searchProvider: deepseek-official\n\s+fetchProvider: http/m)
-  assert.match(prod, /^- id: web-search-deepseek$/m)
-  assert.doesNotMatch(prod, /^- id: web-search-deepseek\n\s+disabled: true/m)
-  // host 层 tool-web 保持禁用；0.1.5 起模型工具由 preset 挂载。
-  assert.match(prod, /^- id: tool-web\n[\s\S]*?disabled: true/m)
-  // 0.1.2 起默认上报已启用插件包名/版本，生产显式关闭。
-  assert.match(prod, /^- id: plugin-package-inventory-deepseek\n\s+config:\n\s+enabled: false/m)
-
-  // homelab-readonly preset 以仅搜索配置恢复唯一允许的外部能力。
-  const bundle = fs.readFileSync(new URL('../cordis.bundle.yml', import.meta.url), 'utf8')
-  assert.match(bundle, /- id: tool-web\n\s+name: '@deepseek-ai\/dsh-tool-web'\n\s+config:\n\s+search: true\n\s+fetch: false\n\s+searchTimeoutMs: 60000/m)
-  assert.doesNotMatch(bundle, /fetch: true/)
+test('配置草稿 preset 只有 persona，不挂载任何工具', () => {
+  const section = presetSection(bundleSource, 'preset-homelab-config-draft')
+  assert.deepEqual(presetPlugins(section), ['@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-persona'])
 })
 
-test('生产 preset 名单只含 homelab-readonly，杜绝 preset 切换提权', () => {
-  // 0.2.1 的 registry 不扫描目录：默认实例指向 homelab-readonly，shipped
-  // preset 逐个禁用，preset 切换面板不存在自带 standard 等全能力备选。
-  const prod = fs.readFileSync(new URL('../cordis.prod.yml', import.meta.url), 'utf8')
-  assert.match(prod, /^- id: agent-preset-registry\n\s+config:\n\s+default: homelab-readonly/m)
-  for (const id of ['preset-standard', 'preset-chat', 'preset-ptc', 'preset-minimal', 'preset-cordis']) {
-    const presetId = id.slice('preset-'.length)
-    // 0.2.1 的 insert 行 patch 必须重述完整 config：只写 disabled 会被忽略。
-    assert.match(prod, new RegExp(
-      `^- id: ${id}\\n  name: '@deepseek-ai/dsh-agent-preset'\\n  config:\\n    id: ${presetId}\\n    order: \\d+\\n    plugins: \\[\\]\\n  disabled: true$`, 'm'))
-  }
-  const bundle = fs.readFileSync(new URL('../cordis.bundle.yml', import.meta.url), 'utf8')
-  assert.match(bundle, /- id: preset-homelab-readonly\n\s+name: '@deepseek-ai\/dsh-agent-preset'/m)
-
-  // preset 内联在 profile 中，镜像不再 COPY 目录，也不再依赖已移除的 roots 配置。
-  const dockerfile = fs.readFileSync(new URL('../../../deploy/harness.Dockerfile', import.meta.url), 'utf8')
-  assert.doesNotMatch(dockerfile, /app\/presets/)
-  assert.doesNotMatch(prod, /includeShippedRoot|includeUserRoot|^\s+roots:/m)
+test('bundle 只声明宿主插件与两个受限 preset，不修改宿主其它插件', () => {
+  // bundle 叠加在用户自己的 profile 上：不得禁用、改写或新增宿主的其它插件行。
+  const topLevel = [...bundleSource.matchAll(/^    - id: (\S+)$/gm)].map((match) => match[1])
+  assert.deepEqual(topLevel, ['homelab-harness', 'preset-homelab-readonly', 'preset-homelab-config-draft'])
+  assert.doesNotMatch(bundleSource, /disabled: true/)
 })
 
-test('生产 profile 不预置 MiniMax，模型凭据只从 Harness 环境读取', () => {
-  const prod = fs.readFileSync(new URL('../cordis.prod.yml', import.meta.url), 'utf8')
-  assert.doesNotMatch(prod, /^- id: llm\s*$/m)
-  assert.doesNotMatch(prod, /minimax/i)
-
-  const compose = fs.readFileSync(new URL('../../../docker-compose.yml', import.meta.url), 'utf8')
-  assert.match(compose, /DEEPSEEK_API_KEY: \$\{DEEPSEEK_API_KEY:-\}/)
-  assert.doesNotMatch(compose, /MINIMAX_API_KEY/)
-})
-
-test('开发 profile 与生产一致使用 DeepSeek 专用搜索 provider', () => {
+test('开发 profile 使用 DeepSeek 专用搜索 provider，不预置 MiniMax', () => {
   const dev = fs.readFileSync(new URL('../cordis.dev.yml', import.meta.url), 'utf8')
   assert.match(dev, /^- id: web\n\s+config:\n\s+searchProvider: deepseek-official/m)
   assert.doesNotMatch(dev, /minimax/i)
-  assert.doesNotMatch(dev, /web-search-minimax/)
-})
-
-test('生产 Compose 只有 harness 单服务，凭据只读挂载且复用历史数据卷', () => {
-  const compose = fs.readFileSync(new URL('../../../docker-compose.yml', import.meta.url), 'utf8')
-  assert.match(compose, /image: \$\{HARNESS_IMAGE:\?/)
-  assert.doesNotMatch(compose, /COLLECTOR_IMAGE|NESTWATCH_COLLECTOR_|collector-socket|^\s+collector:/m)
-  assert.doesNotMatch(compose, /:main\}/)
-  assert.doesNotMatch(compose, /:latest\}/)
-  assert.doesNotMatch(compose, /^\s+build:/m)
-  // 采集引擎在宿主进程内执行巡检：凭据只读挂载给 harness 用户，历史 DB 挂到 /data/nestwatch。
-  assert.match(compose, /\$\{SSH_DIR:\?[^}]*\}:\/home\/harness\/\.ssh:ro/)
-  assert.match(compose, /\$\{KUBECONFIG_FILE:\?[^}]*\}:\/home\/harness\/\.kube\/config:ro/)
-  assert.match(compose, /collector-data:\/data\/nestwatch/)
-  assert.match(compose, /chown -R 10002:10001 \/data/)
-  assert.match(compose, /user: "10002:10001"/)
-  assert.match(compose, /read_only: true/)
-  assert.match(compose, /cap_drop: \[ALL\]/)
-  assert.match(compose, /no-new-privileges:true/)
-
-  const build = fs.readFileSync(new URL('../../../docker-compose.build.yml', import.meta.url), 'utf8')
-  assert.match(build, /dockerfile: web\/deploy\/harness\.Dockerfile/)
-  assert.doesNotMatch(build, /collector\.Dockerfile/)
 })
 
 test('preset 通过包 id 引用 Homelab 工具，不依赖镜像绝对路径', () => {

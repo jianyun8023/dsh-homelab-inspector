@@ -67,7 +67,7 @@
 4. 测试：`mise run test` 增加对打包产物的冒烟（slot 注册、store 行为已有测试保留）。
 5. React 仍由 dsh client runtime 提供（`require('react')` 外部化，不打进 bundle）。
 
-约束：构建链变更不得破坏 `scripts/dev.js` 开发流和 `mise run docker-smoke`。
+约束：构建链变更不得破坏 `scripts/dev.js` 开发流和插件打包（`scripts/pack-bundle.js`）。当时的容器冒烟已随容器部署删除。
 
 ## 4. 第一档：拓扑驾驶舱（数据全部就绪，纯前端 + 已就绪 API）
 
@@ -168,8 +168,7 @@ NESTWATCH_TABLE_V1\t{"key":"clients","label":"下联设备",
 
 ## 8. 每档的统一交付标准
 
-1. `mise run build && mise run test` 全绿；动契约/存储时加 `go test ./...`；
-   动容器/部署加 `mise run docker-smoke`。
+1. `mise run build && mise run test` 全绿；动契约/存储时加 `go test ./...`。
 2. 浏览器验证（桌面 1440px + 手机 390px 视口）：打开驾驶舱、选节点、看详情、
    触发巡检、（第三档）拖时间轴——每步留截图证据。
 3. 真值自查清单：界面上每个数字都能指出数据来源（API 字段/契约行）；
@@ -246,7 +245,7 @@ Gitea 负责当前负责人、阻塞和 Issue 状态；长期复验证据保存�
 
 | Milestone | 状态 | 完成条件 |
 |---|---|---|
-| Cockpit M0 - 工程化 | 90% · 待独立复验 | esbuild/JSX、store、DEMO 门禁、浏览器验证与 docker-smoke 已通过；待 PR/独立复验 |
+| Cockpit M0 - 工程化 | 90% · 待独立复验 | esbuild/JSX、store、DEMO 门禁、浏览器验证与当时的容器冒烟已通过（容器部署现已删除）；待 PR/独立复验 |
 | Cockpit M1 - 真值驾驶舱 | 90% · 待真实环境核对 | 五图外壳、Overview/Nodes、双视口和错误状态已实现；待真实 Collector 逐字段核对与独立复验 |
 | Cockpit M2 - Metrics/Table | 等待契约评审 | 契约、存储、API、生产者、真机数值抽查 |
 | Cockpit M3 - Time Machine | 70% · 待浏览器验证 | 后端 `/v1/projections/{runId}` 与 Time Machine 页内 run 回放已实现；整舱模式替换、节点详情 at-time 与动态边真值来源待做 |

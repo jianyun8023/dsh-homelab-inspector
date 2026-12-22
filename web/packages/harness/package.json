@@ -1,6 +1,6 @@
 {
   "name": "@homelab/harness",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -54,10 +54,7 @@
     "scripts/profile.js",
     "scripts/tplink-collector.js",
     "scripts/inventory-gen.js",
-    "scripts/start-prod.js",
-    "scripts/production-profile.js",
     "cordis.bundle.yml",
-    "cordis.prod.yml",
     "lib/typert.remote-client.d.ts.map",
     "lib/collector/**/*.d.ts.map",
     "lib/collector/**/*.d.ts",
@@ -88,7 +85,6 @@
   },
   "scripts": {
     "dev": "node scripts/dev.js",
-    "start": "node scripts/start-prod.js",
     "build": "node scripts/sync-resources.js && tsc -p tsconfig.json && node scripts/build-typert.js && node scripts/build-client.js && node --check lib/tools.js && node --check lib/index.js && node --check lib/client.js && node --check scripts/browser-acceptance.js",
     "build:demo": "node scripts/sync-resources.js && tsc -p tsconfig.json && node scripts/build-typert.js && NESTWATCH_UI_DEMO=1 node scripts/build-client.js",
     "pretest": "pnpm run build",

@@ -2,7 +2,8 @@
 
 > 评估日期：2026-08-29  
 > 范围：当前 `inventory.yaml`、Go Collector、Bash/Go 采集模块、JSONL 契约及 DeepSeek Harness 驾驶舱。  
-> 本文描述仓库当前实现和建议演进方向，不代表已完成对应改造，也不代表已连接全部真实设备完成服务发现。
+> 本文描述仓库当前实现和建议演进方向，不代表已完成对应改造，也不代表已连接全部真实设备完成服务发现。  
+> 历史说明：文中的 Go Collector、Collector 镜像与容器部署均已删除；插件现在只在 DSH 宿主中运行，见 [DSH Desktop 运行手册](ops-deployment-backup-upgrade-rollback.md)。
 
 ## 结论
 
@@ -144,7 +145,7 @@ Collector 启动时读取一次 inventory，并将同一份内存快照传给：
 
 ### 生产部署
 
-`web/deploy/collector.Dockerfile`（Phase 4 已删除，历史引用）将以下内容直接复制进镜像：
+当时的 collector Dockerfile（Phase 4 已删除，容器部署随后也整体移除）将以下内容直接复制进镜像：
 
 - `inventory.yaml`
 - 根 `check.sh`

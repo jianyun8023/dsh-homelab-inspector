@@ -3,7 +3,7 @@ ifeq ($(MODULES),)
 $(error unable to derive check modules from inventory.yaml; run ./lib/check-modules.sh for details)
 endif
 
-.PHONY: check $(addsuffix -check,$(MODULES)) web-install web-dev web-build web-test web-docker-smoke
+.PHONY: check $(addsuffix -check,$(MODULES)) web-install web-dev web-build web-test
 
 # 巡检全部（统一入口保证 WARN/FAIL 不会阻断后续模块）
 check:
@@ -27,6 +27,3 @@ web-build:
 
 web-test:
 	mise run test
-
-web-docker-smoke:
-	mise run docker-smoke

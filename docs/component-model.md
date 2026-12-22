@@ -117,7 +117,7 @@ provider 名保持现值，保护记录以 `jobId` 为键，不受组件改名�
 这一版不兼容旧的 inventory 与数据库：
 
 - 引擎只接受 inventory v3。读到其它 `schemaVersion` 时进入显式错误状态，不加载、不改写 workspace 中的文件。
-- SQLite 重新从 schema v1 起编号，删除 v1→v6 的升级代码。数据目录里已有旧库（存在 `collector.db` 但 schema 不匹配）时，引擎报错并停止，不升级、不删除。旧历史留在旧部署的数据卷中，不导入新库。
+- SQLite 重新从 schema v1 起编号，删除 v1→v6 的升级代码。数据目录里已有旧库（存在 `collector.db` 但 schema 不匹配）时，引擎报错并停止，不升级、不删除。旧历史留在移走备份的旧数据目录中，不导入新库；切换步骤见[运行手册](ops-deployment-backup-upgrade-rollback.md)的“从 NestWatch 旧版本切换”。
 - 产品不附带 v2→v3 转换工具。切换由维护者一次性完成：新安装后，把原来维护的站点清单、忽略规则转换为 v3 并导入新 workspace，再用真实设备只读巡检核对。
 
 ## inventory schema v3
@@ -154,14 +154,14 @@ v2 不再受支持，转换方式见上文“不兼容与切换”。驾驶舱�
 
 - Node 启动时会把 SIGPIPE 和 SIGXFSZ 设为忽略。
 - DSH `dsh-subprocess-local` 在有用户 systemd 的 Linux 上走原生托管路径，由 Node runner 直接 `execve` 脚本。被忽略的信号处置在 `execve` 后会保留，所以脚本继承了 `SigIgn: 0x1001000`。
-- 在没有 systemd 的容器（生产镜像）和 macOS 上，它回退到 `child_process.spawn`。libuv 会重置处置，所以不受影响。
+- 在没有 systemd 的 Linux 环境（例如当时的生产容器，容器部署现已删除）和 macOS 上，它回退到 `child_process.spawn`。libuv 会重置处置，所以不受影响。
 - GitHub Actions runner 有 systemd，命中了原生路径：`yes a | head` 在 `head` 退出后没有被 SIGPIPE 终止，而是写出 `yes: standard output: Broken pipe`。
 - 巡检脚本里有 39 处 `cmd | head`、`| grep -q` 这类会提前关闭管道的写法，在这种环境下都会产生同样的噪音，长时间运行的上游进程也不会被及时终止。
 
 修复：
 
 - 根本修复在 DSH，`execve` 之前应恢复默认处置。已报告上游：[deepseek-harness#16300](https://github.com/deepseek-ai/deepseek-harness/discussions/16300)。上游修复发布并升级依赖后，删除本仓库这一侧的启动包装。
-- 本仓库这一侧：执行器无法得知 DSH 选择了哪条路径，所以在 Linux 上一律用 `env --default-signal=PIPE,XFSZ` 启动脚本（GNU coreutils 8.31 起支持，生产镜像与 CI 均满足），并新增契约测试。测试通过真实宿主 provider 运行脚本、读取 `/proc/self/status`，断言 SIGPIPE、SIGXFSZ 未被忽略。截断测试保持原样，它测的就是这条契约。
+- 本仓库这一侧：执行器无法得知 DSH 选择了哪条路径，所以在 Linux 上一律用 `env --default-signal=PIPE,XFSZ` 启动脚本（GNU coreutils 8.31 起支持，CI 满足；在 Linux 上运行 DSH 的宿主也需满足，macOS 上的 DSH Desktop 不经过这层包装），并新增契约测试。测试通过真实宿主 provider 运行脚本、读取 `/proc/self/status`，断言 SIGPIPE、SIGXFSZ 未被忽略。截断测试保持原样，它测的就是这条契约。
 
 **环境变量与凭据**：环境变量与凭据只按组件运行时声明转发，取代现在按脚本目录名匹配的 `moduleEnvPrefixes` 和 TP-Link 特例。
 

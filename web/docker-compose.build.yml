@@ -1,6 +1,0 @@
-# 本地 Docker 冒烟/开发构建覆盖；生产运行目录只需要 docker-compose.yml。
-services:
-  harness:
-    build:
-      context: ..
-      dockerfile: web/deploy/harness.Dockerfile

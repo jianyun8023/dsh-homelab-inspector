@@ -5,11 +5,13 @@ NestWatch（巢巡），工作台入口和文档中仍沿用这个名字。
 
 插件以 DeepSeek Harness（DSH）双端插件 `@homelab/harness` 分发。宿主内的
 `CollectorEngine` 使用 DSH 的定时器和子进程服务执行只读巡检，状态与历史保存在 SQLite。
-驾驶舱和只读 Agent 通过同一个 Typert 网关读取结果。详见[插件安装与运行](web/README.md)
+驾驶舱和只读 Agent 通过同一个 Typert 网关读取结果。插件只在 DSH 宿主中运行，没有容器部署，
+也没有独立的采集服务；生产是 DSH Desktop 的 `desktop` profile。详见[插件安装与运行](web/README.md)、
+[DSH Desktop 部署、备份、升级与回滚](docs/ops-deployment-backup-upgrade-rollback.md)
 和[采集引擎 API](docs/collector-api.md)。
 
-为兼容已有部署，环境变量前缀 `NESTWATCH_*`、容器数据目录 `/data/nestwatch` 和包名
-`@homelab/harness` 保持不变。
+环境变量前缀 `NESTWATCH_*`、数据目录名 `nestwatch`（`$DSH_HOME/nestwatch`）和包名
+`@homelab/harness` 沿用原名。
 
 ## 示例拓扑
 
@@ -48,14 +50,15 @@ DNS 上游、集群入口和存储依赖都在 inventory 中用显式连线登�
 
 - 插件构建时，`scripts/sync-resources.js` 把 `inventory.example.yaml` 打包为默认模板
   `resources/inventory.yaml`，不打包 `checks/*/*.conf`。
-- DSH 或容器运行时，真实清单位于 `<dataDir>/workspace/inventory.yaml`：首次启动用模板初始化，
+- 在 DSH 中运行时，真实清单位于 `$DSH_HOME/nestwatch/workspace/inventory.yaml`（默认
+  `~/.dsh/nestwatch/workspace/inventory.yaml`）：首次启动用模板初始化，
   之后由工作台「巡检配置」（`config-save`）维护，插件升级不覆盖。生成的 `checks/*/*.conf` 也在
   workspace；手写忽略规则 `checks/fnos/systemd-ignore.conf`、`checks/scrutiny/ignored-devices.conf`
   放在 workspace 对应目录，仓库只提供 `*.conf.example`。
 - 在源码仓库运行根入口（`make check`、`./check.sh`、`mise run inventory-*`）时，把真实清单放到
   仓库根 `inventory.yaml`，再运行 `mise run inventory-write` 生成目标清单。两者都已被
   `.gitignore` 忽略。
-- 真实 inventory、忽略规则、部署 `.env` 与验证证据保存在私有配置库。
+- 真实 inventory、忽略规则与验证证据保存在私有配置库。
 
 ## 目录结构
 
@@ -72,12 +75,11 @@ DNS 上游、集群入口和存储依赖都在 inventory 中用显式连线登�
 | [checks/nginx/](checks/nginx/README.md)   | nginx 反代网关健康巡检                     |
 | [checks/home-assistant/](checks/home-assistant/README.md)         | Home Assistant OS 健康巡检                 |
 | [checks/nut/](checks/nut/README.md)           | UPS 不间断电源（NUT）巡检                  |
-| [web/](web/README.md)           | DSH 插件、采集引擎、运维工作台与部署配置 |
+| [web/](web/README.md)           | DSH 插件、采集引擎、运维工作台与安装说明 |
 
 ## 快速开始
 
-安装到 DSH 时先在仓库根目录构建插件包。安装后从「巢巡」进入工作台，在「巡检配置」中把示例
-清单改成自己的站点。
+安装到 DSH 时先在仓库根目录构建插件包，产物为 `web/dist/homelab-harness-<version>.tgz`。
 
 ```sh
 mise install
@@ -85,6 +87,16 @@ mise run install
 mise run build
 mise exec -- node web/packages/harness/scripts/pack-bundle.js
 ```
+
+完全退出 DSH Desktop，用应用自带的 CLI 安装，再打开应用（也可以在 设置 → 插件 → 添加插件 中选择
+tarball）。安装后从「巢巡」进入工作台，在「巡检配置」中把示例清单改成自己的站点。
+
+```sh
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add <tgz>
+```
+
+宿主机需要的命令行工具、SSH 与凭据、环境变量和升级步骤见
+[运行手册](docs/ops-deployment-backup-upgrade-rollback.md)。
 
 以下命令供在源码仓库单独验证巡检脚本时使用，会访问真实设备。先把真实清单放到仓库根并生成目标清单：
 

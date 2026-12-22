@@ -1,6 +1,6 @@
 # 采集器并入 DSH 插件设计
 
-> 历史记录：本文描述 NestWatch 把 Go 采集器并入插件的过程，其中的 schema v6、迁移路径与 Go/TS 对拍资产已不再适用。当前数据库与升级约定见 [AGENTS.md](../AGENTS.md) 与 [组件模型设计](component-model.md)。
+> 历史记录：本文描述 NestWatch 把 Go 采集器并入插件的过程，其中的 schema v6、迁移路径、Go/TS 对拍资产与容器部署（Compose、镜像、容器冒烟与部署脚本）已不再适用。当前数据库与升级约定见 [AGENTS.md](../AGENTS.md) 与 [组件模型设计](component-model.md)，运行方式见 [DSH Desktop 运行手册](ops-deployment-backup-upgrade-rollback.md)。
 
 状态：**已实施（Phase 0–4 完成）**。本文保留方案与决策记录；最终架构、验证范围与
 未验证项见文末 §11，实施细节见 [collector-in-plugin-implementation.md](collector-in-plugin-implementation.md)。

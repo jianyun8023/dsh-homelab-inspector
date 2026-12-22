@@ -32,8 +32,8 @@
 ### 3. 构建、测试与浏览器验证
 
 ```sh
-mise run build      # Go + TypeScript + Typert 产物 + Browser Bundle
-mise run test       # Go 测试 + node 单元测试 + JSONL 契约测试
+mise run build      # TypeScript + Typert 产物 + Browser Bundle + 采集引擎产物
+mise run test       # node 单元/边界测试 + JSONL 契约测试 + 根巡检入口测试
 mise run test-ui    # Playwright 驱动本机 Chrome，桌面 1440×900 与手机 390×844 双视口验收
 ```
 
@@ -55,9 +55,10 @@ mise run test-ui    # Playwright 驱动本机 Chrome，桌面 1440×900 与手�
 ### 5. 失败门禁
 
 - CI（`.github/workflows/verify.yml`）在 push 与 PR 时执行 `mise run verify-ci`：
-  静态检查（`go vet`、全部 `check.sh` 的 `bash -n`）-> build -> test。
+  静态检查（全部 `check.sh` 与 shell 库、脚本的 `bash -n`）-> 站点数据扫描 -> build -> test。
   浏览器验收依赖本机 Chrome，不进 CI。
-- `mise run verify` 是部署前完整门禁（verify-ci + test-ui），由人在部署前手动执行；
+- `mise run verify` 是安装到生产 profile 前的完整门禁（verify-ci + test-ui），由人手动执行；
   Agent 会话内不要求执行。
-- 生产栈更新通过 `mise run deploy` 触发，它不执行 verify；构建、测试或浏览器验证
-  失败时不得进入部署流程，也不得以"先上线再修"绕过。
+- 生产是 DSH Desktop 的 `desktop` profile，由人按
+  [运行手册](ops-deployment-backup-upgrade-rollback.md)安装或升级插件，没有自动部署命令。构建、测试
+  或浏览器验证失败时不得安装到生产 profile，也不得以"先上线再修"绕过。

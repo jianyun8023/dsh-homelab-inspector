@@ -152,7 +152,7 @@ ack 是人工标记，只挂在未关闭的 anomaly occurrence 上，不改变 `
 
 ## Prometheus / Loki 查询
 
-引擎可选地直连 Prometheus 和 Loki；数据源地址与凭据只注入 Harness 容器环境，
+引擎可选地直连 Prometheus 和 Loki；数据源地址与凭据只来自 DSH 宿主进程环境（含 `$DSH_HOME/.env`），
 浏览器与 Agent 工具都不接触它们：
 
 ```text
@@ -214,7 +214,7 @@ collector/agent 日志流是另一组标签，不与磁盘 `host_id` 混用。Sc
 站点的主机标签，也不登记到任一节点。
 
 数据源迁移或标签变化后，只有重新验证新数据源命中才可改写 selector。端点地址与凭据只通过
-部署环境变量注入，不写入 inventory 或本仓库。
+DSH 宿主进程的环境变量注入，不写入 inventory 或本仓库。
 
 ## 硬盘摘要与原始下钻
 

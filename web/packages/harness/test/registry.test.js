@@ -145,3 +145,17 @@ test('图标取主组件，主组件是 components 的第一个，没有组件�
     assert.doesNotMatch(text, /<DeviceIcon modules=/, `${file} 仍按巡检模块取图标`)
   }
 })
+
+test('SSH 巡检脚本固定 BatchMode 与严格主机密钥校验，且放在可覆盖的 SSH_OPTS 之前', () => {
+  // ssh 对同一选项取第一次出现的值：固定选项在前，SSH_OPTS 或用户 ~/.ssh/config 都不能放宽。
+  const sshComponents = COMPONENTS.filter((entry) => entry.access === 'ssh' && INSPECTION_COMPONENTS.includes(entry.id))
+  assert.ok(sshComponents.length > 0)
+  for (const { id } of sshComponents) {
+    const script = fs.readFileSync(path.join(checksDir, id, 'check.sh'), 'utf8')
+    const calls = [...script.matchAll(/\|\s*ssh\s+([^\n]*?)"\$host"/g)].map((match) => match[1])
+    assert.ok(calls.length > 0, `${id} 应通过 ssh 采集`)
+    for (const args of calls) {
+      assert.match(args, /^-o BatchMode=yes -o StrictHostKeyChecking=yes \$SSH_OPTS\s*$/, `${id} 的 ssh 参数：${args}`)
+    }
+  }
+})
