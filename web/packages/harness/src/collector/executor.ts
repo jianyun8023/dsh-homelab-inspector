@@ -5,11 +5,22 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** 单个输出流最多保留的字节数（与 Go `maxCapturedOutput` 一致）。 */
 export const MAX_CAPTURED_OUTPUT = 16 * 1024 * 1024
+
+/**
+ * 巡检脚本必须以默认的 SIGPIPE/SIGXFSZ 处置启动，`cmd | head` 这类管道才会正常终止上游。
+ * Node 启动时忽略这两个信号；DSH subprocess-local 在 Linux 原生托管路径直接 execve，
+ * 被忽略的处置会遗传给脚本（deepseek-harness#16300）。执行器无法得知 DSH 选的路径，
+ * 因此在 Linux 上一律经 GNU env 恢复默认处置后再执行脚本。
+ */
+export function launchArgv(file: string, args: string[], platform: NodeJS.Platform = process.platform): string[] {
+  return platform === 'linux' ? ['/usr/bin/env', '--default-signal=PIPE,XFSZ', file, ...args] : [file, ...args]
+}
 /** SIGTERM 之后等待退出的宽限时间（与 Go 的 2 秒一致）。 */
 const KILL_GRACE_MS = 2000
 const TPLINK_PASSWORD = credentialRef('NESTWATCH_TPLINK_PASSWORD')
@@ -147,8 +158,10 @@ export async function executeScript(
       }
       env.NESTWATCH_TPLINK_COLLECTOR = fileURLToPath(new URL('../../scripts/tplink-collector.js', import.meta.url))
     }
+    // 经 env 启动时缺失脚本会变成退出码 127；先检查，保持显式的启动错误。
+    fs.accessSync(file, fs.constants.X_OK)
     const child = ctx.subprocess.spawn({
-      argv: [file, ...args],
+      argv: launchArgv(file, args),
       cwd: path.dirname(file),
       env,
       stdio: { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },

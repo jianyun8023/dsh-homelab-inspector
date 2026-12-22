@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import { MAX_CAPTURED_OUTPUT, executeScript as execute, scriptEnv } from '../../lib/collector/executor.js'
+import { MAX_CAPTURED_OUTPUT, executeScript as execute, launchArgv, scriptEnv } from '../../lib/collector/executor.js'
 import { createCollectorHost } from '../../scripts/fixtures/collector-host.js'
 
 const ctx = await createCollectorHost()
@@ -326,4 +326,30 @@ test('stdout 超过上限时截断，但继续读取并等待进程结束', asyn
   assert.equal(execution.exitCode, 0)
   assert.equal(execution.timedOut, false)
   assert.equal(execution.stdout.length, MAX_CAPTURED_OUTPUT)
+})
+
+test('巡检脚本以默认 SIGPIPE/SIGXFSZ 处置启动，提前关闭的管道正常终止上游', async (t) => {
+  const file = writeScript(
+    t,
+    'signals.sh',
+    '#!/bin/sh\n[ -r /proc/self/status ] && grep "^SigIgn:" /proc/self/status\n(yes; echo "yes-exit=$?" >&2) | head -c 1 >/dev/null\n'
+  )
+  const execution = await executeScript(file, [], 10000)
+  assert.equal(execution.exitCode, 0, execution.stderr)
+  assert.doesNotMatch(execution.stderr, /Broken pipe/)
+  // 141 = 128 + SIGPIPE：yes 被信号终止，而不是收到 EPIPE 后自行退出。
+  assert.match(execution.stderr, /^yes-exit=141$/m)
+  const ignored = /^SigIgn:\s*([0-9a-f]+)$/m.exec(execution.stdout)
+  if (process.platform === 'linux') {
+    assert.ok(ignored, '应能读取 /proc/self/status')
+    const mask = BigInt(`0x${ignored[1]}`)
+    assert.equal(mask & (1n << 12n), 0n, 'SIGPIPE 不应被忽略')
+    assert.equal(mask & (1n << 24n), 0n, 'SIGXFSZ 不应被忽略')
+  }
+})
+
+test('只在 Linux 上经 env 恢复默认信号处置，参数原样传递', () => {
+  assert.deepEqual(launchArgv('/w/checks/pve/check.sh', ['a b', '--format=jsonl'], 'linux'),
+    ['/usr/bin/env', '--default-signal=PIPE,XFSZ', '/w/checks/pve/check.sh', 'a b', '--format=jsonl'])
+  assert.deepEqual(launchArgv('/w/checks/pve/check.sh', ['x'], 'darwin'), ['/w/checks/pve/check.sh', 'x'])
 })
