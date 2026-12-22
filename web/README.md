@@ -85,7 +85,7 @@ mise exec -- node web/packages/harness/scripts/pack-bundle.js
 可在驾驶舱“巡检配置”页编辑清单。
 
 - Web 界面：设置 → 插件 → 添加插件 → 选择该 tarball
-- CLI：`dsh plugin --profile web add web/dist/homelab-harness-0.3.2.tgz`。桌面版也可以在完全退出应用后使用自带 CLI 和 `--profile desktop` 安装，再重新打开应用。
+- CLI：`dsh plugin --profile web add web/dist/homelab-harness-0.4.0.tgz`。桌面版也可以在完全退出应用后使用自带 CLI 和 `--profile desktop` 安装，再重新打开应用。
 
 桌面环境须提供所选模块依赖的命令行工具和凭据。TP-Link 巡检使用包内 CLI 和宿主 PATH 上的 Node，
 忽略外部 `NESTWATCH_TPLINK_COLLECTOR` 设置。所有 AP 共用 DSH 凭据引用 `NESTWATCH_TPLINK_PASSWORD`。
