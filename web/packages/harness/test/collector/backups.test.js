@@ -230,3 +230,33 @@ test('OpenWrt 远端脚本在 POSIX sh 中按位置参数核对 crontab 并只�
   fs.writeFileSync(script, 'rclone copy /tmp/x webdav:other\n')
   assert.notEqual(run(`0 1 * * * ${script}`).status, 0)
 })
+
+test('同批回填的旧失败无完成时间时，保留历史且不遮住最近成功，窗口以任务时间为准', async t => {
+  const store = Store.open(':memory:')
+  t.after(() => store.close())
+  const definition = job('scrutiny-backup')
+  const inventory = { protectionJobs: [definition] }
+  const failed = 'scrutiny-backup-100|scrutiny-backup|2026-12-16T19:15:00Z||Failed'
+  const ok = 'scrutiny-backup-200|scrutiny-backup|2026-12-19T03:15:00Z|2026-12-19T03:16:00Z|Complete'
+  store.persistProtectionObservation(await read(definition, failed + '\n' + ok))
+  const today = buildProtectionOverview(store, inventory, now, '24h')
+  assert.equal(today.jobs[0].latest.runId, 'scrutiny-backup-200')
+  assert.equal(today.jobs[0].status, 'ok')
+  assert.equal(today.totalCount, 1)
+  assert.equal(today.recentFailures.length, 0)
+  assert.equal(buildProtectionOverview(store, inventory, now, '7d').recentFailures.length, 1)
+  const newer = 'scrutiny-backup-300|scrutiny-backup|2026-12-19T10:15:00Z||Failed'
+  store.persistProtectionObservation(await read(definition, ok + '\n' + newer))
+  assert.equal(store.latestProtectionExecution(definition.jobId).runId, 'scrutiny-backup-300')
+})
+
+test('Cloud Sync 只统计登记会话，范围外失败不能改变任务状态或补齐缺失对象', async () => {
+  const other = '999|1|1|1|0|0'
+  const raw = ['1|1|0|1|0|0', '2|1|0|1|0|0', other].join('\n')
+  const { execution } = await read('dsm-cloud', raw)
+  assert.equal(execution.status, 'warn')
+  assert.match(execution.evidence[0].summary, /^2 个同步会话/)
+  assert.deepEqual(execution.items.map(item => item.status), ['warn', 'warn'])
+  assert.equal((await read('dsm-cloud', other)).execution.status, 'unknown')
+  assert.equal((await read('dsm-cloud', raw.replace('2|1|0', '2|1|1'))).execution.status, 'fail')
+})

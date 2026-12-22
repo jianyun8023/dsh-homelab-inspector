@@ -463,8 +463,9 @@ function initialize(db: DatabaseSync): void {
 const INCOMPATIBLE = '数据目录中的 collector.db 不是本版本创建的数据库；本版本不兼容旧数据库，请使用新的数据目录'
 
 // 文件时间、执行完成时间与采集时间分开。当前状态按观测顺序选，来源恢复后旧错误不能遮住原有备份。
-const PROTECTION_EVENT_TIME = "COALESCE(finished_at,json_extract(evidence_json,'$[0].artifactAt'),observed_at)"
-const LATEST_PROTECTION = `observed_at DESC,${PROTECTION_EVENT_TIME} DESC,execution_id DESC`
+const PROTECTION_EVENT_TIME = "COALESCE(finished_at,json_extract(evidence_json,'$[0].artifactAt'),started_at,observed_at)"
+// 同一批回填共享 observed_at。与来源一致按开始时间选最新任务，缺少结束时间的旧失败不能置顶。
+const LATEST_PROTECTION = "observed_at DESC,COALESCE(started_at,finished_at,json_extract(evidence_json,'$[0].artifactAt')) DESC,execution_id DESC"
 
 export class Store {
   private readonly db: DatabaseSync

@@ -60,7 +60,8 @@ import {
   prepareWorkspace,
   readConfigText,
   saveConfigText,
-  validateConfigText
+  validateConfigText,
+  withRunWorkspace
 } from './workspace.js'
 import { SnapshotManager, type Snapshot } from './config-snapshot.js'
 import { buildGraph } from './projection/graph.js'
@@ -221,7 +222,12 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     try {
       fs.mkdirSync(this.settings.dataDir, { recursive: true })
       // 插件自带脚本同步到可写 workspace，用户 inventory 与生成的 conf 都在这里。
-      prepareWorkspace(this.settings)
+      try {
+        prepareWorkspace(this.settings)
+      } catch (error) {
+        // 由 SnapshotManager 重新严格校验源与派生清单，并在无效时验证库中快照。
+        if (!(error instanceof ConfigError && error.code === 'config_invalid')) throw error
+      }
       this.runtime = {
         ...this.settings,
         repoRoot: this.settings.workspaceDir,
@@ -235,17 +241,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 
       const snapshots = new SnapshotManager(this.runtime.repoRoot, store)
       this.snapshots = snapshots
-      const inventory = snapshots.current().inventory
-
-      this.scrutiny = createScrutinyClient(this.runtime.repoRoot, inventory)
+      this.bindSources(store, snapshots.current())
       this.observability = new ObservabilityClient(observabilityConfig())
-      this.protectionCollector = new ProtectionCollector(store, () => snapshots.current().inventory, protectionSources({
-        run: createCommandRunner(this.ctx),
-        readReflectorMetadata: (context, signal) => readReflectorMetadata(this.ctx, context, {}, signal),
-        scrutiny: this.scrutiny
-      }))
 
-      const queue = new RunQueue(store, snapshots, this.runtime.repoRoot, this.runtime.checkTimeoutMs, executeScript.bind(null, this.ctx))
+      const queue = new RunQueue(store, snapshots, withRunWorkspace.bind(null, this.settings),
+        this.runtime.checkTimeoutMs, executeScript.bind(null, this.ctx))
       this.queue = queue
       queue.start()
 
@@ -270,6 +270,22 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
       this.error = messageOf(error)
       this.teardown()
     }
+  }
+
+  /** 存储查询和保护刷新必须同时切换到同一个配置快照。 */
+  private bindSources(store: Store, snapshot: Snapshot): void {
+    this.protectionError = null
+    if (snapshot.metadata.state !== 'active') {
+      this.scrutiny = null
+      this.protectionCollector = null
+      return
+    }
+    this.scrutiny = createScrutinyClient(this.runtime.repoRoot, snapshot.inventory)
+    this.protectionCollector = new ProtectionCollector(store, snapshot.inventory, protectionSources({
+      run: createCommandRunner(this.ctx),
+      readReflectorMetadata: (context, signal) => readReflectorMetadata(this.ctx, context, {}, signal),
+      scrutiny: this.scrutiny
+    }))
   }
 
   private async stop(): Promise<void> {
@@ -323,7 +339,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 
   private enqueueScheduled(): void {
     const queue = this.queue
-    if (queue === null) return
+    if (queue === null || this.snapshots?.current().metadata.state !== 'active') return
     queue.enqueue({}, 'scheduled').catch((error: unknown) => {
       if (error instanceof QueueError && error.code === 'scheduled_duplicate') return
       this.error = `定时巡检入队失败：${messageOf(error)}`
@@ -369,7 +385,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
       inventory: snapshot === null ? null : inventorySummaryOf(snapshot),
       lastRun: lastRun === null ? null : runSummaryOf(lastRun),
       nextScheduledAt: this.nextScheduledAt,
-      error: this.error ?? this.protectionError
+      error: this.error ?? snapshot?.metadata.error?.message ?? this.protectionError
     }
   }
 
@@ -395,13 +411,13 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const yaml = typeof request?.yaml === 'string' ? request.yaml : ''
     try {
       const result = validateConfigText(this.settings, yaml)
-      const current = this.snapshot().metadata.digest
+      const current = this.snapshot().metadata
       return {
         ok: true,
         issues: [],
         version: result.version,
         digest: result.digest,
-        changed: result.digest !== current,
+        changed: current.state !== 'active' || result.digest !== current.digest,
         files: result.files,
         warnings: []
       }
@@ -413,9 +429,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   /** 校验、原子写入并热重载配置；无效配置不落盘。 */
   async configSave(request: { yaml: string }): Promise<ConfigSaveResult> {
     const yaml = typeof request?.yaml === 'string' ? request.yaml : ''
+    const { store, snapshots } = this.requireReady()
     try {
       const applied = saveConfigText(this.settings, yaml)
-      const snapshot = this.snapshots?.reloadFromSource() ?? this.snapshot()
+      const snapshot = snapshots.reloadFromSource()
+      this.bindSources(store, snapshot)
       return {
         saved: true,
         version: snapshot.metadata.version,
@@ -481,7 +499,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   }
 
   async run(request: RunRequest = {}): Promise<EnqueuedRun> {
-    const { snapshots } = this.requireReady()
+    this.requireReady()
     const queue = this.queue
     if (queue === null) throw new EngineUnavailableError('engine_unavailable', '采集队列未启动')
     // 不做 trim/空串归一：Go ValidateRequest 会拒绝带前后空格的 module，

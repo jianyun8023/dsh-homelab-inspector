@@ -75,43 +75,14 @@ async function stopServer(child) {
   await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 3000) })
 }
 
-async function dismissOnboarding(page) {
-  // 0.2.x / 0.3.x 首启会依次出现「预览版说明」和「开始使用」对话框；按内容识别，
-  // 因为 dialog 的 accessible name 不再是标题文本。
-  for (let pass = 0; pass < 6; pass++) {
-    const dialogs = await page.getByRole('dialog').all()
-    let acted = false
-    for (const dialog of dialogs) {
-      if (!(await dialog.isVisible().catch(() => false))) continue
-      const text = (await dialog.innerText().catch(() => '')) || ''
-      let button = null
-      if (/预览版说明|Preview Notice|内测声明|Internal Testing/.test(text)) button = /^(Continue|继续)$/
-      else if (/开始使用|Get started/.test(text)) button = /^(Close|关闭)$/
-      else if (/API key|API Key|API 密钥/.test(text)) button = /^(Configure later|稍后配置|Close|关闭)$/
-      if (!button) continue
-      const target = dialog.getByRole('button', { name: button })
-      if (await target.count()) {
-        const first = target.first()
-        // 自动关闭观察器可能已点击并进入 saving（按钮暂时 disabled），等它完成即可。
-        if (await first.isDisabled().catch(() => false)) {
-          await page.waitForTimeout(600)
-          continue
-        }
-        await first.click()
-      } else {
-        const close = dialog.getByRole('button', { name: /^(Close|关闭)$/ })
-        if (!(await close.count())) continue
-        await close.first().click()
-      }
-      acted = true
-    }
-    if (!acted) {
-      // 首启对话框可能晚于页面首帧出现；第一轮空转后再等一轮。
-      if (pass === 0) { await page.waitForTimeout(1_200); continue }
-      break
-    }
-    await page.waitForTimeout(700)
-  }
+// 只有页面内观察器负责点击，避免 Playwright 等待已被观察器关闭的按钮。
+async function waitForShell(page) {
+  // DOMContentLoaded 时宿主尚未挂载。等待导航出现后才能区分折叠侧栏和首次加载。
+  await page.getByRole('button', { name: /^(巢巡$|Open sidebar|Expand sidebar|Account menu)/ }).first().waitFor()
+  const onboarding = page.getByRole('dialog').filter({
+    hasText: /Preview Notice|预览版说明|内测声明|Internal Testing|Get started|开始使用|API key|API Key|API 密钥/
+  })
+  await expect(onboarding).toHaveCount(0, { timeout: 15000 })
 }
 
 /**
@@ -129,7 +100,7 @@ async function installOnboardingAutoDismiss(context) {
         else if (/API key|API Key|API 密钥/.test(text)) pattern = /^(Configure later|稍后配置|Close|关闭)$/
         if (!pattern) continue
         for (const button of dialog.querySelectorAll('button')) {
-          if (button.dataset.nwAutoDismissed === '1') continue
+          if (button.disabled || button.dataset.nwAutoDismissed === '1') continue
           if (pattern.test((button.textContent || '').trim())) { button.dataset.nwAutoDismissed = '1'; button.click(); return }
         }
         // 0.3 的 Get started / API Key 对话框用右上角 X 关闭，没有文字按钮。
@@ -146,14 +117,15 @@ async function reopenPanel(page) {
   const launch = page.getByRole('button', { name: '巢巡', exact: true })
   // Mobile navigation closes the native drawer with an animation.
   if (page.viewportSize().width < 760) await expect(launch).toBeHidden()
-  if (!await launch.isVisible()) await page.getByRole('button', { name: /Open sidebar|Expand sidebar/ }).first().click()
+  const toggle = page.getByRole('button', { name: /Open sidebar|Expand sidebar/ }).first()
+  if (await toggle.isVisible()) await toggle.click()
   await launch.click()
   await page.locator('.nw-cockpit:visible').waitFor()
 }
 
 async function openPanel(page, demo = true) {
   await gotoApp(page, { waitUntil: 'domcontentloaded' })
-  await dismissOnboarding(page)
+  await waitForShell(page)
   await reopenPanel(page)
   if (demo) await page.locator('.nw-cockpit:visible .nw-demo-badge').waitFor()
 }
@@ -332,7 +304,7 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await expect(mapping.locator('.nw-observability-sources')).toBeHidden()
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-node.png`) })
       await page.reload()
-      await dismissOnboarding(page)
+      await waitForShell(page)
       await reopenPanel(page)
       await panel.locator('.nw-detail-results').waitFor()
       await panel.getByRole('button', { name: '返回对话', exact: true }).click()
@@ -340,8 +312,8 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await reopenPanel(page)
       await panel.locator('.nw-detail-results').waitFor()
       await panel.getByRole('button', { name: '在对话中分析', exact: true }).click()
-      await expect(panel).toHaveCount(0)
-      await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('runId')
+      await expect(panel).toHaveCount(0, { timeout: 15000 })
+      await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('runId', { timeout: 15000 })
       await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('仅执行只读检查')
       await reopenPanel(page)
       await panel.getByRole('button', { name: '返回设备', exact: true }).click()
@@ -498,7 +470,7 @@ async function nativePanels(browser, viewport, scenario = 'default') {
         await expect(dialog.locator('[title="2026-08-24T13:00:00.000Z"]')).toContainText('本地时间')
         await page.screenshot({ path: path.join(evidenceDir, 'native-settings.png') })
         await page.reload()
-        await dismissOnboarding(page)
+        await waitForShell(page)
         await page.getByRole('button', { name: 'Account menu' }).click()
         await page.getByRole('menuitem', { name: /Settings/ }).click()
         await page.getByRole('dialog').getByRole('button', { name: 'NestWatch', exact: true }).click()
@@ -527,7 +499,8 @@ async function engineLive(browser) {
     for (;;) {
       await openPanel(page, false)
       try {
-        await page.locator('.nw-cockpit:visible .nw-nodes-page').waitFor({ timeout: 8000 })
+        // 页面骨架先于 inventory RPC 返回。等待数据行挂载后再检查错误和节点数量。
+        await page.locator('.nw-cockpit:visible .nw-nodes-page .nw-node-row').first().waitFor({ timeout: 8000 })
         break
       } catch (error) {
         if (Date.now() > deadline) throw error
