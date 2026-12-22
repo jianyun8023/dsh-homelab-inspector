@@ -12,7 +12,7 @@ import { ProtectionCollector } from '../../lib/collector/sources/protection.js'
 import { Store } from '../../lib/collector/store.js'
 import { HomelabGateway } from '../../lib/index.js'
 
-const FIXTURE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'collector-parity')
+const FIXTURE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'engine')
 
 async function mountEngine(ctx, settings) {
   await ctx.plugin(CollectorEngine, settings)
@@ -234,7 +234,7 @@ test('metrics/logs 拒绝未登记的 target 与 selector', async (t) => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-engine-obs-'))
   fs.cpSync(FIXTURE_ROOT, repoRoot, { recursive: true })
   const inventoryPath = path.join(repoRoot, 'inventory.yaml')
-  // 对拍夹具不可改写：只在临时副本里按 id 定位 parity-node-ok 并追加 selector，测试源码不复写夹具地址。
+  // 只在临时副本里按 id 定位 parity-node-ok 并追加 selector，测试源码不复写夹具地址。
   const inventoryText = fs.readFileSync(inventoryPath, 'utf8').replace(
     /(\{ id: parity-node-ok, [^}\n]*, y: 100) \}/,
     '$1, observability: { prometheus: { selectors: [{ job: node }] }, loki: { selectors: [{ job: node }] } } }'

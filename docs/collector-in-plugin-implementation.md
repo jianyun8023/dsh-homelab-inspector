@@ -1,5 +1,7 @@
 # 采集器并入插件：实施计划与模块契约
 
+> 历史记录：本文描述 NestWatch 把 Go 采集器并入插件的过程，其中的 schema v6、迁移路径与 Go/TS 对拍资产已不再适用。当前数据库与升级约定见 [AGENTS.md](../AGENTS.md) 与 [组件模型设计](component-model.md)。
+
 状态：**已实施（Phase 0–4 完成，Go 采集器已删除）**。本文保留模块契约与验收约定；
 最终架构、验证范围与未验证项见 §6，对外 API 见 [collector-api.md](collector-api.md)。
 

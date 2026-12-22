@@ -180,8 +180,9 @@ export function buildNodeDetail(store: Store, inventory: Inventory, nodeId: stri
     if (value === null) continue
     const checks = store.checks(value.result.runId, module, nodeId)
     const run = store.getRun(value.result.runId)
-    const configVersion = run !== null && run.configVersion !== '' ? run.configVersion : 'legacy-unknown'
-    latest.push(presentResult(value.result, value.rawOutput, checks, configVersion))
+    // 结果行由 run 外键约束保证存在；缺失说明数据库已损坏，显式报错而不是补占位版本。
+    if (run === null) throw new Error(`巡检结果引用了不存在的 run ${value.result.runId}`)
+    latest.push(presentResult(value.result, value.rawOutput, checks, run.configVersion))
   }
   return { ...node, modules, latest }
 }

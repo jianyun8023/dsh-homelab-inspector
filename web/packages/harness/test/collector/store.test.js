@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { Store } from '../../lib/collector/store.js'
+import { SCHEMA_VERSION, Store } from '../../lib/collector/store.js'
 
 // ---- 夹具与工具 ----
 
@@ -88,7 +88,7 @@ function persistRun(store, fixture, options = {}) {
     options.source ?? 'scheduled',
     options.request ?? { module: null, target: null },
     at,
-    options.configVersion ?? ''
+    options.configVersion ?? 'cfg-test'
   )
   store.startRun(runId, at)
   const valid = store.persistModule(
@@ -149,25 +149,24 @@ CREATE TABLE anomaly_occurrences (
 );
 `
 
-// ---- 1. schema 与迁移 ----
+// ---- 1. schema ----
 
-test('新建数据库建立 schema v6 并重复打开保持幂等', (t) => {
+test('新建数据库建立当前 schema 并重复打开保持幂等', (t) => {
   const dir = tempDir(t)
   const file = path.join(dir, 'collector.db')
   const store = Store.open(file)
   store.close()
   // 重复打开不应重复建表或报错。
   const reopened = Store.open(file)
-  const runId = reopened.createRun('manual', { module: 'dns', target: 'lab-dns' }, new Date('2026-09-01T00:00:00Z'), '')
+  const runId = reopened.createRun('manual', { module: 'dns', target: 'lab-dns' }, new Date('2026-09-01T00:00:00Z'), 'inventory-v2-sha256-test')
   assert.equal(reopened.getRun(runId).status, 'queued')
+  assert.equal(reopened.getRun(runId).configVersion, 'inventory-v2-sha256-test')
   reopened.close()
 
   inspect(file, (db) => {
-    assert.equal(
-      db.prepare("SELECT value FROM collector_metadata WHERE key='schema_id'").get().value,
-      'nest-watch-go-v2'
-    )
-    assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, 6)
+    assert.equal(db.prepare("SELECT value FROM collector_metadata WHERE key='schema_id'").get().value, 'homelab-inspector')
+    assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, SCHEMA_VERSION)
+    assert.equal(db.prepare('SELECT count(*) AS count FROM schema_migrations').get().count, 1)
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all()
@@ -192,142 +191,46 @@ test('新建数据库建立 schema v6 并重复打开保持幂等', (t) => {
       db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type='index' AND name='anomaly_open_unique'").get().count,
       1
     )
-    assert.equal(db.prepare("SELECT count(*) AS count FROM pragma_table_info('runs') WHERE name='config_version'").get().count, 1)
+    // config_version 没有默认值：每个 run 必须显式关联配置版本。
+    assert.equal(db.prepare("SELECT dflt_value FROM pragma_table_info('runs') WHERE name='config_version'").get().dflt_value, null)
     // journal_mode=WAL 持久化在数据库文件里。
     assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
   })
 })
 
-test('拒绝旧 Collector 数据库', (t) => {
-  const dir = tempDir(t)
-  const file = path.join(dir, 'collector.db')
-  createDatabase(file, 'CREATE TABLE runs(id INTEGER PRIMARY KEY);')
-  assert.throws(() => Store.open(file), /不兼容的 Collector 数据库/)
+test('run 必须关联配置版本，空值显式报错', (t) => {
+  const store = Store.open(':memory:')
+  t.after(() => store.close())
+  assert.throws(() => store.createRun('manual', { module: null, target: null }, new Date(), ''), /run 缺少配置版本/)
 })
 
-test('拒绝不支持的 schema_id 与缺失迁移表', (t) => {
+test('拒绝任何非本版本创建的数据库，且不改写原文件', (t) => {
   const dir = tempDir(t)
-  const unknown = path.join(dir, 'unknown.db')
-  createDatabase(
-    unknown,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  const cases = {
+    // 没有元数据表的其它 SQLite 库。
+    'foreign.db': 'CREATE TABLE runs(id INTEGER PRIMARY KEY);',
+    // NestWatch 旧库（schema v6）。
+    'nestwatch-v6.db': `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
-INSERT INTO collector_metadata(key,value) VALUES('schema_id','some-other-schema');
-INSERT INTO schema_migrations(version,applied_at) VALUES(6,'2026-08-01T00:00:00Z');`
-  )
-  assert.throws(() => Store.open(unknown), /不支持的 Collector 数据库 schema/)
-
-  const missingId = path.join(dir, 'missing-id.db')
-  createDatabase(
-    missingId,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`
-  )
-  assert.throws(() => Store.open(missingId), /不支持的 Collector 数据库 schema/)
-
-  const missingMigrations = path.join(dir, 'missing-migrations.db')
-  createDatabase(
-    missingMigrations,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-INSERT INTO collector_metadata(key,value) VALUES('schema_id','nest-watch-go-v2');`
-  )
-  assert.throws(() => Store.open(missingMigrations), /不支持的 Collector 数据库迁移版本/)
-})
-
-test('v1 数据库迁移到 v6', (t) => {
-  const dir = tempDir(t)
-  const file = path.join(dir, 'collector.db')
-  createDatabase(
-    file,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
-${LEGACY_RUNS_SCHEMA}
-${LEGACY_ANOMALY_SCHEMA}
-INSERT INTO collector_metadata(key,value) VALUES('schema_id','nest-watch-go-v1');
-INSERT INTO schema_migrations(version,applied_at) VALUES(1,'2026-08-01T00:00:00Z');
-INSERT INTO anomaly_occurrences(module,target,check_id,opened_at,last_status,last_run_id) VALUES('dns','lab-dns','dns.ready','2026-08-01T00:00:00Z','warn',1);`
-  )
-  const store = Store.open(file)
-  try {
-    const anomaly = store.getAnomaly(1)
-    assert.equal(anomaly.checkId, 'dns.ready')
-    assert.equal(anomaly.acknowledgedAt, null)
-    assert.equal(store.ackAnomaly(1, null, null, new Date('2026-08-02T00:00:00Z')), true)
-  } finally {
-    store.close()
-  }
-  inspect(file, (db) => {
-    assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, 6)
-    assert.equal(db.prepare('SELECT count(*) AS count FROM pragma_table_info(\'anomaly_occurrences\') WHERE name=\'ack_note\'').get().count, 1)
-    for (const table of ['protection_job_states', 'protection_executions', 'protection_items', 'recovery_verifications', 'graph_observations', 'config_snapshots', 'config_audit_events']) {
-      assert.equal(
-        db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name=?").get(table).count,
-        1,
-        `缺少表 ${table}`
-      )
-    }
-  })
-})
-
-test('v2 数据库迁移到 v6 后可读写异常确认', (t) => {
-  const dir = tempDir(t)
-  const file = path.join(dir, 'collector.db')
-  createDatabase(
-    file,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
-${LEGACY_RUNS_SCHEMA}
-${LEGACY_ANOMALY_SCHEMA}
 INSERT INTO collector_metadata(key,value) VALUES('schema_id','nest-watch-go-v2');
-INSERT INTO schema_migrations(version,applied_at) VALUES(2,'2026-08-01T00:00:00Z');
-INSERT INTO anomaly_occurrences(module,target,check_id,opened_at,last_status,last_run_id) VALUES('dns','lab-dns','dns.ready','2026-08-01T00:00:00Z','warn',1);`
-  )
-  const store = Store.open(file)
-  try {
-    const anomaly = store.getAnomaly(1)
-    assert.equal(anomaly.checkId, 'dns.ready')
-    assert.equal(store.ackAnomaly(1, null, '迁移后确认', new Date('2026-08-02T00:00:00Z')), true)
-    assert.equal(store.getAnomaly(1).ackNote, '迁移后确认')
-  } finally {
-    store.close()
-  }
-  inspect(file, (db) => {
-    assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, 6)
-  })
-})
-
-test('v4 数据库迁移到 v6 保留旧 run 并补 config_version', (t) => {
-  const dir = tempDir(t)
-  const file = path.join(dir, 'collector.db')
-  createDatabase(
-    file,
-    `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO schema_migrations(version,applied_at) VALUES(6,'2026-08-01T00:00:00Z');`,
+    // 本标识但版本更新（来自更新的版本）。
+    'newer.db': `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
-${LEGACY_RUNS_SCHEMA}
-INSERT INTO collector_metadata(key,value) VALUES('schema_id','nest-watch-go-v2');
-INSERT INTO schema_migrations(version,applied_at) VALUES(4,'2026-08-29T00:00:00Z');
-INSERT INTO runs(id,source,requested_module,status,queued_at,started_at,finished_at,valid)
-VALUES(1,'scheduled','dns','finished','2026-08-29T00:00:00Z','2026-08-29T00:00:01Z','2026-08-29T00:00:02Z',1);`
-  )
-  const store = Store.open(file)
-  try {
-    const oldRun = store.getRun(1)
-    assert.equal(oldRun.configVersion, 'legacy-unknown')
-    assert.equal(oldRun.status, 'finished')
-    assert.equal(oldRun.valid, true)
-    assert.equal(oldRun.queuedAt, '2026-08-29T00:00:00Z')
-    assert.equal(store.activeConfigSnapshot(), null)
-    const newRunId = store.createRun('manual', { module: null, target: null }, new Date('2026-08-30T00:00:00Z'), 'config-v6')
-    const newRun = store.getRun(newRunId)
-    assert.equal(newRun.configVersion, 'config-v6')
-    assert.equal(newRun.status, 'queued')
-  } finally {
-    store.close()
+INSERT INTO collector_metadata(key,value) VALUES('schema_id','homelab-inspector');
+INSERT INTO schema_migrations(version,applied_at) VALUES(${SCHEMA_VERSION + 1},'2026-08-01T00:00:00Z');`,
+    'missing-id.db': `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`,
+    'missing-migrations.db': `CREATE TABLE collector_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO collector_metadata(key,value) VALUES('schema_id','homelab-inspector');`
   }
-  inspect(file, (db) => {
-    assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, 6)
-    assert.equal(db.prepare("SELECT count(*) AS count FROM pragma_table_info('runs') WHERE name='config_version'").get().count, 1)
-  })
+  for (const [name, sql] of Object.entries(cases)) {
+    const file = path.join(dir, name)
+    createDatabase(file, sql)
+    const before = fs.readFileSync(file)
+    assert.throws(() => Store.open(file), /本版本不兼容旧数据库/, name)
+    assert.deepEqual(fs.readFileSync(file), before, `${name} 不应被改写`)
+  }
 })
 
 // ---- 2. run 生命周期 ----
@@ -337,7 +240,7 @@ test('run 生命周期与队列顺序', (t) => {
   t.after(() => store.close())
   const t0 = new Date('2026-08-30T00:00:00Z')
   const scheduled = store.createRun('scheduled', { module: 'dns', target: 'lab-dns' }, t0, 'cfg-a')
-  const manual = store.createRun('manual', { module: null, target: null }, t0, '')
+  const manual = store.createRun('manual', { module: null, target: null }, t0, 'cfg-test')
   assert.deepEqual(store.queuedRuns().map((run) => run.id), [manual, scheduled])
 
   const queued = store.getRun(manual)
@@ -352,7 +255,7 @@ test('run 生命周期与队列顺序', (t) => {
     finishedAt: null,
     error: null,
     valid: false,
-    configVersion: 'legacy-unknown'
+    configVersion: 'cfg-test'
   })
 
   const t1 = new Date('2026-08-30T00:01:00Z')
@@ -383,10 +286,10 @@ test('RecoverInterrupted 标记中断运行', (t) => {
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const t0 = new Date('2026-08-30T00:00:00Z')
-  const queued = store.createRun('scheduled', { module: null, target: null }, t0, '')
-  const running = store.createRun('manual', { module: null, target: null }, t0, '')
+  const queued = store.createRun('scheduled', { module: null, target: null }, t0, 'cfg-test')
+  const running = store.createRun('manual', { module: null, target: null }, t0, 'cfg-test')
   store.startRun(running, t0)
-  const finished = store.createRun('scheduled', { module: null, target: null }, t0, '')
+  const finished = store.createRun('scheduled', { module: null, target: null }, t0, 'cfg-test')
   store.startRun(finished, t0)
   store.finishRun(finished, 'finished', null, true, t0)
 
@@ -566,7 +469,7 @@ test('persistModuleFailure 为每个 target 登记 target.error', (t) => {
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
-  const runId = store.createRun('scheduled', { module: null, target: null }, now, '')
+  const runId = store.createRun('scheduled', { module: null, target: null }, now, 'cfg-test')
   store.startRun(runId, now)
   store.persistModuleFailure(runId, 'hass', ['edge-hass'], 2, 'ssh_unreachable', 'raw', now)
   const anomalies = store.openAnomalies()
@@ -583,7 +486,7 @@ test('persistModule 校验缺失 observedAt 并回滚事务', (t) => {
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
-  const runId = store.createRun('scheduled', { module: null, target: null }, now, '')
+  const runId = store.createRun('scheduled', { module: null, target: null }, now, 'cfg-test')
   store.startRun(runId, now)
   const fixture = parsed([
     event('module_start'),
@@ -601,7 +504,7 @@ test('persistModule 校验未完成 target 的图观测并回滚', (t) => {
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
-  const runId = store.createRun('scheduled', { module: null, target: null }, now, '')
+  const runId = store.createRun('scheduled', { module: null, target: null }, now, 'cfg-test')
   store.startRun(runId, now)
   const fixture = parsed([
     event('module_start', { module: 'docker' }),

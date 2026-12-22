@@ -12,7 +12,7 @@
 - 不确定就明确说明。未实际连接设备并执行采集，不得声称 Homelab 当前正常或异常；本地测试、fixture 和历史截图只证明各自覆盖的行为。
 - 沿用现有分层与实现方式；只处理真实错误路径，不添加假想兜底、兼容层或预留抽象。测试必须能证明或证伪本次改动涉及的行为。
 - Node 和 pnpm 通过 `mise` 使用，版本以 `mise.toml` 和 `mise.lock` 为准。需要 Python 辅助工具时使用 `uv`，不使用系统 Python、pip 或 conda 管理环境。
-- Go 不再是仓库工具链的一部分：采集器已并入插件，`mise.toml` 不再声明 Go。只有显式运行 Go/TS 对拍（`scripts/collector-oracle.js`）时才需要额外安装 Go 并检出 Phase 3 之前的源码；默认 CI 与日常门禁不跑对拍。
+- Go 不是仓库工具链的一部分：采集器已并入插件，Go 源码与 Go/TS 对拍资产均已删除，历史留在旧仓库。
 
 ## 项目目标与权限边界
 
@@ -60,7 +60,7 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `web/packages/harness/src/index.ts`、`src/types.ts` | Typert Remote 网关（`engine-status` 等 25 个方法）、请求/响应类型 |
 | `web/packages/harness/src/collector/engine.ts`、`contracts.ts`、`config.ts` | 引擎生命周期与对外方法、Remote 契约类型、路径/超时解析 |
 | `web/packages/harness/src/collector/{inventory,contract,config-snapshot}.ts` | inventory 解析与规范化、JSONL v2 契约、配置快照与审计 |
-| `web/packages/harness/src/collector/{store,runner,executor}.ts` | SQLite（schema v6 与迁移）、巡检队列、子进程执行 |
+| `web/packages/harness/src/collector/{store,runner,executor}.ts` | SQLite（schema `homelab-inspector` v1）、巡检队列、子进程执行 |
 | `web/packages/harness/src/collector/projection/` | overview / graph / history / protection 投影 |
 | `web/packages/harness/src/collector/sources/` | Scrutiny、Prometheus/Loki、Protection、备份来源（`backups.ts`）、TP-Link 采集 |
 | `web/packages/harness/src/registry/` | 组件注册表：`components.js`（展示数据，客户端共用）、`runtime.ts`（巡检设置与 provider 规则）、`sources.ts`（provider 与实现绑定）；设计见 `docs/component-model.md` |
@@ -95,7 +95,7 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 - 配置只走插件 `Config` 与环境变量：`repoRoot`/`NESTWATCH_REPO_ROOT`、`dataDir`/`NESTWATCH_DATA_DIR`、`inventoryPath`（仅插件配置，默认 `<repoRoot>/inventory.yaml`）、`checkTimeoutSeconds`、`disableScheduler`、`disableProtectionRefresh`/`NESTWATCH_DISABLE_PROTECTION_REFRESH`、`NESTWATCH_GRAFANA_URL`（可选，节点详情的 Grafana Explore 跳转）与数据源凭据。密钥只走环境变量，不进配置文件、日志或错误信息。
 - 调度开关：插件配置 `disableScheduler: true` 或环境变量 `NESTWATCH_DISABLE_SCHEDULER=1` 都会关闭调度；环境变量只加严，显式 `false` 不能覆盖它（`src/collector/config.ts` 与 `test/collector-config.test.js` 覆盖该行为）。
 - 数据展示和诊断保留 `runId`、采集时间、`checkId`、`configVersion` 等证据；明确区分当前投影、历史数据、stale、缺失与采集失败，不能将无数据默认成正常。引擎错误用显式错误（`EngineUnavailableError`、`EngineRequestError`）表达，不静默返回空数据。
-- 修改持久化模型时读取 `src/collector/store.ts` 中已有迁移及测试，保留 schema v1→v6 的升级路径；历史 DB 位于 `collector-data` 卷（挂到 `/data/nestwatch`），不得把旧方案中的“删库切换”当成当前升级要求。
+- 数据库不兼容 NestWatch 旧库，也不附带迁移：`store.ts` 只接受 schema 标识 `homelab-inspector` 与当前版本，遇到其它库显式报错并停止，不升级、不删除。修改持久化模型前先与用户确认是否需要迁移；需要时在 `store.ts` 中按版本新增迁移并补测试，不得静默重建或删除已有库。
 - 可观测性查询使用 inventory 中的显式 selector 绑定，不按地址猜测节点关联；保留 `warnings`、`truncated`、`complete` 等完整性信息。
 - 展示组件通过 props 消费 projection store 的投影，网络调用统一经过 `src/client/homelab-api.js` 白名单；组件不得直接访问引擎、store 工厂或 Typert 产物。边界测试位于 `test/boundary.test.js`（相对 Harness 包）。
 - 设置页只读展示 `homelab/engine-status` 的真实状态（引擎状态、路径、inventory 摘要、最近 run、下次计划、错误），不再保存连接地址。
@@ -104,7 +104,6 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 - AI 草稿使用无工具 preset `homelab-config-draft`（只挂 persona），只生成文本草稿、不写文件；草稿仍需用户粘贴到高级 YAML 校验后保存。
 - UI 迭代不得为展示便利破坏引擎、JSONL 或 inventory 契约；派生逻辑放在组件之外，并按真实行为测试。
 - Typert 和 Browser Bundle 由包内构建脚本生成到 `web/packages/harness/lib/`；修改源码后重新构建，不直接编辑生成产物。
-- Go/TS 对拍资产（`scripts/collector-{oracle,parity}.js`、`test/fixtures/collector-parity/`、`test/collector/parity.test.js`）保留用于历史基线回归：Go 源码删除后对拍自动 skip，不得删掉或改成“默认通过”。
 
 ## 命令与验证
 
@@ -118,14 +117,13 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `mise run test` | Harness 单元/边界测试、JSONL 契约与根巡检入口测试 |
 | `mise run inventory-dry-run` / `inventory-write` / `inventory-check` | 预览 / 写入 / 校验目标清单（依赖 `mise run build` 产物） |
 | `mise run test-ui` | Playwright 桌面与手机验收；依赖本机 Chrome，可用 `PLAYWRIGHT_CHROME_PATH` 指定 |
-| `mise run docker-smoke` | 单服务镜像构建、容器启动、token 登录、Host 信任与引擎 schema v6 冒烟 |
+| `mise run docker-smoke` | 单服务镜像构建、容器启动、token 登录、Host 信任与引擎 schema 冒烟 |
 | `mise run scan-site-data` | 站点数据与密钥扫描 |
 | `mise run verify-ci` | 静态检查、站点数据扫描、build、test；不含浏览器验收 |
 | `mise run verify` | 部署前完整门禁：静态检查、站点数据扫描、build、test、test-ui |
 | `mise run deploy` | 同步 Compose、增补远端 `.env` 缺失键并启动；需显式设置 `NESTWATCH_DEPLOY_HOST` 与 `NESTWATCH_DEPLOY_DIR`；不拉镜像、不执行门禁 |
 | `make check` / `make openwrt-check` | 真实全量 / 单模块巡检 |
 | `./checks/openwrt/check.sh lab-router` | 真实单目标巡检；加 `--format=jsonl` 可验证 JSONL 模式 |
-| `node web/packages/harness/scripts/collector-oracle.js` | Go/TS 对拍基线（需额外安装 Go 并检出旧源码；默认不跑） |
 
 按改动范围验证：
 
@@ -145,7 +143,7 @@ CI 配置以 `.github/workflows/verify.yml` 和 `publish-images.yml` 为准（�
 - 采集引擎以 harness 用户（uid `10002`、gid `10001`）在容器内执行 `ssh` / `kubectl`，因此 `SSH_DIR` 与 kubeconfig 必须对该 uid 可读（`chown -R 10002:10001`，私钥 `0600`、`known_hosts` `0644`）；不要为了绕过权限校验放宽挂载或主机密钥校验。
 - 凭据只注入 Harness 宿主进程的引擎；模型凭据（`DEEPSEEK_API_KEY`）与采集凭据分开注入。Harness 不得挂载 Docker Socket 或不必要的源码。
 - Harness 保持非 root、只读根文件系统、最小 capability；一次性 `volume-init` 的卷权限初始化例外以 Compose 为准。
-- 升级时 `collector-data` 卷直接挂到 `/data/nestwatch` 复用历史 `collector.db`（schema v6）；`volume-init` 负责把该卷与 `harness-data` 都 chown 给 `10002:10001`，不得删除数据卷。
+- `collector-data` 卷挂到 `/data/nestwatch`，`volume-init` 负责把该卷与 `harness-data` 都 chown 给 `10002:10001`。本版本不能读取 NestWatch 旧库：从旧部署切换时使用新的数据卷，旧卷保留不删，由维护者转换并导入原有配置（见 `docs/component-model.md`）。
 - Compose 默认绑定 `127.0.0.1:3080`；非 localhost 浏览器入口需要 TLS。不得直接向公网暴露 Harness，任何公网入口必须先完成认证设计。具体主机、地址、认证与历史证据查阅运行文档，不能从配置推断当前部署状态。
 - 生产使用明确的镜像提交标签或 digest；升级、数据卷备份/恢复和回滚按部署 runbook 执行，不自动清除数据卷。
 

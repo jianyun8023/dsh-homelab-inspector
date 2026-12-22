@@ -90,7 +90,7 @@ function persistRun(store, fixture, options = {}) {
     options.source ?? 'scheduled',
     options.request ?? { module: null, target: null },
     at,
-    options.configVersion ?? ''
+    options.configVersion ?? 'cfg-test'
   )
   store.startRun(runId, at)
   const valid = store.persistModule(

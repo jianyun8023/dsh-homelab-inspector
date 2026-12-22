@@ -1,5 +1,7 @@
 # 采集器并入插件：多角度复核与遗留问题
 
+> 历史记录：本文描述 NestWatch 把 Go 采集器并入插件的过程，其中的 schema v6、迁移路径与 Go/TS 对拍资产已不再适用。当前数据库与升级约定见 [AGENTS.md](../AGENTS.md) 与 [组件模型设计](component-model.md)。
+
 日期：2026-12-05。对象：Phase 0–4 交付后的工作树（`codex/native-dsh-panels`）。
 性质：**本地复核记录**，不替代真机、容器与生产验证；不据此对 Homelab 当前健康下结论。
 

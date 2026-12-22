@@ -17,7 +17,7 @@
   inventory.yaml                   # 默认模板，来自仓库根 inventory.example.yaml（虚构示例）
   check.sh  lib/  checks/          # 巡检脚本与 shell 库；不含 checks/*/*.conf
 dataDir/                           # DSH_HOME/nestwatch 或 /data/nestwatch（持久卷）
-  collector.db                     # SQLite（schema v6）
+  collector.db                     # SQLite（schema homelab-inspector v1）
   workspace/
     inventory.yaml                 # 真实站点配置（首次用模板初始化，可视化编辑写这里，升级不覆盖）
     check.sh  lib/  checks/        # 每次启动从插件资源/镜像同步，升级即生效

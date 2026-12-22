@@ -4,7 +4,7 @@
 # 验证内容：
 #   1. 镜像构建与 Compose 启动（非 root、只读根、cap_drop 保留）；
 #   2. token 换取会话 Cookie 后可访问页面，Host 信任栅栏对未知 Host 返回 403；
-#   3. 引擎真实状态：宿主进程启动时在 NESTWATCH_DATA_DIR 建库、迁移到 schema v6
+#   3. 引擎真实状态：宿主进程启动时在 NESTWATCH_DATA_DIR 建立当前 schema 的新库
 #      并从插件模板初始化工作区，发布 active 配置快照（读取引擎自己写的 DB）；
 #   4. 验证运行时工具链（bash/ssh/kubectl/jq/curl/dig）与插件包内的巡检资源。
 #
@@ -44,17 +44,18 @@ if (!fs.existsSync(database)) {
 const db = new DatabaseSync(database, { readOnly: true })
 try {
   const schema = db.prepare("SELECT max(version) AS version FROM schema_migrations").get()
+  const schemaId = db.prepare("SELECT value FROM collector_metadata WHERE key = \u0027schema_id\u0027").get()
   const snapshot = db.prepare("SELECT version, digest, source_path, state FROM config_snapshots WHERE state = \u0027active\u0027 ORDER BY published_at DESC LIMIT 1").get()
   const runs = db.prepare("SELECT count(*) AS count FROM runs").get()
-  if (!schema || schema.version !== 6) {
-    console.error(`schema 版本不是 6：${JSON.stringify(schema)}`)
+  if (!schemaId || schemaId.value !== "homelab-inspector" || !schema || schema.version !== 1) {
+    console.error(`数据库 schema 不是 homelab-inspector v1：${JSON.stringify({ schemaId, schema })}`)
     process.exit(1)
   }
   if (!snapshot) {
     console.error("没有 active 配置快照：引擎未加载 inventory")
     process.exit(1)
   }
-  console.log(JSON.stringify({ schemaVersion: schema.version, inventoryVersion: snapshot.version, inventoryPath: snapshot.source_path, runs: runs.count }))
+  console.log(JSON.stringify({ schemaId: schemaId.value, schemaVersion: schema.version, inventoryVersion: snapshot.version, inventoryPath: snapshot.source_path, runs: runs.count }))
 } finally {
   db.close()
 }
@@ -108,9 +109,9 @@ smoke() {
   # 可信 Host 未被栅栏拒绝（401 仅因未带 Cookie），说明反向代理入口的 Host 放行正常。
   printf '%s\n' "$http_result" | grep -F 'trusted=401' >/dev/null
 
-  # 引擎启动证据：schema v6 + 来自工作区的 active 快照（source_path 存相对路径）。
+  # 引擎启动证据：当前 schema + 来自工作区的 active 快照（source_path 存相对路径）。
   status="$(read_engine_status)"
-  printf '%s\n' "$status" | grep -F '"schemaVersion":6' >/dev/null
+  printf '%s\n' "$status" | grep -F '"schemaId":"homelab-inspector","schemaVersion":1' >/dev/null
   printf '%s\n' "$status" | grep -F '"inventoryPath":"inventory.yaml"' >/dev/null
   printf '%s\n' "$status" | grep -F '"inventoryVersion":"inventory-v2-sha256-' >/dev/null
 
@@ -167,9 +168,9 @@ docker_arch="$(docker info --format '{{.Architecture}}')"
 if [ "$docker_arch" != amd64 ] && [ "${DOCKER_SMOKE_SKIP_AMD64:-0}" != 1 ]; then
   docker buildx build --platform linux/amd64 --load -t homelab-harness:0.1.0-amd64 -f web/deploy/harness.Dockerfile .
   smoke homelab-harness:0.1.0-amd64
-  echo "Docker smoke OK (native + linux/amd64；Host 信任栅栏 403 与引擎 schema v6 已通过)"
+  echo "Docker smoke OK (native + linux/amd64；Host 信任栅栏 403 与引擎 schema 已通过)"
 elif [ "$docker_arch" = amd64 ]; then
-  echo "Docker smoke OK (native linux/amd64；Host 信任栅栏 403 与引擎 schema v6 已通过)"
+  echo "Docker smoke OK (native linux/amd64；Host 信任栅栏 403 与引擎 schema 已通过)"
 else
-  echo "Docker smoke OK (native only；linux/amd64 已按 DOCKER_SMOKE_SKIP_AMD64=1 跳过；Host 信任栅栏 403 与引擎 schema v6 已通过)"
+  echo "Docker smoke OK (native only；linux/amd64 已按 DOCKER_SMOKE_SKIP_AMD64=1 跳过；Host 信任栅栏 403 与引擎 schema 已通过)"
 fi

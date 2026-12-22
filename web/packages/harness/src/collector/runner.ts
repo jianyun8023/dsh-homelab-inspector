@@ -145,7 +145,7 @@ export class RunQueue {
     if (snapshot === null || !snapshot.ok) {
       throw new QueueError('config_degraded', 'config is degraded')
     }
-    const version = snapshot.version === '' ? 'legacy-unknown' : snapshot.version
+    const version = snapshot.version
     if (source === 'scheduled' && this.hasScheduled(normalized, version)) {
       throw new QueueError('scheduled_duplicate', 'scheduled run already queued')
     }

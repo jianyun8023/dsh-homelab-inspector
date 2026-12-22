@@ -40,9 +40,14 @@ import type {
   TargetResult
 } from './model.js'
 
-const SCHEMA_ID = 'nest-watch-go-v2'
+/**
+ * 数据库标识与版本。不兼容 NestWatch 旧库（`nest-watch-go-*`），也不附带迁移：
+ * 新安装从空库开始，旧历史留在旧部署的数据卷中。
+ */
+const SCHEMA_ID = 'homelab-inspector'
+export const SCHEMA_VERSION = 1
 
-/** 全新数据库的完整 schema（schema v6），逐字照搬 Go `internal/store/store.go`。 */
+/** 全新数据库的完整 schema。 */
 const SCHEMA = `
 CREATE TABLE collector_metadata (
   key TEXT PRIMARY KEY,
@@ -59,7 +64,7 @@ CREATE TABLE runs (
   requested_target TEXT,
   status TEXT NOT NULL CHECK(status IN ('queued','running','finished','failed')),
   queued_at TEXT NOT NULL,
-  config_version TEXT NOT NULL DEFAULT 'legacy-unknown',
+  config_version TEXT NOT NULL,
   started_at TEXT,
   finished_at TEXT,
   error TEXT,
@@ -213,131 +218,8 @@ CREATE TABLE config_audit_events (
   error_code TEXT,
   error_message TEXT
 );
-INSERT INTO collector_metadata(key,value) VALUES('schema_id','nest-watch-go-v2');
-INSERT INTO schema_migrations(version,applied_at) VALUES(6,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-`
-
-/** v1→v2：protection 三张表与索引。 */
-const PROTECTION_SCHEMA = `
-CREATE TABLE protection_job_states (
-  job_id TEXT PRIMARY KEY,
-  config_observed INTEGER NOT NULL CHECK(config_observed IN (0,1)),
-  schedule TEXT,
-  target TEXT,
-  retention_json TEXT,
-  observed_at TEXT NOT NULL,
-  error TEXT
-);
-CREATE TABLE protection_executions (
-  execution_id TEXT PRIMARY KEY,
-  job_id TEXT NOT NULL,
-  scheduled_at TEXT,
-  started_at TEXT,
-  finished_at TEXT,
-  next_at TEXT,
-  status TEXT NOT NULL CHECK(status IN ('ok','warn','fail','unknown')),
-  condition TEXT NOT NULL CHECK(condition IN ('on_time','observed','late','partial','failed','missed','stale','unknown','never_verified')),
-  duration_seconds INTEGER,
-  error TEXT,
-  run_id TEXT,
-  observed_at TEXT NOT NULL,
-  evidence_json TEXT NOT NULL,
-  raw_evidence TEXT
-);
-CREATE TABLE protection_items (
-  execution_id TEXT NOT NULL REFERENCES protection_executions(execution_id) ON DELETE CASCADE,
-  object_id TEXT NOT NULL,
-  object_type TEXT NOT NULL,
-  name TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('ok','warn','fail','unknown')),
-  started_at TEXT,
-  finished_at TEXT,
-  duration_seconds INTEGER,
-  error TEXT,
-  run_id TEXT,
-  observed_at TEXT NOT NULL,
-  evidence_json TEXT NOT NULL,
-  PRIMARY KEY (execution_id,object_id)
-);
-CREATE TABLE recovery_verifications (
-  verification_id TEXT PRIMARY KEY,
-  job_id TEXT NOT NULL,
-  object_id TEXT,
-  status TEXT NOT NULL CHECK(status IN ('ok','warn','fail','unknown')),
-  condition TEXT NOT NULL CHECK(condition IN ('on_time','observed','late','partial','failed','missed','stale','unknown','never_verified')),
-  verified_at TEXT,
-  method TEXT NOT NULL,
-  evidence_json TEXT NOT NULL,
-  error TEXT,
-  observed_at TEXT NOT NULL
-);
-CREATE INDEX protection_executions_job_idx ON protection_executions(job_id,observed_at DESC);
-CREATE INDEX protection_executions_finished_idx ON protection_executions(finished_at);
-CREATE INDEX protection_items_object_idx ON protection_items(object_id,observed_at DESC);
-CREATE INDEX recovery_verifications_job_idx ON recovery_verifications(job_id,verified_at DESC);
-`
-
-/** v2→v3：异常确认字段。 */
-const ANOMALY_ACK_SCHEMA = `
-ALTER TABLE anomaly_occurrences ADD COLUMN acknowledged_at TEXT;
-ALTER TABLE anomaly_occurrences ADD COLUMN ack_expires_at TEXT;
-ALTER TABLE anomaly_occurrences ADD COLUMN ack_note TEXT;
-`
-
-/** v3→v4：图观测表。 */
-const GRAPH_SCHEMA = `
-CREATE TABLE graph_observations (
-  id INTEGER PRIMARY KEY,
-  observation_type TEXT NOT NULL CHECK(observation_type IN ('service_observed','endpoint_observed','relation_observed','service_status')),
-  resource_id TEXT NOT NULL,
-  resource_type TEXT,
-  relation_from TEXT,
-  relation_to TEXT,
-  status TEXT,
-  module TEXT NOT NULL,
-  target TEXT NOT NULL,
-  run_id INTEGER NOT NULL,
-  observed_at TEXT NOT NULL,
-  evidence_json TEXT,
-  endpoint_json TEXT
-);
-CREATE INDEX graph_observations_latest_idx ON graph_observations(observation_type,resource_id,observed_at DESC);
-`
-
-/** v4→v5：配置快照与审计事件表。 */
-const CONFIG_SNAPSHOT_SCHEMA = `
-CREATE TABLE config_snapshots (
-  version TEXT PRIMARY KEY,
-  digest TEXT NOT NULL,
-  schema_version INTEGER NOT NULL,
-  source_kind TEXT NOT NULL,
-  source_path TEXT NOT NULL,
-  source_revision TEXT,
-  state TEXT NOT NULL CHECK(state IN ('active','degraded','retired')),
-  loaded_at TEXT NOT NULL,
-  published_at TEXT NOT NULL,
-  error_code TEXT,
-  error_message TEXT,
-  canonical_inventory BLOB NOT NULL
-);
-CREATE TABLE config_audit_events (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  event TEXT NOT NULL,
-  occurred_at TEXT NOT NULL,
-  old_version TEXT,
-  new_version TEXT,
-  digest TEXT,
-  schema_version INTEGER,
-  source_revision TEXT,
-  result TEXT NOT NULL,
-  error_code TEXT,
-  error_message TEXT
-);
-`
-
-/** v5→v6：run 关联的配置版本。 */
-const RUN_CONFIG_VERSION_SCHEMA = `
-ALTER TABLE runs ADD COLUMN config_version TEXT NOT NULL DEFAULT 'legacy-unknown';
+INSERT INTO collector_metadata(key,value) VALUES('schema_id','homelab-inspector');
+INSERT INTO schema_migrations(version,applied_at) VALUES(1,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 `
 
 /** 数据库行的宽松类型：node:sqlite 以列名为键返回对象。 */
@@ -552,7 +434,7 @@ function rowNumberFrom(row: Row | undefined, key: string): number {
   return row == null ? 0 : Number(row[key])
 }
 
-/** 校验并递归迁移 schema，对应 Go `initialize`。 */
+/** 空库建表；已有库只接受同一标识与版本，其余一律显式拒绝，不升级也不删除。 */
 function initialize(db: DatabaseSync): void {
   const count = rowNumberFrom(
     db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name='collector_metadata'").get(),
@@ -563,73 +445,22 @@ function initialize(db: DatabaseSync): void {
       db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get(),
       'count'
     )
-    if (userTables !== 0) {
-      throw new Error('不兼容的 Collector 数据库；启动前请删除旧的 collector.db')
-    }
+    if (userTables !== 0) throw new Error(INCOMPATIBLE)
     withTransaction(db, () => db.exec(SCHEMA))
-    initialize(db)
     return
   }
   const metadata = db.prepare("SELECT value FROM collector_metadata WHERE key='schema_id'").get()
-  if (metadata == null) {
-    throw new Error('不支持的 Collector 数据库 schema；请重置 collector.db')
-  }
-  const value = String(metadata.value)
-  let versionRow: Row | undefined
+  let version: number | null = null
   try {
-    versionRow = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()
+    const row = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()
+    version = row?.version == null ? null : Number(row.version)
   } catch {
-    // 与 Go 一致：schema_migrations 缺失或不可读统一报迁移版本错误。
-    throw new Error('不支持的 Collector 数据库迁移版本')
+    version = null
   }
-  if (versionRow == null || versionRow.version == null) {
-    throw new Error('不支持的 Collector 数据库迁移版本')
-  }
-  const version = Number(versionRow.version)
-  if (value === 'nest-watch-go-v1' && version === 1) {
-    withTransaction(db, () => {
-      db.exec(PROTECTION_SCHEMA)
-      db.prepare("UPDATE collector_metadata SET value=? WHERE key='schema_id'").run(SCHEMA_ID)
-      db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run()
-    })
-    initialize(db)
-    return
-  }
-  if (value === SCHEMA_ID && version === 2) {
-    withTransaction(db, () => {
-      db.exec(ANOMALY_ACK_SCHEMA)
-      db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(3,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run()
-    })
-    initialize(db)
-    return
-  }
-  if (value === SCHEMA_ID && version === 3) {
-    withTransaction(db, () => {
-      db.exec(GRAPH_SCHEMA)
-      db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(4,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run()
-    })
-    initialize(db)
-    return
-  }
-  if (value === SCHEMA_ID && version === 4) {
-    withTransaction(db, () => {
-      db.exec(CONFIG_SNAPSHOT_SCHEMA)
-      db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(5,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run()
-    })
-    initialize(db)
-    return
-  }
-  if (value === SCHEMA_ID && version === 5) {
-    withTransaction(db, () => {
-      db.exec(RUN_CONFIG_VERSION_SCHEMA)
-      db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(6,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run()
-    })
-    return
-  }
-  if (value !== SCHEMA_ID || version !== 6) {
-    throw new Error('不支持的 Collector 数据库 schema；请重置 collector.db')
-  }
+  if (metadata == null || String(metadata.value) !== SCHEMA_ID || version !== SCHEMA_VERSION) throw new Error(INCOMPATIBLE)
 }
+
+const INCOMPATIBLE = '数据目录中的 collector.db 不是本版本创建的数据库；本版本不兼容旧数据库，请使用新的数据目录'
 
 // 文件时间、执行完成时间与采集时间分开。当前状态按观测顺序选，来源恢复后旧错误不能遮住原有备份。
 const PROTECTION_EVENT_TIME = "COALESCE(finished_at,json_extract(evidence_json,'$[0].artifactAt'),observed_at)"
@@ -648,10 +479,12 @@ export class Store {
     }
     const db = new DatabaseSync(filename)
     try {
-      for (const pragma of ['PRAGMA foreign_keys=ON', 'PRAGMA busy_timeout=5000', 'PRAGMA journal_mode=WAL']) {
+      // 先校验再切换 WAL：journal_mode=WAL 会改写文件头，不兼容的库必须原样保留。
+      db.exec('PRAGMA busy_timeout=5000')
+      initialize(db)
+      for (const pragma of ['PRAGMA foreign_keys=ON', 'PRAGMA journal_mode=WAL']) {
         db.exec(pragma)
       }
-      initialize(db)
     } catch (error) {
       db.close()
       throw error
@@ -779,7 +612,9 @@ export class Store {
   }
 
   createRun(source: RunSource, request: RunRequest, now: Date, configVersion: string): number {
-    const version = configVersion !== '' ? configVersion : 'legacy-unknown'
+    // 每个 run 都必须关联生效中的配置版本；空值说明调用方有缺陷，不能记成占位值。
+    if (configVersion === '') throw new Error('run 缺少配置版本')
+    const version = configVersion
     const result = this.db
       .prepare(
         `INSERT INTO runs(source,requested_module,requested_target,status,queued_at,config_version) VALUES(?,?,?,'queued',?,?)`

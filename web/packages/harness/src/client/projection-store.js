@@ -232,7 +232,7 @@ export function createProjectionStore(api, options = {}) {
     finishedAt: value.finishedAt ?? value.finished_at ?? null,
     error: value.error ?? null,
     valid: Boolean(value.valid),
-    configVersion: value.configVersion ?? value.config_version ?? fallback.configVersion ?? 'legacy-unknown',
+    configVersion: value.configVersion ?? value.config_version ?? fallback.configVersion ?? null,
     pollError: null
   })
   const clearRunTimer = () => {
@@ -362,7 +362,7 @@ export function createProjectionStore(api, options = {}) {
         source: 'manual',
         module: request.module,
         target: request.target,
-        configVersion: result.value.configVersion ?? 'legacy-unknown',
+        configVersion: result.value.configVersion ?? null,
         status: 'queued',
         queuedAt: null,
         startedAt: null,

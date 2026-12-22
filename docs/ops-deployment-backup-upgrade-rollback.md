@@ -156,8 +156,8 @@ docker compose start harness
 - [ ] 将 `collector.db` 与 `workspace/` 恢复到 `collector-data:/data/nestwatch/`，将 Harness 归档
       恢复到 `harness-data:/data`；恢复后检查 UID/GID（`10002:10001`）和文件权限。
 - [ ] 先运行 `volume-init`/Compose 依赖，再启动 harness；检查 `homelab/engine-status`、
-      数据库 schema v6 和 `config_snapshots`/active LKG 元数据。任何 schema 不匹配都停止，
-      不执行猜测性迁移。
+      数据库 schema（`homelab-inspector` v1）和 `config_snapshots`/active LKG 元数据。任何 schema 不匹配都停止，
+      不执行猜测性迁移。恢复只能使用本版本创建的备份；NestWatch 旧库无法被本版本读取。
 - [ ] 若 workspace 中的 `inventory.yaml` 无效但 LKG 摘要和 canonical 内容可验证，按 ADR-0029 进入
       `degraded`、禁止新 run/调度，仅提供带错误的只读投影；不得把 LKG 当作健康缓存。
 - [ ] 启动 Harness 后通过 HTTPS 受信 Host 检查 Host 信任、workspace 加载和只读工具；再以
@@ -287,7 +287,7 @@ ssh "$NESTWATCH_DEPLOY_HOST" "$NESTWATCH_DEPLOY_DIR/sync-images.sh"
 | 项目 | 当前结论 | 依据/边界 |
 | --- | --- | --- |
 | 部署主机 → 反代 TLS、WebSocket、Host 信任 | **已实测** | LAN 入口证据，不等于公网安全。 |
-| 本机 Compose、Unix Socket、容器安全基线、故障路径 | **仅本地** | Phase 4 之前的双容器形态；当前单服务镜像由 `mise run docker-smoke` 覆盖 Host 信任 403 与 schema v6。不替代 Homelab 真机。 |
+| 本机 Compose、Unix Socket、容器安全基线、故障路径 | **仅本地** | Phase 4 之前的双容器形态；当前单服务镜像由 `mise run docker-smoke` 覆盖 Host 信任 403 与数据库 schema。不替代 Homelab 真机。 |
 | verify/verify-ci 命令和 deploy-remote 行为 | **已实现/仅本地** | [`mise.toml`](../mise.toml)、[`web/deploy/deploy-remote.sh`](../web/deploy/deploy-remote.sh)、[web/README.md](../web/README.md)。 |
 | 无钥匙串部署主机的非交互 GHCR 镜像预同步 | **已实测；未部署** | 私有 `sync-images.sh` 使用临时 crane 认证和临时 tar 将镜像载入本地 Docker；Token 留在权限 `0600` 的远端 `.env`，钥匙串未参与，运行容器未变化。见第 4.2 节。 |
 | collector.db、配置快照、Compose 命名卷备份/恢复 | **本机生产 Compose 已实测；部署主机未实测** | 升级前两个数据卷做了归档；新 schema 导致旧服务拒绝启动后，从归档恢复并核对入口。部署主机未验证外部保留、恢复或灾难恢复。 |

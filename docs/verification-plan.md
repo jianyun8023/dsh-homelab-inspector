@@ -46,7 +46,7 @@ Phase A 与 Phase B 已执行；各 Phase 的验证报告与站点记录保存�
 | V6 | 执行器边界 | 超时/取消/正常路径 | 16 MiB 输出截断、超长输出不阻塞、脚本退出码映射 | 新增 executor 测试（大输出、SIGKILL、编码） | 无 | 截断且进程继续被读取；退出码/error 正确 | P0 |
 | V7 | 配置保存原子性 | 单测覆盖保存/回滚 | 保存时运行中队列、并发保存、磁盘只读、路径穿越 | 注入只读目录/并发 save/恶意 conf 路径 | 无 | 失败回滚、无半写、路径逃逸被拒绝 | P0 |
 | V8 | 安全边界 | prod preset 测试、boundary 测试 | 运行时 dump-config、容器内工具集、密钥泄漏扫描 | 容器内 `--dump-config` + `grep` 密钥 + 模型工具清单 | Docker daemon | 无 shell/fs/子 Agent；无密钥进日志/镜像层 | P0 |
-| V9 | 容器冒烟 | 脚本已改，未运行 | 镜像构建、volume-init、只读根、非 root、typert 加载、历史 DB 复用、多架构 | `mise run docker-smoke` + 扩展断言 | Docker daemon | smoke exit 0；uid 10002；/app 只读；engine ready；schema v6；旧 DB 行数不变 | P0 |
+| V9 | 容器冒烟 | 脚本已改，未运行 | 镜像构建、volume-init、只读根、非 root、typert 加载、新库建立、多架构 | `mise run docker-smoke` + 扩展断言 | Docker daemon | smoke exit 0；uid 10002；/app 只读；engine ready；schema homelab-inspector v1 | P0 |
 | V10 | 镜像发布 | workflow 已改 | 实际发布与 digest/多架构 | push main/打 tag 触发 publish，核对 GHCR digest | 合并/tag 授权 | amd64+arm64 发布，digest 与提交一致 | P1 |
 | V11 | 真实巡检（只读） | 未执行 | 11 个模块 × 真实目标、JSONL v2、退出码、不可达/超时 | `make check` + 各模块 `--format=jsonl` | 设备网络 + 只读授权 | 每个目标有结论/显式 error；无写操作；证据含 runId/时间 | P0 |
 | V12 | 真实来源 | mock 单测 | Scrutiny/Prometheus/Loki/PBS/ArgoCD/Reflector 真实查询 | 真实来源只读查询，记录 warnings/truncated/complete | 凭据 + 只读授权 | 查询成功或显式失败；不伪造 complete | P1 |

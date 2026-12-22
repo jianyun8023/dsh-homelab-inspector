@@ -1,0 +1,45 @@
+# 采集引擎测试工作区：engine.test.js 与 workspace.test.js 用它启动真实引擎。
+#
+# - 2 个站点、3 个节点，覆盖 ok / warn / fail 三种节点投影；
+# - 2 个模块：openwrt 走稳定 ok/warn 路径，pve 走 fail + target.error 路径；
+# - 1 个 scrutiny protectionJob，使引擎按绑定创建 Scrutiny 客户端。
+#
+# pve 的 hosts.conf 显示列写成不可达的本地 URL，同一份 conf 也能作为 Scrutiny 实例清单，
+# 只用于来源初始化，不产生真实网络依赖。地址使用 RFC 5737 文档网段。
+schemaVersion: 2
+
+sites:
+  - id: parity-a
+    name: 对拍站点 A
+    cidrs: [192.0.2.0/24]
+  - id: parity-b
+    name: 对拍站点 B
+    cidrs: [198.51.100.0/24]
+
+nodes:
+  - { id: parity-node-ok, name: 稳定节点, site: parity-a, address: 192.0.2.10, x: 100, y: 100 }
+  - { id: parity-node-warn, name: 告警节点, site: parity-a, address: 192.0.2.11, x: 220, y: 100 }
+  - { id: parity-node-fail, name: 失败节点, site: parity-b, address: 198.51.100.20, x: 100, y: 220 }
+
+edges: []
+
+checks:
+  - module: openwrt
+    conf: checks/openwrt/hosts.conf
+    targets: [parity-node-ok, parity-node-warn]
+  - module: pve
+    conf: checks/pve/hosts.conf
+    targets: [parity-node-fail]
+
+protectionJobs:
+  - jobId: parity-scrutiny
+    provider: scrutiny
+    category: telemetry
+    name: 对拍 Scrutiny 上传
+    source: parity-node-fail
+    target: parity-node-fail
+    timezone: Asia/Shanghai
+    schedule: 15m
+    rpoSeconds: 1800
+    included: []
+    excluded: []

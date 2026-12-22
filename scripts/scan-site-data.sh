@@ -40,8 +40,6 @@ else
 fi | while IFS= read -r -d '' file; do
   case "$file" in
     */pnpm-lock.yaml|pnpm-lock.yaml|mise.lock|*.webp|*.png|*.jpg) continue ;;
-    # Go/TS 对拍基线使用合成的 10.42/10.43 地址；golden 输出只能由旧 Go 采集器重新生成，不改写。
-    web/packages/harness/test/fixtures/collector-parity/*) continue ;;
   esac
   [ -f "$file" ] && printf '%s\0' "$file"
 done >"$files_file"

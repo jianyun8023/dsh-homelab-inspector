@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import type {
@@ -654,7 +653,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 共享查询实现（引擎方法与对拍入口共用）                                       */
+/* 共享查询实现                                                                                                      */
 /* -------------------------------------------------------------------------- */
 
 function snapshotInventory(snapshot: Snapshot): Inventory {
@@ -863,169 +862,4 @@ function createScrutinyClient(repoRoot: string, inventory: Inventory): ScrutinyC
     }
   }
   return null
-}
-
-/* -------------------------------------------------------------------------- */
-/* 对拍入口（scripts/collector-parity.js 使用）                                */
-/* -------------------------------------------------------------------------- */
-
-export interface ParitySettings {
-  repoRoot: string
-  dataDir: string
-  databasePath: string
-  inventoryPath: string
-  runId: number
-  modules: string[]
-  endpointKeys: string[]
-}
-
-export interface ParitySnapshot {
-  endpoints: Record<string, { status: number; body: unknown }>
-  rows: {
-    runs: unknown[]
-    moduleResults: unknown[]
-    targetResults: unknown[]
-    checkResults: unknown[]
-    anomalyOccurrences: unknown[]
-  }
-}
-
-/**
- * 读取 Go 采集器写出的数据库与 golden 端点，按同一批 key 输出 TS 侧结果。
- * 只读：不启动队列、不写库（SnapshotManager 在配置未变化时不会发布新快照）。
- */
-export async function collectParitySnapshot(settings: ParitySettings): Promise<ParitySnapshot> {
-  const store = Store.open(settings.databasePath)
-  try {
-    const snapshots = new SnapshotManager(settings.repoRoot, store)
-    const snapshot = snapshots.current()
-    const now = new Date()
-    const endpoints: ParitySnapshot['endpoints'] = {}
-    for (const key of settings.endpointKeys) {
-      endpoints[key] = parityEndpoint(store, snapshot, now, key)
-    }
-    return { endpoints, rows: parityRows(settings.databasePath) }
-  } finally {
-    store.close()
-  }
-}
-
-function parityEndpoint(
-  store: Store,
-  snapshot: Snapshot,
-  now: Date,
-  key: string
-): { status: number; body: unknown } {
-  const [path, rawQuery = ''] = key.split('?')
-  const query = new URLSearchParams(rawQuery)
-  try {
-    if (path === 'health') return { status: 200, body: { ok: true } }
-    if (path === 'inventory') return { status: 200, body: { ...snapshot.inventory, config: snapshot.metadata } }
-    if (path === 'overview') return { status: 200, body: buildOverview(store, snapshot.inventory, now, snapshot.metadata) }
-    if (path === 'graph') return { status: 200, body: buildGraph(store, snapshot.inventory, now, snapshot.metadata) }
-    if (path.startsWith('node:')) {
-      const detail = buildNodeDetail(store, snapshot.inventory, path.slice('node:'.length))
-      return detail === null ? { status: 404, body: { error: 'node_not_found' } } : { status: 200, body: detail }
-    }
-    if (path === 'history') {
-      const request: HistoryRequest = {
-        module: query.get('module') ?? undefined,
-        target: query.get('target') ?? undefined,
-        since: query.get('since') ?? query.get('start') ?? undefined,
-        end: query.get('end') ?? query.get('until') ?? undefined,
-        bucket: (query.get('bucket') ?? query.get('granularity') ?? undefined) as HistoryRequest['bucket'],
-        limit: query.get('limit') === null ? undefined : Number(query.get('limit'))
-      }
-      return { status: 200, body: historyResponse(store, snapshot.inventory, now, request) }
-    }
-    if (path.startsWith('projection:')) {
-      const id = Number(path.slice('projection:'.length))
-      const run = store.getRun(id)
-      if (run === null || run.finishedAt === null) return { status: 409, body: { error: 'run_not_finished' } }
-      return { status: 200, body: buildProjectionAt(store, snapshot.inventory, new Date(run.finishedAt)) }
-    }
-    if (path.startsWith('run:')) {
-      const run = store.getRun(Number(path.slice('run:'.length)))
-      return run === null ? { status: 404, body: { error: 'run_not_found' } } : { status: 200, body: presentRun(run) }
-    }
-    if (path === 'observability/context') {
-      return { status: 200, body: observabilityContextOf(store, snapshot, now, query.get('target')) }
-    }
-    return { status: 404, body: { error: 'not_found', key } }
-  } catch (error) {
-    if (error instanceof EngineRequestError) return { status: error.status, body: { error: error.code, message: error.message } }
-    return { status: 500, body: { error: 'internal_error', message: messageOf(error) } }
-  }
-}
-
-function parityRows(databasePath: string): ParitySnapshot['rows'] {
-  const db = new DatabaseSync(databasePath, { readOnly: true })
-  try {
-    const runs = db.prepare(
-      'SELECT id,source,requested_module,requested_target,status,queued_at,config_version,started_at,finished_at,error,valid FROM runs ORDER BY id'
-    ).all().map((row) => ({
-      id: Number(row.id),
-      source: String(row.source),
-      requestedModule: row.requested_module === null ? null : String(row.requested_module),
-      requestedTarget: row.requested_target === null ? null : String(row.requested_target),
-      status: String(row.status),
-      queuedAt: String(row.queued_at),
-      configVersion: String(row.config_version),
-      startedAt: row.started_at === null ? null : String(row.started_at),
-      finishedAt: row.finished_at === null ? null : String(row.finished_at),
-      error: row.error === null ? null : String(row.error),
-      valid: Number(row.valid) === 1
-    }))
-    const moduleResults = db.prepare(
-      'SELECT run_id,module,status,error,exit_code,observed_at,raw_output,valid FROM module_results ORDER BY run_id,module'
-    ).all().map((row) => ({
-      runId: Number(row.run_id),
-      module: String(row.module),
-      status: String(row.status),
-      error: row.error === null ? null : String(row.error),
-      exitCode: Number(row.exit_code),
-      observedAt: String(row.observed_at),
-      rawOutput: row.raw_output === null ? null : String(row.raw_output),
-      valid: Number(row.valid) === 1
-    }))
-    const targetResults = db.prepare(
-      'SELECT run_id,module,target,status,error,observed_at FROM target_results ORDER BY run_id,module,target'
-    ).all().map((row) => ({
-      runId: Number(row.run_id),
-      module: String(row.module),
-      target: String(row.target),
-      status: String(row.status),
-      error: row.error === null ? null : String(row.error),
-      observedAt: String(row.observed_at)
-    }))
-    const checkResults = db.prepare(
-      'SELECT run_id,module,target,check_id,status,label,message FROM check_results ORDER BY run_id,module,target,check_id'
-    ).all().map((row) => ({
-      runId: Number(row.run_id),
-      module: String(row.module),
-      target: String(row.target),
-      checkId: String(row.check_id),
-      status: String(row.status),
-      label: String(row.label),
-      message: String(row.message)
-    }))
-    const anomalyOccurrences = db.prepare(
-      'SELECT id,module,target,check_id,opened_at,closed_at,last_status,last_run_id,acknowledged_at,ack_expires_at,ack_note FROM anomaly_occurrences ORDER BY id'
-    ).all().map((row) => ({
-      id: Number(row.id),
-      module: String(row.module),
-      target: String(row.target),
-      checkId: String(row.check_id),
-      openedAt: String(row.opened_at),
-      closedAt: row.closed_at === null ? null : String(row.closed_at),
-      lastStatus: String(row.last_status),
-      lastRunId: Number(row.last_run_id),
-      acknowledgedAt: row.acknowledged_at === null ? null : String(row.acknowledged_at),
-      ackExpiresAt: row.ack_expires_at === null ? null : String(row.ack_expires_at),
-      ackNote: row.ack_note === null ? null : String(row.ack_note)
-    }))
-    return { runs, moduleResults, targetResults, checkResults, anomalyOccurrences }
-  } finally {
-    db.close()
-  }
 }

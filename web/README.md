@@ -60,7 +60,7 @@ typert-loader 登记严格契约，Browser 侧通过 `ctx.remote.$mount()` 挂�
 | `ctx.subprocess.spawn` | 执行白名单巡检脚本和保护来源的固定 SSH、kubectl 命令。宿主管理进程组和终止信号。 |
 | `ctx.credentials.resolve` | TP-Link 巡检开始时解析固定凭据引用，只向该模块的子进程注入密码。 |
 
-引擎在宿主内维护 inventory 快照、串行队列和 SQLite（schema v6）。卸载时取消并等待在途采集结束，
+引擎在宿主内维护 inventory 快照、串行队列和 SQLite（schema `homelab-inspector` v1）。卸载时取消并等待在途采集结束，
 再关闭数据库。执行不依赖模型会话，生产 Agent 无法直接调用上述服务。插件配置和 inventory 不保存密钥。
 
 `@homelab/harness` 以标准 dsh bundle 安装：包内 `cordis.bundle.yml` 通过
@@ -182,7 +182,7 @@ harness 重启不失效；只有过期、换浏览器或 `/data` 卷重置时才
 | 挂载 | 内容 |
 | --- | --- |
 | `harness-data:/data` | `DSH_HOME`：配置、凭据、profiles、Cookie 签名密钥 |
-| `collector-data:/data/nestwatch` | `NESTWATCH_DATA_DIR`：历史 `collector.db`（schema v6，升级直接复用） |
+| `collector-data:/data/nestwatch` | `NESTWATCH_DATA_DIR`：`collector.db` 与 `workspace/`。不兼容 NestWatch 旧库，遇到旧库时引擎报错停止 |
 | `${SSH_DIR}:/home/harness/.ssh:ro` | 巡检私钥与 `known_hosts`（只读） |
 | `${KUBECONFIG_FILE}:/home/harness/.kube/config:ro` | 只读 kubeconfig |
 
@@ -273,7 +273,7 @@ mise run docker-smoke
   迭代流程见 [自主进化闭环](../docs/autonomous-evolution-loop.md)。
 
 Docker 冒烟覆盖镜像构建、容器启动、token 登录、Host 信任栅栏 403，以及引擎真实启动
-证据（读取引擎自己写的 `/data/nestwatch/collector.db`：schema v6 + 来自
+证据（读取引擎自己写的 `/data/nestwatch/collector.db`：schema `homelab-inspector` v1 + 来自
 `/data/nestwatch/workspace/inventory.yaml` 的 active 配置快照）。Typert Remote 只经 WebSocket `/api` 通道提供，
 容器内没有可用的 HTTP RPC 入口，因此冒烟不直接调用 `homelab/engine-status`；Remote 契约由
 `packages/harness/test/collector/engine.test.js` 覆盖。在 arm64 Docker 主机还会构建并实际
@@ -314,8 +314,4 @@ selector 的绑定，未登记的节点不会按地址自动猜测。Prometheus 
 （显式 `false` 不能覆盖它）；关闭后手动 `run` 仍可用。UI 验收与只想看界面时用
 `NESTWATCH_DISABLE_SCHEDULER=1 mise run dev`，不会触发真实设备巡检。
 
-Go/TS 对拍资产（`packages/harness/scripts/collector-{oracle,parity}.js`、
-`packages/harness/test/fixtures/collector-parity/` 与 `test/collector/parity.test.js`）保留
-用于历史基线回归：Go 源码已在 Phase 4 删除，oracle 在缺源码或缺 Go 工具链时给出可读错误并
-以非 0 退出，parity 测试据此 skip（明确原因，不当成通过）。对拍需要额外安装 Go 工具链并检出
-Phase 3 之前的源码，默认 CI 与日常门禁不跑。
+Go 采集器与 Go/TS 对拍资产已删除，历史保留在旧仓库。

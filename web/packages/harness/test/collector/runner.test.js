@@ -243,16 +243,15 @@ test('手动 run 优先于定时 run，并把 module/target 结果落库', async
   assert.equal(store.checks(manualRun.id, 'manual', 'target').length, 1)
 })
 
-test('配置版本为空时按 Go 语义回退为 legacy-unknown', async (t) => {
+test('配置版本为空时拒绝入队，不用占位版本创建 run', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
   writeJsonlCheck(repo, 'dns', ['lab-dns'])
   const source = inventorySource()
   source.set('', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, recordingExecutor([]))
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
-  assert.equal(enqueued.configVersion, 'legacy-unknown')
-  assert.equal(store.getRun(enqueued.id).configVersion, 'legacy-unknown')
+  await assert.rejects(queue.enqueue({ module: 'dns' }, 'manual'), /run 缺少配置版本/)
+  assert.equal(store.latestRun(), null)
 })
 
 test('降级的配置快照拒绝入队且不创建 run', async (t) => {

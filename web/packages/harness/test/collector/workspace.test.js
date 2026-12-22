@@ -14,7 +14,7 @@ import {
   validateConfigText
 } from '../../lib/collector/workspace.js'
 
-const FIXTURE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'collector-parity')
+const FIXTURE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'engine')
 const BUNDLED_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'resources')
 
 function tempWorkspace(t) {
