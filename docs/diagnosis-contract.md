@@ -20,14 +20,14 @@
     "id": 7,
     "module": "dns",
     "target": "lab-dns",
-    "checkId": "dns.ready",
+    "checkId": "adguard-home.ready",
     "lastStatus": "fail",
     "openedAt": "2026-08-30T10:00:00Z",
     "lastRunId": 42
   },
   "runId": 42,
   "observedAt": "2026-08-30T10:05:00Z",
-  "checkId": "dns.ready",
+  "checkId": "adguard-home.ready",
   "configVersion": "cfg-1",
   "evidence": [
     {
@@ -36,7 +36,7 @@
       "source": "collector",
       "runId": 42,
       "observedAt": "2026-08-30T10:05:00Z",
-      "checkId": "dns.ready",
+      "checkId": "adguard-home.ready",
       "configVersion": "cfg-1",
       "summary": "DNS readiness check failed: upstream timeout"
     }

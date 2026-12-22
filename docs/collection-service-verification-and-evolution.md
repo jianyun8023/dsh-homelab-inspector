@@ -43,9 +43,9 @@
 | # | 评估文档声明 | 结论 | 证据 |
 | --- | --- | --- | --- |
 | 18 | Docker 模块只存运行/总数聚合，仅异常容器进检查项 | 属实 | `checks/docker/check.sh:133` `"docker" "${drun}/${dtot} 容器运行中"`；`:137-143` 仅异常容器逐个 `mark` |
-| 19 | Gateway 模块读取 backend/upstream/server name，最终只存数量与异常摘要 | 属实 | `checks/gateway/check.sh:64-103` 采集，`:200-245` 输出均为 `N up / M down` 或异常名单 |
-| 20 | k8s 模块只存节点/Pod/PVC/Argo CD 聚合状态 | 属实 | `checks/k8s/check.sh:62-64,126,138-150` 全部为聚合 mark |
-| 21 | OpenWrt/DNS/HASS 检查已知服务但不输出统一服务实体 | 属实 | `checks/openwrt/check.sh:264-344`、`checks/dns/check.sh:120-161`、`checks/hass/check.sh:126-157` 均只产出 check 项 |
+| 19 | Gateway 模块读取 backend/upstream/server name，最终只存数量与异常摘要 | 属实 | `checks/nginx/check.sh:64-103` 采集，`:200-245` 输出均为 `N up / M down` 或异常名单 |
+| 20 | kubernetes 模块只存节点/Pod/PVC/Argo CD 聚合状态 | 属实 | `checks/kubernetes/check.sh:62-64,126,138-150` 全部为聚合 mark |
+| 21 | OpenWrt/DNS/HASS 检查已知服务但不输出统一服务实体 | 属实 | `checks/openwrt/check.sh:264-344`、`checks/adguard-home/check.sh:120-161`、`checks/home-assistant/check.sh:126-157` 均只产出 check 项 |
 | 22 | 根 check.sh 和 Makefile 模块列表硬编码 | 属实 | `check.sh:9` `MODULES="openwrt pve fnos dsm scrutiny k8s dns docker gateway hass ups tplink"`；`Makefile` 每模块一条 `<module>-check` target |
 | 23 | 模块目标清单为 hosts.conf/clusters.conf/servers.conf 等 | 基本属实，实际更复杂 | 见偏差 2 |
 | 24 | inventory.yaml 的 checks[] 绑定 module 到 targets | 属实 | `inventory.yaml:154-167`，每项含 `module`、`conf`、`targets` 三键 |

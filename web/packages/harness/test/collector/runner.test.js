@@ -186,14 +186,14 @@ function isQueueError(code) {
 // ---- validateRequest ----
 
 test('validateRequest 拒绝未绑定 target、未知 module 与前后空白', () => {
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   assert.doesNotThrow(() => validateRequest({}, inventory))
-  assert.doesNotThrow(() => validateRequest({ module: 'dns' }, inventory))
-  assert.doesNotThrow(() => validateRequest({ module: 'dns', target: 'lab-dns' }, inventory))
+  assert.doesNotThrow(() => validateRequest({ module: 'adguard-home' }, inventory))
+  assert.doesNotThrow(() => validateRequest({ module: 'adguard-home', target: 'lab-dns' }, inventory))
   assert.throws(() => validateRequest({ target: 'lab-dns' }, inventory), /module/)
-  assert.throws(() => validateRequest({ module: 'dns', target: 'other' }, inventory), /未绑定/)
+  assert.throws(() => validateRequest({ module: 'adguard-home', target: 'other' }, inventory), /未绑定/)
   assert.throws(() => validateRequest({ module: 'unknown' }, inventory), /未知 module/)
-  assert.throws(() => validateRequest({ module: ' dns ' }, inventory), /未知 module/)
+  assert.throws(() => validateRequest({ module: ' adguard-home ' }, inventory), /未知 module/)
 })
 
 // ---- 队列顺序与落库 ----
@@ -246,18 +246,18 @@ test('手动 run 优先于定时 run，并把 module/target 结果落库', async
 test('配置版本为空时拒绝入队，不用占位版本创建 run', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'])
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'])
   const source = inventorySource()
-  source.set('', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, recordingExecutor([]))
-  await assert.rejects(queue.enqueue({ module: 'dns' }, 'manual'), /run 缺少配置版本/)
+  await assert.rejects(queue.enqueue({ module: 'adguard-home' }, 'manual'), /run 缺少配置版本/)
   assert.equal(store.latestRun(), null)
 })
 
 test('降级的配置快照拒绝入队且不创建 run', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   const queue = new RunQueue(store, source, repo, 1000, recordingExecutor([]))
 
@@ -270,12 +270,12 @@ test('降级的配置快照拒绝入队且不创建 run', async (t) => {
 test('非法请求以 invalid_run_request 拒绝且不创建 run', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
   const queue = new RunQueue(store, source, repo, 1000, recordingExecutor([]))
   await assert.rejects(
-    queue.enqueue({ module: 'dns', target: 'other' }, 'manual'),
+    queue.enqueue({ module: 'adguard-home', target: 'other' }, 'manual'),
     isQueueError('invalid_run_request')
   )
   await assert.rejects(queue.enqueue({ target: 'lab-dns' }, 'manual'), isQueueError('invalid_run_request'))
@@ -287,8 +287,8 @@ test('非法请求以 invalid_run_request 拒绝且不创建 run', async (t) => 
 test('定时巡检按配置版本与范围去重，手动入队不受影响', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'])
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'])
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
   const queue = new RunQueue(store, source, repo, 5000, recordingExecutor([]))
@@ -298,13 +298,13 @@ test('定时巡检按配置版本与范围去重，手动入队不受影响', as
   await assert.rejects(queue.enqueue({}, 'scheduled'), isQueueError('scheduled_duplicate'))
 
   // 不同 module/target 范围不算重复。
-  await queue.enqueue({ module: 'dns' }, 'scheduled')
-  await queue.enqueue({ module: 'dns', target: 'lab-dns' }, 'scheduled')
-  await assert.rejects(queue.enqueue({ module: 'dns' }, 'scheduled'), isQueueError('scheduled_duplicate'))
+  await queue.enqueue({ module: 'adguard-home' }, 'scheduled')
+  await queue.enqueue({ module: 'adguard-home', target: 'lab-dns' }, 'scheduled')
+  await assert.rejects(queue.enqueue({ module: 'adguard-home' }, 'scheduled'), isQueueError('scheduled_duplicate'))
 
   // 配置版本变化后允许重新调度。
   source.set('version-b', inventory)
-  await queue.enqueue({ module: 'dns' }, 'scheduled')
+  await queue.enqueue({ module: 'adguard-home' }, 'scheduled')
 
   // 手动巡检永远允许。
   await queue.enqueue({}, 'manual')
@@ -314,8 +314,8 @@ test('定时巡检按配置版本与范围去重，手动入队不受影响', as
 test('运行中的定时 run 参与去重，队列位置包含正在执行的 run', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'])
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'])
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
   const gate = createGate()
@@ -328,9 +328,9 @@ test('运行中的定时 run 参与去重，队列位置包含正在执行的 ru
   assert.equal(store.runningRun().id, running.id)
   await assert.rejects(queue.enqueue({}, 'scheduled'), isQueueError('scheduled_duplicate'))
 
-  const manual = await queue.enqueue({ module: 'dns' }, 'manual')
+  const manual = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   assert.equal(manual.position, 2)
-  const scheduled = await queue.enqueue({ module: 'dns', target: 'lab-dns' }, 'scheduled')
+  const scheduled = await queue.enqueue({ module: 'adguard-home', target: 'lab-dns' }, 'scheduled')
   assert.equal(scheduled.position, 3)
 
   gate.release()
@@ -404,8 +404,8 @@ test('运行中的 run 保持入队时的配置版本', async (t) => {
 test('关闭队列会取消运行中的 run、标记排队 run 并拒绝新任务', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'])
-  const inventory = inventoryOf({ module: 'dns', targets: ['lab-dns'] })
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'])
+  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
   const gate = createGate()
@@ -421,7 +421,7 @@ test('关闭队列会取消运行中的 run、标记排队 run 并拒绝新任�
   assert.equal(runningRun.status, 'failed')
   assert.equal(runningRun.valid, false)
   assert.match(runningRun.error, /collector_shutdown/)
-  const runningTarget = store.latestTarget('dns', 'lab-dns')
+  const runningTarget = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(runningTarget.result.status, 'fail')
   assert.equal(runningTarget.result.error, 'collector_shutdown')
 
@@ -440,20 +440,20 @@ test('关闭队列会取消运行中的 run、标记排队 run 并拒绝新任�
 test('脚本超时写入 timeout 失败分类', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeCheckBody(repo, 'dns', '#!/bin/sh\nsleep 30\n')
+  writeCheckBody(repo, 'adguard-home', '#!/bin/sh\nsleep 30\n')
   const source = inventorySource()
-  source.set('version-a', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 150, executeScript)
 
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
+  const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
   const run = await waitRun(store, enqueued.id)
   await queue.close()
 
   assert.equal(run.status, 'failed')
   assert.equal(run.valid, false)
-  assert.match(run.error, /^dns:timeout/)
-  const target = store.latestTarget('dns', 'lab-dns')
+  assert.match(run.error, /^adguard-home:timeout/)
+  const target = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(target.result.status, 'fail')
   assert.equal(target.result.error, 'timeout')
 })
@@ -461,19 +461,19 @@ test('脚本超时写入 timeout 失败分类', async (t) => {
 test('契约解析失败写入 invalid_output 失败分类', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeCheckBody(repo, 'dns', "#!/bin/sh\necho 'not-jsonl'\nexit 1\n")
+  writeCheckBody(repo, 'adguard-home', "#!/bin/sh\necho 'not-jsonl'\nexit 1\n")
   const source = inventorySource()
-  source.set('version-a', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, executeScript)
 
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
+  const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
   const run = await waitRun(store, enqueued.id)
   await queue.close()
 
   assert.equal(run.status, 'failed')
-  assert.match(run.error, /^dns:invalid_output:/)
-  const target = store.latestTarget('dns', 'lab-dns')
+  assert.match(run.error, /^adguard-home:invalid_output:/)
+  const target = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(target.result.error, 'invalid_output')
   assert.match(target.rawOutput, /not-jsonl/)
 })
@@ -482,17 +482,17 @@ test('脚本无法启动写入 process_start 失败分类', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
   const source = inventorySource()
-  source.set('version-a', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, executeScript)
 
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
+  const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
   const run = await waitRun(store, enqueued.id)
   await queue.close()
 
   assert.equal(run.status, 'failed')
-  assert.match(run.error, /^dns:process_start/)
-  const target = store.latestTarget('dns', 'lab-dns')
+  assert.match(run.error, /^adguard-home:process_start/)
+  const target = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(target.result.error, 'process_start')
   assert.match(target.rawOutput, /ENOENT/)
 })
@@ -500,25 +500,25 @@ test('脚本无法启动写入 process_start 失败分类', async (t) => {
 test('target 级错误落库后 run 失败，但模块结果保持契约有效', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'], {
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'], {
     status: 'fail',
     exitCode: 2,
     targetError: 'collector_error',
     moduleError: 'collector_error'
   })
   const source = inventorySource()
-  source.set('version-a', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, executeScript)
 
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
+  const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
   const run = await waitRun(store, enqueued.id)
   await queue.close()
 
   assert.equal(run.status, 'failed')
-  assert.equal(run.error, 'dns:collector_error')
+  assert.equal(run.error, 'adguard-home:collector_error')
   assert.equal(run.valid, false)
-  const target = store.latestTarget('dns', 'lab-dns')
+  const target = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(target.result.status, 'fail')
   assert.equal(target.result.error, 'collector_error')
 })
@@ -526,12 +526,12 @@ test('target 级错误落库后 run 失败，但模块结果保持契约有效',
 test('检查项失败但契约完整时 run 完成且 valid 为真', async (t) => {
   const repo = tempRepo(t)
   const store = openStore(t)
-  writeJsonlCheck(repo, 'dns', ['lab-dns'], { status: 'fail', exitCode: 2 })
+  writeJsonlCheck(repo, 'adguard-home', ['lab-dns'], { status: 'fail', exitCode: 2 })
   const source = inventorySource()
-  source.set('version-a', inventoryOf({ module: 'dns', targets: ['lab-dns'] }))
+  source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
   const queue = new RunQueue(store, source, repo, 5000, executeScript)
 
-  const enqueued = await queue.enqueue({ module: 'dns' }, 'manual')
+  const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
   const run = await waitRun(store, enqueued.id)
   await queue.close()
@@ -539,7 +539,7 @@ test('检查项失败但契约完整时 run 完成且 valid 为真', async (t) =
   assert.equal(run.status, 'finished')
   assert.equal(run.valid, true)
   assert.equal(run.error, null)
-  const target = store.latestTarget('dns', 'lab-dns')
+  const target = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(target.result.status, 'fail')
   assert.equal(target.result.error, null)
 })

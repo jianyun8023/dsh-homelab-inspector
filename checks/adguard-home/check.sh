@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# checks/dns/check.sh - DNS 服务器(AdGuard Home)健康巡检
+# checks/adguard-home/check.sh - DNS 服务器(AdGuard Home)健康巡检
 #
 # 用法:
-#   ./checks/dns/check.sh            巡检 servers.conf 中的全部服务器
-#   ./checks/dns/check.sh lab-dns    只巡检指定服务器(可多个)
-#   SSH_OPTS="-o ControlMaster=no" ./checks/dns/check.sh   追加 ssh 参数
+#   ./checks/adguard-home/check.sh            巡检 servers.conf 中的全部服务器
+#   ./checks/adguard-home/check.sh lab-dns    只巡检指定服务器(可多个)
+#   SSH_OPTS="-o ControlMaster=no" ./checks/adguard-home/check.sh   追加 ssh 参数
 #
 # 退出码: 0 = 全部通过; 1 = 存在 WARN; 2 = 存在 FAIL 或主机不可达
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SERVERS_FILE="$SCRIPT_DIR/servers.conf"
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" dns "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" adguard-home "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 # ---- 阈值(可用环境变量覆盖) ----

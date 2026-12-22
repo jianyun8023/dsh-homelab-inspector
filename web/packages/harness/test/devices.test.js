@@ -22,11 +22,11 @@ test('设备与拓扑按名称、地址、站点、模块和 ID 搜索，支持�
 test('站点、过期和健康状态联合筛选，数量与可见设备使用同一份数据', () => {
   const result = filter({ site: 'edge', staleOnly: true, status: 'warn' })
   assert.equal(result.filtered.length, 1)
-  assert.equal(result.filtered[0].checkId, 'hass.capacity')
+  assert.equal(result.filtered[0].checkId, 'home-assistant.capacity')
   assert.ok(result.filtered[0].stale)
   assert.equal(freshnessLabel(result.filtered[0]), '已过期')
   assert.equal(freshnessLabel({ stale: true, updatedAt: null }), '缺少数据')
-  assert.equal(freshnessLabel({ stale: true, updatedAt: '2026-08-24T12:30:00Z', modules: ['pve', 'ups'] }), '过期或缺项')
+  assert.equal(freshnessLabel({ stale: true, updatedAt: '2026-08-24T12:30:00Z', modules: ['proxmox-ve', 'nut'] }), '过期或缺项')
   assert.equal(result.counts.stale, 1)
   assert.equal(result.counts.warn, 1)
   assert.equal(filter({ staleOnly: true, status: 'ok' }).filtered.length, 0)

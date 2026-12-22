@@ -62,16 +62,16 @@ DNS 上游、集群入口和存储依赖都在 inventory 中用显式连线登�
 | 路径                            | 说明                                       |
 | ------------------------------- | ------------------------------------------ |
 | [checks/openwrt/](checks/openwrt/README.md)   | OpenWrt 软路由健康巡检                     |
-| [checks/pve/](checks/pve/README.md)           | Proxmox VE 宿主机健康巡检                  |
+| [checks/proxmox-ve/](checks/proxmox-ve/README.md)           | Proxmox VE 宿主机健康巡检                  |
 | [checks/fnos/](checks/fnos/README.md)         | fnOS NAS 健康巡检                          |
 | [checks/dsm/](checks/dsm/README.md)           | 群晖 DSM 健康巡检                          |
 | [checks/scrutiny/](checks/scrutiny/README.md) | Scrutiny 硬盘健康巡检（HTTP API）          |
-| [checks/k8s/](checks/k8s/README.md)           | Kubernetes 集群（k3s）健康巡检             |
-| [checks/dns/](checks/dns/README.md)           | DNS 服务器（AdGuard Home）健康巡检         |
+| [checks/kubernetes/](checks/kubernetes/README.md)           | Kubernetes 集群（k3s）健康巡检             |
+| [checks/adguard-home/](checks/adguard-home/README.md)           | DNS 服务器（AdGuard Home）健康巡检         |
 | [checks/tplink/](checks/tplink/README.md)     | TP-LINK AP 本地 Web API 巡检               |
-| [checks/gateway/](checks/gateway/README.md)   | nginx 反代网关健康巡检                     |
-| [checks/hass/](checks/hass/README.md)         | Home Assistant OS 健康巡检                 |
-| [checks/ups/](checks/ups/README.md)           | UPS 不间断电源（NUT）巡检                  |
+| [checks/nginx/](checks/nginx/README.md)   | nginx 反代网关健康巡检                     |
+| [checks/home-assistant/](checks/home-assistant/README.md)         | Home Assistant OS 健康巡检                 |
+| [checks/nut/](checks/nut/README.md)           | UPS 不间断电源（NUT）巡检                  |
 | [web/](web/README.md)           | DSH 插件、采集引擎、运维工作台与部署配置 |
 
 ## 快速开始
@@ -97,19 +97,19 @@ mise run inventory-dry-run
 mise run inventory-write
 mise run inventory-check
 
-make check                # 巡检全部 11 个模块（含 gateway、hass、ups、tplink）
+make check                # 巡检全部 11 个模块（含 nginx、home-assistant、nut、tplink）
 ./check.sh                # 同上；始终执行全部模块并汇总最差退出码
 ./check.sh --format=jsonl # 全部模块的版本化 JSONL 事件流
 make openwrt-check        # 巡检全部 OpenWrt 软路由
-make pve-check            # 巡检全部 PVE 宿主机
+make proxmox-ve-check     # 巡检全部 PVE 宿主机
 make fnos-check           # 巡检全部 fnOS NAS
 make dsm-check            # 巡检全部群晖 DSM
 make scrutiny-check       # 巡检全部 Scrutiny 实例
-make k8s-check            # 巡检全部 k8s 集群
-make dns-check            # 巡检全部 DNS 服务器
-make gateway-check        # 巡检全部 nginx 反代网关
-make hass-check           # 巡检全部 Home Assistant OS
-make ups-check            # 巡检全部 UPS
+make kubernetes-check     # 巡检全部 Kubernetes 集群
+make adguard-home-check   # 巡检全部 DNS 服务器
+make nginx-check          # 巡检全部 nginx 反代网关
+make home-assistant-check # 巡检全部 Home Assistant OS
+make nut-check            # 巡检全部 UPS
 make tplink-check         # 巡检全部 TP-LINK AP
 ```
 

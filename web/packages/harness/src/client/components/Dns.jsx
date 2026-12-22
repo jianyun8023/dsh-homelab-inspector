@@ -82,7 +82,7 @@ function OpenwrtNodeCard({ overview, node, entry }) {
 export function DnsPage({ overview, inventory, inventoryError, details, loading }) {
   const nodes = overview?.nodes || []
   const links = (inventory?.edges || []).filter((edge) => edge.kind === 'dns')
-  const dnsNodes = nodes.filter((node) => node.modules?.includes('dns'))
+  const dnsNodes = nodes.filter((node) => node.modules?.includes('adguard-home'))
   const openwrtNodes = nodes.filter((node) => node.modules?.includes('openwrt'))
   const primary = dnsNodes[0]
   const primaryEntry = primary ? details?.[primary.id] : null
@@ -117,9 +117,9 @@ export function DnsPage({ overview, inventory, inventoryError, details, loading 
             ? <Empty title="读取实采数据" state="loading">正在从 Collector 获取节点最新检查项。</Empty>
             : <div className="nw-dns-compare" data-dns-compare="true">
               <div className="nw-dns-compare-group">
-                <small>DNS 服务节点（dns 模块）</small>
+                <small>DNS 服务节点（adguard-home 组件）</small>
                 {!dnsNodes.length
-                  ? <Empty title="没有 dns 模块节点">当前投影中没有绑定 dns 模块的节点。</Empty>
+                  ? <Empty title="没有 adguard-home 节点">当前投影中没有绑定 adguard-home 组件的节点。</Empty>
                   : dnsNodes.map((node) => <DnsNodeCard key={node.id} overview={overview} node={node} entry={details?.[node.id]} />)}
               </div>
               <div className="nw-dns-compare-group">
@@ -133,17 +133,17 @@ export function DnsPage({ overview, inventory, inventoryError, details, loading 
         </>}
       </Paper>
       <Paper component="aside" className="nw-context-panel nw-dns-side" radius="lg">
-        <header><div><small>DNS MODULE</small><h2>{primary?.name || 'dns 节点健康'}</h2></div>{primary && <NodeStatus node={primary} />}</header>
+        <header><div><small>DNS MODULE</small><h2>{primary?.name || 'AdGuard Home 节点健康'}</h2></div>{primary && <NodeStatus node={primary} />}</header>
         {!overview
           ? <NoProjection />
           : !primary
-          ? <Empty title="未绑定 dns 模块">inventory 中没有节点绑定 dns 模块，无法展示健康卡。</Empty>
+          ? <Empty title="未绑定 adguard-home">inventory 中没有节点绑定 adguard-home 组件，无法展示健康卡。</Empty>
           : loading
-            ? <Empty title="读取节点详情" state="loading">正在从 Collector 获取 dns 模块最新检查项。</Empty>
+            ? <Empty title="读取节点详情" state="loading">正在从 Collector 获取 adguard-home 最新检查项。</Empty>
             : primaryEntry?.error
               ? <InlineError className="nw-inline-error">详情读取失败：{primaryEntry.error}</InlineError>
               : !primaryChecks.length
-                ? <Empty title="无有效检查项">该节点还没有可展示的 dns 巡检结果。</Empty>
+                ? <Empty title="无有效检查项">该节点还没有可展示的 adguard-home 巡检结果。</Empty>
                 : <div className="nw-checks nw-dns-health">{primaryChecks.map((check) => <Paper className={`nw-check status-${check.status}`} key={check.checkId} radius="md"><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><span><strong>{check.label}</strong><small>{check.message}</small><code>{check.checkId}</code></span></Paper>)}</div>}
         <div className="nw-dns-control">
           <Button fullWidth disabled leftSection={<IconShieldLock size={17} />}>管理重定向规则</Button>

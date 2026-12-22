@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# checks/pve/check.sh - Proxmox VE 宿主机健康巡检
+# checks/proxmox-ve/check.sh - Proxmox VE 宿主机健康巡检
 #
 # 用法:
-#   ./checks/pve/check.sh            巡检 hosts.conf 中的全部宿主机
-#   ./checks/pve/check.sh lab-pve    只巡检指定宿主机(可多个)
-#   SSH_OPTS="-o ControlMaster=no" ./checks/pve/check.sh   追加 ssh 参数
+#   ./checks/proxmox-ve/check.sh            巡检 hosts.conf 中的全部宿主机
+#   ./checks/proxmox-ve/check.sh lab-pve    只巡检指定宿主机(可多个)
+#   SSH_OPTS="-o ControlMaster=no" ./checks/proxmox-ve/check.sh   追加 ssh 参数
 #
 # 退出码: 0 = 全部通过; 1 = 存在 WARN; 2 = 存在 FAIL 或主机不可达
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HOSTS_FILE="$SCRIPT_DIR/hosts.conf"
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" pve "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" proxmox-ve "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 # ---- 阈值(可用环境变量覆盖) ----

@@ -20,15 +20,15 @@
 /** @type {ReadonlyArray<Readonly<ComponentManifest>>} */
 export const COMPONENTS = Object.freeze([
   { id: 'openwrt', label: 'OpenWrt', badge: 'R', icon: 'router', access: 'ssh' },
-  { id: 'pve', label: 'Proxmox VE', badge: 'PX', icon: 'server', access: 'ssh' },
+  { id: 'proxmox-ve', label: 'Proxmox VE', badge: 'PX', icon: 'server', access: 'ssh' },
   { id: 'dsm', label: 'Synology DSM', badge: 'DS', icon: 'database', access: 'ssh' },
   { id: 'fnos', label: 'fnOS', badge: 'FN', icon: 'database', access: 'ssh' },
-  { id: 'k8s', label: 'Kubernetes', badge: 'K3', icon: 'box', access: 'kubectl' },
+  { id: 'kubernetes', label: 'Kubernetes', badge: 'K3', icon: 'box', access: 'kubectl' },
   { id: 'tplink', label: 'TP-LINK AP', badge: 'AP', icon: 'access-point', access: 'http' },
-  { id: 'dns', label: 'AdGuard DNS', badge: 'DNS', icon: 'shield', access: 'ssh' },
-  { id: 'gateway', label: 'Gateway', badge: 'GW', icon: 'network', access: 'ssh' },
-  { id: 'hass', label: 'Home Assistant', badge: 'HA', icon: 'home', access: 'ssh' },
-  { id: 'ups', label: 'UPS / NUT', badge: 'UPS', icon: 'battery', access: 'ssh' },
+  { id: 'adguard-home', label: 'AdGuard Home', badge: 'DNS', icon: 'shield', access: 'ssh' },
+  { id: 'nginx', label: 'Nginx', badge: 'GW', icon: 'network', access: 'ssh' },
+  { id: 'home-assistant', label: 'Home Assistant', badge: 'HA', icon: 'home', access: 'ssh' },
+  { id: 'nut', label: 'NUT UPS', badge: 'UPS', icon: 'battery', access: 'ssh' },
   { id: 'scrutiny', label: 'Scrutiny', badge: 'SMART', icon: 'heart-rate', access: 'http' },
   { id: 'argocd', label: 'Argo CD', badge: 'CD', icon: 'git', access: 'kubectl' },
   { id: 'reflector', label: 'Reflector', badge: 'RF', icon: 'copy', access: 'kubectl' }

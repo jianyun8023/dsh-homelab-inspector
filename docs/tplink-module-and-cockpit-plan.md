@@ -54,7 +54,7 @@
 
 ## 3. 改动清单
 
-### 3.1 新模块 `checks/tplink/`（自包含，照 `checks/dns/check.sh` 模式）
+### 3.1 新模块 `checks/tplink/`（自包含，照 `checks/adguard-home/check.sh` 模式）
 
 ```
 checks/tplink/

@@ -70,7 +70,7 @@ services:
 relations:
   - { from: lab-pve, to: smart, kind: hosts, protocol: kubernetes }
 checks:
-  - { module: pve, conf: checks/pve/hosts.conf, targets: [lab-pve] }
+  - { module: proxmox-ve, conf: checks/proxmox-ve/hosts.conf, targets: [lab-pve] }
 protectionJobs:
   - jobId: pve-main-pbs
     provider: proxmox-pbs

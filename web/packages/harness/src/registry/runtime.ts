@@ -105,7 +105,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
       }
     }
   },
-  pve: {
+  'proxmox-ve': {
     inspection: SSH_INSPECTION(['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT=']),
     providers: {
       // PVE 的覆盖对象是 vmid；任务配置与日志按 vmid 核对。
@@ -137,7 +137,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
       }
     }
   },
-  k8s: {
+  kubernetes: {
     inspection: { renderer: 'kubectl_context_v1', env: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='], credentials: [], helpers: {} },
     providers: { 'k3s-etcd': { params: {}, objects: { pattern: TOKEN, min: 1 } } }
   },
@@ -150,13 +150,13 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     },
     providers: {}
   },
-  dns: { inspection: SSH_INSPECTION(), providers: {} },
-  gateway: { inspection: SSH_INSPECTION(), providers: {} },
-  hass: {
+  'adguard-home': { inspection: SSH_INSPECTION(), providers: {} },
+  nginx: { inspection: SSH_INSPECTION(), providers: {} },
+  'home-assistant': {
     inspection: SSH_INSPECTION(),
     providers: { 'ha-backups': { params: {}, objects: { pattern: LOCATION, min: 1 } } }
   },
-  ups: {
+  nut: {
     inspection: SSH_INSPECTION([
       'CHARGE_WARN_PCT=', 'CHARGE_FAIL_PCT=', 'RUNTIME_WARN_S=', 'RUNTIME_FAIL_S=', 'LOAD_WARN_PCT=', 'LOAD_FAIL_PCT='
     ]),

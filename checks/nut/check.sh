@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# checks/ups/check.sh - UPS 不间断电源健康巡检
+# checks/nut/check.sh - UPS 不间断电源健康巡检
 #
 # 用法:
-#   ./checks/ups/check.sh            巡检 ups.conf 中的全部主机
-#   ./checks/ups/check.sh lab-pve    只巡检指定主机(可多个)
-#   SSH_OPTS="-o ControlMaster=no" ./checks/ups/check.sh   追加 ssh 参数
+#   ./checks/nut/check.sh            巡检 ups.conf 中的全部主机
+#   ./checks/nut/check.sh lab-pve    只巡检指定主机(可多个)
+#   SSH_OPTS="-o ControlMaster=no" ./checks/nut/check.sh   追加 ssh 参数
 #
 # 检查项: NUT (upsc) 可达性, UPS 状态(OL/OB/LB/RB), 电池电量,
 #         剩余时间, 负载, 输入电压/温度(展示)
@@ -13,7 +13,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HOSTS_FILE="$SCRIPT_DIR/ups.conf"
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" ups "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" nut "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 # ---- 阈值(可用环境变量覆盖) ----

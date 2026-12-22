@@ -94,8 +94,8 @@ nodes:
   - id: lab-ap
     access: { kind: logical_target_id, value: lab-ap }
 checks:
-  - module: k8s
-    conf: checks/k8s/clusters.conf
+  - module: kubernetes
+    conf: checks/kubernetes/clusters.conf
     targets: [k3s]
     renderer: kubectl_context_v1
   - module: tplink

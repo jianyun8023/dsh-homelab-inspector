@@ -7,7 +7,7 @@
 | `lab-hass` | 主站 192.0.2.30 | HAOS，SSH 端口 22222 |
 | `edge-hass` | 异地站 198.51.100.30 | HAOS，SSH 端口 22222 |
 
-`hosts.conf` 由 inventory 的 `checks[hass].targets` 生成，不入库。设备离线后重新加入巡检时，
+`hosts.conf` 由 inventory 的 `checks[home-assistant].targets` 生成，不入库。设备离线后重新加入巡检时，
 单次采集结果只证明当次状态，不代表长期健康；拓扑只登记 LAN 关系，不根据 ARP 猜测实际 AP。
 
 ## 检查项
@@ -27,14 +27,14 @@
 ## 用法
 
 ```sh
-make hass-check             # 巡检全部 HAOS
-./checks/hass/check.sh             # 同上
-./checks/hass/check.sh lab-hass    # 指定主机
-./checks/hass/check.sh edge-hass
+make home-assistant-check # 巡检全部 HAOS
+./checks/home-assistant/check.sh             # 同上
+./checks/home-assistant/check.sh lab-hass    # 指定主机
+./checks/home-assistant/check.sh edge-hass
 ```
 
 ## 阈值覆盖
 
 ```sh
-DISK_WARN_PCT=70 ./checks/hass/check.sh
+DISK_WARN_PCT=70 ./checks/home-assistant/check.sh
 ```

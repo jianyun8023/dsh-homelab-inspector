@@ -271,7 +271,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   React.useEffect(() => {
     if (page === 'storage' && selectedDisk) void projection.loadStorageDevice(selectedDisk.source, selectedDisk.id)
   }, [page, selectedDisk, projection])
-  const dnsTargetKey = (data?.nodes || []).filter((node) => (node.modules || []).some((module) => module === 'dns' || module === 'openwrt')).map((node) => node.id).join(',')
+  const dnsTargetKey = (data?.nodes || []).filter((node) => (node.modules || []).some((module) => module === 'adguard-home' || module === 'openwrt')).map((node) => node.id).join(',')
   React.useEffect(() => {
     if (page !== 'dns') return
     let live = true

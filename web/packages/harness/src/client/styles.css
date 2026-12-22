@@ -554,8 +554,8 @@
   color: var(--icon-color);
   background: color-mix(in srgb, var(--icon-color) 11%, transparent);
 }
-.nw-list-icon:is([data-module="openwrt"], [data-module="tplink"], [data-module="gateway"]) { --icon-color: var(--nw-cyan); }
-.nw-list-icon:is([data-module="pve"], [data-module="k8s"]) { --icon-color: var(--nw-violet); }
+.nw-list-icon:is([data-module="openwrt"], [data-module="tplink"], [data-module="nginx"]) { --icon-color: var(--nw-cyan); }
+.nw-list-icon:is([data-module="proxmox-ve"], [data-module="kubernetes"]) { --icon-color: var(--nw-violet); }
 .nw-list-icon:is([data-module="fnos"], [data-module="dsm"]) { --icon-color: var(--nw-green); }
 .nw-list-copy, .nw-list-modules { display: grid; gap: 2px; min-width: 0; }
 .nw-list-copy > *, .nw-list-site, .nw-list-modules, .nw-list-modules small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

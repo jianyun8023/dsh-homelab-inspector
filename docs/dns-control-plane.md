@@ -1,7 +1,7 @@
 # DNS 集中管控与设备 DNS 关系分析
 
 > 数据来源声明：本文以仓库根 `inventory.example.yaml` 的虚构两站点为例说明 DNS 链路与面板口径。
-> 实际站点的链路以 `checks/dns/check.sh`、`checks/openwrt/check.sh` 实机巡检为准；
+> 实际站点的链路以 `checks/adguard-home/check.sh`、`checks/openwrt/check.sh` 实机巡检为准；
 > 旧文档与实采不一致时以实采为准。站点实采记录保存在私有配置库。
 
 ## 示例 DNS 链路
@@ -25,7 +25,7 @@
 
 | 节点 | 角色 | 依据 |
 | --- | --- | --- |
-| lab-dns (192.0.2.53) | 面向全网的 DNS 入口（AdGuard Home），上游回指主站 mosdns:5335 | checks/dns/check.sh 实采 |
+| lab-dns (192.0.2.53) | 面向全网的 DNS 入口（AdGuard Home），上游回指主站 mosdns:5335 | checks/adguard-home/check.sh 实采 |
 | lab-router (192.0.2.1) | mosdns 分流，监听 5335 供 AGH 回指；自身上游为公网 DoH/DoT | checks/openwrt/check.sh 实采 |
 | edge-router (198.51.100.1) | 异地站本地 mosdns，上游同为公网，独立于主站 DNS 链 | checks/openwrt/check.sh 实采 |
 | k3s-gw (203.0.113.1) | mosdns 已禁用，DNS 角色待定 | checks/openwrt/check.sh 实采 |

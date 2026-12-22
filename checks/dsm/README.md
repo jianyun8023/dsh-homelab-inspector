@@ -26,7 +26,7 @@
 ```sh
 ./checks/dsm/check.sh              # 巡检全部 DSM 主机
 ./checks/dsm/check.sh lab-dsm      # 只巡检指定主机(可多个)
-make dsm-check              # 等价于全部巡检
+make dsm-check            # 等价于全部巡检
 ```
 
 退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或主机不可达。

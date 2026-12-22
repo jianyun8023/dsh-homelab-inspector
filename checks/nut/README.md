@@ -8,7 +8,7 @@
 |------|------|------|
 | lab-pve | 主站 (192.0.2.10) | PVE 宿主机，NUT 已配置（示例） |
 
-`ups.conf` 由 inventory 的 `checks[ups].targets` 生成，不入库。
+`ups.conf` 由 inventory 的 `checks[nut].targets` 生成，不入库。
 
 ## 检查项
 
@@ -30,10 +30,10 @@
 ## 用法
 
 ```sh
-./checks/ups/check.sh               # 巡检全部 UPS 主机
-./checks/ups/check.sh lab-pve       # 只巡检指定主机
-SSH_OPTS="-o ConnectTimeout=5" ./checks/ups/check.sh   # 自定义 ssh 参数
-CHARGE_WARN_PCT=40 ./checks/ups/check.sh               # 覆盖阈值
+./checks/nut/check.sh               # 巡检全部 UPS 主机
+./checks/nut/check.sh lab-pve       # 只巡检指定主机
+SSH_OPTS="-o ConnectTimeout=5" ./checks/nut/check.sh   # 自定义 ssh 参数
+CHARGE_WARN_PCT=40 ./checks/nut/check.sh               # 覆盖阈值
 ```
 
 ## 说明

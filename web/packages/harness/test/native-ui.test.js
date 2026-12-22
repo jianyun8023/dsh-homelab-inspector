@@ -35,13 +35,13 @@ test('主区导航默认设备，返回对话后保留路由，刷新恢复节�
 })
 
 test('分析草稿携带真实证据标识，不包含原始输出或设备写操作建议', () => {
-  const detail = { id: 'lab-pve', name: 'PVE', latest: [{ runId: 42, observedAt: '2026-11-16T00:00:00Z', configVersion: 'v2', status: 'warn', checks: [{ checkId: 'pve.capacity', status: 'warn' }], rawOutput: 'raw log' }] }
+  const detail = { id: 'lab-pve', name: 'PVE', latest: [{ runId: 42, observedAt: '2026-11-16T00:00:00Z', configVersion: 'v2', status: 'warn', checks: [{ checkId: 'proxmox-ve.capacity', status: 'warn' }], rawOutput: 'raw log' }] }
   const prompt = analysisPrompt(detail)
   const evidence = JSON.parse(prompt.slice(prompt.indexOf('{')))
   assert.equal(evidence.target, 'lab-pve')
   assert.equal(evidence.latest[0].runId, 42)
   assert.equal(evidence.latest[0].configVersion, 'v2')
-  assert.equal(evidence.latest[0].checks[0].checkId, 'pve.capacity')
+  assert.equal(evidence.latest[0].checks[0].checkId, 'proxmox-ve.capacity')
   assert.equal(prompt.includes('raw log'), false)
   assert.match(prompt, /仅执行只读检查，不执行修复/)
 })
@@ -175,8 +175,8 @@ test('config API 解包 RemoteResult，失败与缺值都变成显式异常', as
   const api = { async call(endpoint, payload) {
     calls.push([endpoint, payload])
     if (endpoint === 'homelab/config-read') return { ok: true, value: { yaml: 'schemaVersion: 2', source: 'bundled', version: 'inventory-v2-sha256-abc', digest: 'sha256:abc', inventoryPath: '/data/workspace/inventory.yaml', workspacePath: '/data/workspace' } }
-    if (endpoint === 'homelab/config-validate') return { ok: true, value: { ok: true, issues: [], version: 'v2', digest: 'sha256:def', changed: true, files: [{ path: 'checks/pve/hosts.conf', content: 'lab-pve\n' }], warnings: ['配置将生成 1 个文件'] } }
-    if (endpoint === 'homelab/config-save') return { ok: false, error: { message: 'invalid_config: module pve 没有目标' } }
+    if (endpoint === 'homelab/config-validate') return { ok: true, value: { ok: true, issues: [], version: 'v2', digest: 'sha256:def', changed: true, files: [{ path: 'checks/proxmox-ve/hosts.conf', content: 'lab-pve\n' }], warnings: ['配置将生成 1 个文件'] } }
+    if (endpoint === 'homelab/config-save') return { ok: false, error: { message: 'invalid_config: module proxmox-ve 没有目标' } }
     if (endpoint === 'homelab/config-reset') return { ok: false, error: { message: 'config_unavailable' } }
     throw new Error(`未知 endpoint：${endpoint}`)
   } }

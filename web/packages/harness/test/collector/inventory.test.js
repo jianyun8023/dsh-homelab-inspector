@@ -34,7 +34,7 @@ const GOLDEN_FIXTURE_CANONICAL =
   '"site":"home","x":1,"y":2}],"schemaVersion":2,"sites":[{"cidrs":["192.0.2.0/24",' +
   '"198.51.100.0/24"],"id":"home","name":"Home"}]}'
 const GOLDEN_FIXTURE_VERSION = 'inventory-v2-sha256-b4cec7a3ab85ce60b6dfc74c415e79eb3da68f7445aa23c60de66f4f5c7930a8'
-const GOLDEN_EXAMPLE_VERSION = 'inventory-v2-sha256-e54a6c16ac6569059f6adc692791b652d9e6a85691d5f87ce142170162964e79'
+const GOLDEN_EXAMPLE_VERSION = 'inventory-v2-sha256-1967c1406a82413e9cd0e4f98de1f313d4fe31db5d925125ff8cb0b440ea3695'
 
 const FIXTURE_INVENTORY = `
 schemaVersion: 2
@@ -278,17 +278,17 @@ test('示例 inventory 保持运行拓扑、selector 与绑定', () => {
   assert.equal(dependencies.get('ingress:k3s-gw:k3s-node-2'), 'DNAT 80/443')
   assert.equal(dependencies.get('storage:k3s:k3s-node-3'), 'NFS PVC')
 
-  const hass = inventory.checks.find((binding) => binding.module === 'hass')
+  const hass = inventory.checks.find((binding) => binding.module === 'home-assistant')
   assert.deepEqual(hass?.targets, ['lab-hass', 'edge-hass'])
-  const ups = inventory.checks.find((binding) => binding.module === 'ups')
+  const ups = inventory.checks.find((binding) => binding.module === 'nut')
   assert.deepEqual(ups?.targets, ['lab-pve'])
 })
 
 test('modulesForTarget 按 checks 声明顺序返回模块', () => {
   const { inventory } = exampleInventory()
-  assert.deepEqual(modulesForTarget(inventory, 'lab-pve'), ['pve', 'ups'])
-  assert.deepEqual(modulesForTarget(inventory, 'k3s-node-3'), ['k8s'])
-  assert.deepEqual(modulesForTarget(inventory, 'lab-hass'), ['hass'])
+  assert.deepEqual(modulesForTarget(inventory, 'lab-pve'), ['proxmox-ve', 'nut'])
+  assert.deepEqual(modulesForTarget(inventory, 'k3s-node-3'), ['kubernetes'])
+  assert.deepEqual(modulesForTarget(inventory, 'lab-hass'), ['home-assistant'])
   assert.deepEqual(modulesForTarget(inventory, 'not-registered'), [])
 })
 
@@ -363,8 +363,8 @@ test('validateRunRequest 语义与 Go ValidateRequest 一致', () => {
   const { inventory } = exampleInventory()
   assert.doesNotThrow(() => validateRunRequest({}, inventory))
   assert.doesNotThrow(() => validateRunRequest({ module: null, target: null }, inventory))
-  assert.doesNotThrow(() => validateRunRequest({ module: 'gateway' }, inventory))
-  assert.doesNotThrow(() => validateRunRequest({ module: 'gateway', target: 'lab-proxy' }, inventory))
+  assert.doesNotThrow(() => validateRunRequest({ module: 'nginx' }, inventory))
+  assert.doesNotThrow(() => validateRunRequest({ module: 'nginx', target: 'lab-proxy' }, inventory))
 
   const invalidRequest = (request) =>
     assert.throws(
@@ -373,9 +373,9 @@ test('validateRunRequest 语义与 Go ValidateRequest 一致', () => {
     )
   invalidRequest({ target: 'lab-proxy' })
   invalidRequest({ module: 'unknown' })
-  invalidRequest({ module: ' gateway' })
-  invalidRequest({ module: 'gateway ' })
-  invalidRequest({ module: 'gateway', target: 'lab-hass' })
+  invalidRequest({ module: ' nginx' })
+  invalidRequest({ module: 'nginx ' })
+  invalidRequest({ module: 'nginx', target: 'lab-hass' })
 })
 
 test('loadInventory 拒绝无效 inventory', async (t) => {

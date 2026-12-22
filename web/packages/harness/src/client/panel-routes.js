@@ -41,7 +41,7 @@ export function inventoryDraftPrompt(description, currentYaml = '') {
     '本会话是只读的，没有写权限；不要调用任何工具，直接基于当前 inventory 输出一个 YAML 代码块，不要解释。缺失的字符串字段用 TODO 占位并在注释里标出，不要编造真实地址；坐标 x/y 等整数字段未知时用 0。',
     '结构约束：schemaVersion: 2；分区为 sites / nodes / edges / services / relations / checks / protectionJobs。',
     '约束：node.site 必须引用已存在的 site id；service.runsOn 必须是节点 id；checks.module 只允许小写字母、数字和连字符；checks.targets 只能引用 nodes 或 services 的 id；protectionJobs.category 只能是 backup / sync / telemetry；可观测性只用显式 selector，不按地址猜测。',
-    '模块目标约束：scrutiny 的 targets 只能是 services（如 smart），不能是节点；pve/openwrt/dsm/fnos/tplink/ups/k8s 等的 targets 是节点。不要猜测或新增描述未要求的 checks 绑定；不确定时保留原绑定不动。',
+    '模块目标约束：scrutiny 的 targets 只能是 services（如 smart），不能是节点；proxmox-ve/openwrt/dsm/fnos/tplink/nut/kubernetes 等的 targets 是节点。不要猜测或新增描述未要求的 checks 绑定；不确定时保留原绑定不动。',
     '我会把草稿粘贴到驾驶舱「巡检配置 → 高级 YAML」里校验后保存。',
     '',
     `变更描述：${String(description ?? '').trim()}`

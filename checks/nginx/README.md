@@ -2,7 +2,7 @@
 
 巡检 nginx 反代网关（示例中为主站 `lab-proxy`，192.0.2.80，lab-pve 上的 LXC），
 网关承载 `*.example.com` 等站点（如 `harness.example.com`），由 nginx + nginx-ui 管理。
-`hosts.conf` 由 inventory 的 `checks[gateway].targets` 生成，不入库。
+`hosts.conf` 由 inventory 的 `checks[nginx].targets` 生成，不入库。
 
 ## 检查项
 
@@ -25,15 +25,15 @@
 ## 用法
 
 ```sh
-make gateway-check          # 巡检全部网关
-./checks/gateway/check.sh          # 同上
-./checks/gateway/check.sh lab-proxy      # 指定主机
+make nginx-check          # 巡检全部网关
+./checks/nginx/check.sh          # 同上
+./checks/nginx/check.sh lab-proxy      # 指定主机
 ```
 
 ## 阈值覆盖
 
 ```sh
-MEM_WARN_PCT=15 ./checks/gateway/check.sh
+MEM_WARN_PCT=15 ./checks/nginx/check.sh
 ```
 
 ## JSONL 图观测

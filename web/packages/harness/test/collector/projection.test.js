@@ -27,7 +27,7 @@ function event(type, fields = {}) {
   return {
     schemaVersion: 2,
     type,
-    module: 'dns',
+    module: 'adguard-home',
     collectorTarget: 'lab-dns',
     observedAt: '',
     checkId: '',
@@ -52,7 +52,7 @@ function parsed(events) {
 
 /** 构造 marker-v2 module 事件序列；target_end 的 observedAt 决定落库时间。 */
 function moduleFixture({
-  module = 'dns',
+  module = 'adguard-home',
   target = 'lab-dns',
   checks = [],
   graph = [],
@@ -149,7 +149,7 @@ test('stale 不掩盖 fail：超过 2 小时仍保持 fail 且 stale=true', (t) 
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'down', status: 'fail' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'down', status: 'fail' }],
       targetStatus: 'fail',
       moduleStatus: 'fail',
       exitCode: 2,
@@ -157,7 +157,7 @@ test('stale 不掩盖 fail：超过 2 小时仍保持 fail 且 stale=true', (t) 
     }),
     { at: observed }
   )
-  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['lab-dns'] }] }
+  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['lab-dns'] }] }
   const overview = buildOverview(store, inventory, now, configMetadata())
   assert.equal(overview.nodes.length, 1)
   assert.equal(overview.nodes[0].status, 'fail')
@@ -175,7 +175,7 @@ test('stale 边界：恰好 2 小时不算 stale，超过 1 毫秒算 stale', (t
   persistRun(store, moduleFixture({ target: 'over', observedAt: stamp(over) }), { at: over })
   const inventory = {
     nodes: [node('boundary'), node('over')],
-    checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['boundary', 'over'] }]
+    checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['boundary', 'over'] }]
   }
   const overview = buildOverview(store, inventory, now, configMetadata())
   const byId = new Map(overview.nodes.map((item) => [item.id, item]))
@@ -191,7 +191,7 @@ test('未绑定节点是 unmonitored，绑定但无证据是 warn+stale', (t) =>
   const now = new Date('2026-08-30T12:00:00Z')
   const inventory = {
     nodes: [node('unbound'), node('waiting')],
-    checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['waiting'] }]
+    checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['waiting'] }]
   }
   const overview = buildOverview(store, inventory, now, configMetadata())
   assert.deepEqual(overview.nodes[0].modules, [])
@@ -283,24 +283,24 @@ test('target 事件时间驱动历史新鲜度与异常 openedAt', (t) => {
   const first = new Date('2026-08-30T00:00:00Z')
   const second = new Date(first.getTime() + 1000)
   const events = [
-    event('module_start', { module: 'dns' }),
-    event('target_start', { module: 'dns', collectorTarget: 'first', observedAt: stamp(first) }),
-    event('check', { module: 'dns', collectorTarget: 'first', checkId: 'dns.ready', label: 'ready', message: 'slow', status: 'warn' }),
-    event('target_end', { module: 'dns', collectorTarget: 'first', status: 'warn', observedAt: stamp(first) }),
-    event('target_start', { module: 'dns', collectorTarget: 'second', observedAt: stamp(second) }),
-    event('check', { module: 'dns', collectorTarget: 'second', checkId: 'dns.ready', label: 'ready', message: 'ready', status: 'ok' }),
-    event('target_end', { module: 'dns', collectorTarget: 'second', status: 'ok', observedAt: stamp(second) }),
-    event('module_end', { module: 'dns', status: 'warn', exitCode: 1 })
+    event('module_start', { module: 'adguard-home' }),
+    event('target_start', { module: 'adguard-home', collectorTarget: 'first', observedAt: stamp(first) }),
+    event('check', { module: 'adguard-home', collectorTarget: 'first', checkId: 'adguard-home.ready', label: 'ready', message: 'slow', status: 'warn' }),
+    event('target_end', { module: 'adguard-home', collectorTarget: 'first', status: 'warn', observedAt: stamp(first) }),
+    event('target_start', { module: 'adguard-home', collectorTarget: 'second', observedAt: stamp(second) }),
+    event('check', { module: 'adguard-home', collectorTarget: 'second', checkId: 'adguard-home.ready', label: 'ready', message: 'ready', status: 'ok' }),
+    event('target_end', { module: 'adguard-home', collectorTarget: 'second', status: 'ok', observedAt: stamp(second) }),
+    event('module_end', { module: 'adguard-home', status: 'warn', exitCode: 1 })
   ]
   persistRun(store, parsed(events), {
     at: new Date(second.getTime() + 30 * 60 * 1000),
     configVersion: 'cfg-event-times',
-    module: 'dns',
+    module: 'adguard-home',
     exitCode: 1
   })
   const inventory = {
     nodes: [node('first'), node('second')],
-    checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['first', 'second'] }]
+    checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['first', 'second'] }]
   }
   for (const [target, observedAt] of [
     ['first', first],
@@ -335,25 +335,25 @@ test('节点详情带 run 的 configVersion、checks 与 rawOutput', (t) => {
   persistRun(
     store,
     moduleFixture({
-      module: 'pve',
+      module: 'proxmox-ve',
       target: 'lab-pve',
-      checks: [{ checkId: 'pve.lab-pve.ssh', label: 'SSH', message: 'connected', status: 'ok' }],
+      checks: [{ checkId: 'proxmox-ve.lab-pve.ssh', label: 'SSH', message: 'connected', status: 'ok' }],
       observedAt: stamp(observed)
     }),
-    { at: observed, module: 'pve', configVersion: 'cfg-v6', rawOutput: 'pve-raw' }
+    { at: observed, module: 'proxmox-ve', configVersion: 'cfg-v6', rawOutput: 'pve-raw' }
   )
   const inventory = {
     nodes: [node('lab-pve', { name: 'PVE', site: 'home' })],
-    checks: [{ module: 'pve', conf: 'checks/pve/hosts.conf', targets: ['lab-pve'] }]
+    checks: [{ module: 'proxmox-ve', conf: 'checks/proxmox-ve/hosts.conf', targets: ['lab-pve'] }]
   }
   const detail = buildNodeDetail(store, inventory, 'lab-pve')
   assert.equal(detail.id, 'lab-pve')
-  assert.deepEqual(detail.modules, ['pve'])
+  assert.deepEqual(detail.modules, ['proxmox-ve'])
   assert.equal(detail.latest.length, 1)
   assert.equal(detail.latest[0].configVersion, 'cfg-v6')
   assert.equal(detail.latest[0].rawOutput, 'pve-raw')
   assert.equal(detail.latest[0].checks.length, 1)
-  assert.equal(detail.latest[0].checks[0].checkId, 'pve.lab-pve.ssh')
+  assert.equal(detail.latest[0].checks[0].checkId, 'proxmox-ve.lab-pve.ssh')
   assert.equal(detail.latest[0].observedAt, stamp(observed))
 })
 
@@ -361,13 +361,13 @@ test('节点详情：未绑定模块时 latest 为空数组，未知节点返回
   const store = openStore(t)
   const inventory = {
     nodes: [node('graph-only'), node('waiting')],
-    checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['waiting'] }]
+    checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['waiting'] }]
   }
   const unbound = buildNodeDetail(store, inventory, 'graph-only')
   assert.deepEqual(unbound.modules, [])
   assert.deepEqual(unbound.latest, [])
   const waiting = buildNodeDetail(store, inventory, 'waiting')
-  assert.deepEqual(waiting.modules, ['dns'])
+  assert.deepEqual(waiting.modules, ['adguard-home'])
   assert.deepEqual(waiting.latest, [])
   assert.equal(buildNodeDetail(store, inventory, 'missing'), null)
 })
@@ -384,7 +384,7 @@ test('历史窗口分桶、证据与 complete/truncated 语义', (t) => {
     persistRun(
       store,
       moduleFixture({
-        checks: [{ checkId: 'dns.ready', label: 'ready', message: 'observed', status }],
+        checks: [{ checkId: 'adguard-home.ready', label: 'ready', message: 'observed', status }],
         targetStatus: status,
         moduleStatus: status,
         exitCode: status === 'fail' ? 2 : 0,
@@ -415,7 +415,7 @@ test('历史窗口分桶、证据与 complete/truncated 语义', (t) => {
   assert.equal(history.results[0].checks.length, 1)
   assert.equal(history.buckets[0].evidenceMode, 'representative')
   assert.equal(history.buckets[0].evidence.length, 1)
-  assert.equal(history.buckets[0].evidence[0].checkId, 'dns.ready')
+  assert.equal(history.buckets[0].evidence[0].checkId, 'adguard-home.ready')
   assert.equal(history.buckets[0].status, 'ok')
   assert.equal(history.buckets[1].status, 'fail')
   assert.deepEqual(history.buckets[0].statusCounts, { ok: 1, warn: 0, fail: 0 })
@@ -453,9 +453,9 @@ test('ack 到期按评估时刻判定，到期后仍展示到期时间与备注'
   const expires = new Date(now.getTime() + 30 * 60 * 1000)
   const value = {
     id: 1,
-    module: 'dns',
+    module: 'adguard-home',
     target: 'lab-dns',
-    checkId: 'dns.ready',
+    checkId: 'adguard-home.ready',
     openedAt: stamp(opened),
     closedAt: null,
     lastStatus: 'warn',
@@ -489,7 +489,7 @@ test('overview 的异常 ack 状态按 now 判定（经 store 持久化）', (t)
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slow', status: 'warn' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slow', status: 'warn' }],
       targetStatus: 'warn',
       moduleStatus: 'warn',
       exitCode: 1,
@@ -497,7 +497,7 @@ test('overview 的异常 ack 状态按 now 判定（经 store 持久化）', (t)
     }),
     { at: observed }
   )
-  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['lab-dns'] }] }
+  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['lab-dns'] }] }
   const anomaly = store.openAnomalies()[0]
   assert.equal(store.ackAnomaly(anomaly.id, new Date(now.getTime() + 30 * 60 * 1000), '暂不处理', now), true)
 
@@ -517,7 +517,7 @@ test('overview 的异常 ack 状态按 now 判定（经 store 持久化）', (t)
 test('BuildProjectionAt 重建历史状态且不带 config', (t) => {
   const store = openStore(t)
   const now = new Date('2026-08-29T12:00:00Z')
-  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['lab-dns'] }] }
+  const inventory = { nodes: [node('lab-dns')], checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['lab-dns'] }] }
 
   const okObserved = new Date(now.getTime() - 2 * 60 * 60 * 1000)
   persistRun(store, moduleFixture({ observedAt: stamp(okObserved) }), { at: okObserved })
@@ -525,7 +525,7 @@ test('BuildProjectionAt 重建历史状态且不带 config', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'down', status: 'fail' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'down', status: 'fail' }],
       targetStatus: 'fail',
       moduleStatus: 'fail',
       exitCode: 2,
@@ -547,7 +547,7 @@ test('BuildProjectionAt 重建历史状态且不带 config', (t) => {
   assert.equal(late.nodes[0].status, 'fail')
   assert.equal(late.nodes[0].stale, false)
   assert.equal(late.anomalies.length, 1)
-  assert.equal(late.anomalies[0].checkId, 'dns.ready')
+  assert.equal(late.anomalies[0].checkId, 'adguard-home.ready')
 })
 
 test('presentRun 输出形状与时间格式', (t) => {
@@ -555,14 +555,14 @@ test('presentRun 输出形状与时间格式', (t) => {
   const queuedAt = new Date('2026-08-30T10:00:00Z')
   const startedAt = new Date('2026-08-30T10:00:01Z')
   const finishedAt = new Date('2026-08-30T10:00:02Z')
-  const runId = store.createRun('manual', { module: 'dns', target: 'lab-dns' }, queuedAt, 'cfg-run')
+  const runId = store.createRun('manual', { module: 'adguard-home', target: 'lab-dns' }, queuedAt, 'cfg-run')
   store.startRun(runId, startedAt)
   store.finishRun(runId, 'finished', null, true, finishedAt)
   const presented = presentRun(store.getRun(runId))
   assert.deepEqual(presented, {
     id: runId,
     source: 'manual',
-    module: 'dns',
+    module: 'adguard-home',
     target: 'lab-dns',
     status: 'finished',
     queuedAt: stamp(queuedAt),
@@ -724,7 +724,7 @@ test('图 docker 容器观测与证据合并', (t) => {
   assert.equal(graph.relations[0].observation.evidence.container, 'web')
 })
 
-test('图 gateway endpoint 证据、stale 条件与未知关系', (t) => {
+test('图 nginx endpoint 证据、stale 条件与未知关系', (t) => {
   const store = openStore(t)
   const now = new Date('2026-08-30T00:00:00Z')
   const resourceId = 'gateway-lab-proxy-upstream-k3s-192.0.2.10-80'
@@ -732,7 +732,7 @@ test('图 gateway endpoint 证据、stale 条件与未知关系', (t) => {
     nodes: [node('lab-proxy', { address: '192.0.2.6' })],
     services: [{ id: resourceId, name: 'k3s upstream', kind: 'gateway_endpoint', runsOn: 'lab-proxy' }],
     relations: [{ from: 'lab-proxy', to: resourceId, kind: 'proxy' }],
-    checks: [{ module: 'gateway', conf: 'checks/gateway/hosts.conf', targets: ['lab-proxy'] }]
+    checks: [{ module: 'nginx', conf: 'checks/nginx/hosts.conf', targets: ['lab-proxy'] }]
   }
   const unknown = buildGraph(store, inventory, now, configMetadata())
   assert.equal(unknown.relations[0].status, 'unknown')
@@ -759,7 +759,7 @@ test('图 gateway endpoint 证据、stale 条件与未知关系', (t) => {
         evidence: { name: 'k3s', state: 'up' }
       }
     ],
-    { module: 'gateway', target: 'lab-proxy' }
+    { module: 'nginx', target: 'lab-proxy' }
   )
   const stale = buildGraph(store, inventory, now, configMetadata())
   assert.equal(stale.relations[0].status, 'warn')
@@ -779,7 +779,7 @@ test('未绑定节点在 overview、回放与图中都保持 unmonitored', (t) =
   const now = new Date('2026-08-30T12:00:00Z')
   const inventory = {
     nodes: [node('unbound'), node('waiting')],
-    checks: [{ module: 'dns', conf: 'checks/dns/hosts.conf', targets: ['waiting'] }]
+    checks: [{ module: 'adguard-home', conf: 'checks/adguard-home/hosts.conf', targets: ['waiting'] }]
   }
   for (const build of [buildOverview, (s, i, at) => buildProjectionAt(s, i, at)]) {
     const value = build(store, inventory, now, configMetadata())

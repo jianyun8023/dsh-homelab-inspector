@@ -73,7 +73,7 @@ test('inventoryToFlowModel 优先使用 graph 节点状态覆盖 Overview', asyn
   const { inventoryToFlowModel } = await import('../src/client/topology-model.js')
   const inventory = { sites: [{ id: 's1', name: '站点' }], nodes: [{ id: 'n1', name: '节点', site: 's1', address: 'host', x: 0, y: 0 }], edges: [] }
   const overview = { nodes: [{ ...inventory.nodes[0], status: 'ok', stale: false, modules: [] }] }
-  const graph = { nodes: [{ ...inventory.nodes[0], status: 'warn', stale: true, modules: ['pve'] }] }
+  const graph = { nodes: [{ ...inventory.nodes[0], status: 'warn', stale: true, modules: ['proxmox-ve'] }] }
   const model = inventoryToFlowModel(inventory, overview, graph)
   assert.equal(model.nodes.find((node) => node.id === 'n1').data.status, 'warn')
   assert.equal(model.nodes.find((node) => node.id === 'n1').data.stale, true)

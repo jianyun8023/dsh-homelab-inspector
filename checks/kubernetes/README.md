@@ -6,9 +6,9 @@
 
 | context | 位置 | 说明 |
 | --- | --- | --- |
-| `k3s` | 异地站 | k3s，示例成员 `k3s-node-1`、`k3s-node-2`（控制节点）与 `k3s-node-3`（存储节点）；`k3s-node-1` 是 [../pve](../pve/README.md) `edge-pve` 上的 VM |
+| `k3s` | 异地站 | k3s，示例成员 `k3s-node-1`、`k3s-node-2`（控制节点）与 `k3s-node-3`（存储节点）；`k3s-node-1` 是 [../proxmox-ve](../proxmox-ve/README.md) `edge-pve` 上的 VM |
 
-目标以 inventory 的 `checks[k8s].targets` 为准，生成 `clusters.conf`（不入库；运行时在 workspace 中生成，
+目标以 inventory 的 `checks[kubernetes].targets` 为准，生成 `clusters.conf`（不入库；运行时在 workspace 中生成，
 在源码仓库运行时用 `mise run inventory-write` 生成）。集群行是
 `context<TAB>说明`；成员行是 `node ID<TAB>说明<TAB>context`，context 从唯一的
 `cluster-member` 父节点解析，父节点也必须在 k8s 巡检绑定中。
@@ -40,7 +40,7 @@ Ready 非 True 为 FAIL；压力为 True/Unknown 为 WARN；请求失败或必�
 
 ```sh
 kubectl --context k3s -n argocd get applications
-./checks/k8s/check.sh k3s
+./checks/kubernetes/check.sh k3s
 ```
 
 凭据从运行环境注入，不应新增明文 Secret 到 Git。
@@ -48,10 +48,10 @@ kubectl --context k3s -n argocd get applications
 ## 用法
 
 ```sh
-./checks/k8s/check.sh              # 巡检全部集群
-./checks/k8s/check.sh k3s          # 只巡检指定集群(可多个)
-./checks/k8s/check.sh k3s-node-3   # 只巡检该节点
-make k8s-check              # 等价于全部巡检
+./checks/kubernetes/check.sh              # 巡检全部集群
+./checks/kubernetes/check.sh k3s          # 只巡检指定集群(可多个)
+./checks/kubernetes/check.sh k3s-node-3   # 只巡检该节点
+make kubernetes-check     # 等价于全部巡检
 ```
 
 退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或集群不可达。

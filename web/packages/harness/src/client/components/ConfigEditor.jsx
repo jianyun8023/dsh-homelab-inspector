@@ -373,7 +373,7 @@ export function ConfigEditorBody({ state, actions, demoMode = false, onAiDraft }
       <div className="nw-config-ai-form">
         <Textarea
           aria-label="巡检配置变更描述"
-          placeholder="例如：异地站新增一台 NAS，登记 pve 与 scrutiny 巡检，prometheus selector 用 edge-nas"
+          placeholder="例如：异地站新增一台 NAS，登记 proxmox-ve 与 scrutiny 巡检，prometheus selector 用 edge-nas"
           value={aiText}
           onChange={(event) => actions.setAiText(event.currentTarget.value)}
           autosize

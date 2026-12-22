@@ -10,9 +10,9 @@ import {
 
 const anomaly = (openedAt = '2026-08-30T10:00:00Z') => ({
   id: 7,
-  module: 'dns',
+  module: 'adguard-home',
   target: 'lab-dns',
-  checkId: 'dns.ready',
+  checkId: 'adguard-home.ready',
   openedAt,
   lastStatus: 'fail',
   lastRunId: 42
@@ -28,7 +28,7 @@ const input = (openedAt) => ({
       kind: 'current',
       runId: 42,
       observedAt: '2026-08-30T10:05:00Z',
-      checkId: 'dns.ready',
+      checkId: 'adguard-home.ready',
       configVersion: 'cfg-1',
       summary: 'DNS readiness check failed: upstream timeout'
     },
@@ -36,7 +36,7 @@ const input = (openedAt) => ({
       kind: 'historical',
       runId: 41,
       observedAt: '2026-08-30T09:05:00Z',
-      checkId: 'dns.ready',
+      checkId: 'adguard-home.ready',
       configVersion: 'cfg-1',
       summary: 'Previous run was OK'
     }
@@ -66,7 +66,7 @@ test('canonical diagnosis request only carries scoped evidence and stable refere
   assert.equal(request.schemaVersion, 1)
   assert.equal(request.anomaly.target, 'lab-dns')
   assert.equal(request.evidence[0].source, 'collector')
-  assert.match(request.evidence[0].id, /^current:42:dns\.ready:/)
+  assert.match(request.evidence[0].id, /^current:42:adguard-home\.ready:/)
   assert.equal('rawOutput' in request, false)
   assert.throws(() => createDiagnosisRequest({ ...input(), evidence: [{ ...input().evidence[0], runId: 41 }] }), DiagnosisContractError)
 })

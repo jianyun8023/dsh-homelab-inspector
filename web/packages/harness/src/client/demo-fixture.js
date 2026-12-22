@@ -7,16 +7,16 @@ const sites = [
 
 const nodes = [
   ['demo-router-main', '主站 OpenWrt', 'main', '192.0.2.1', 150, 100, 'openwrt', 'ok'],
-  ['demo-dns-main', '主站 AdGuard Home', 'main', '192.0.2.6', 30, 20, 'dns', 'ok'],
-  ['demo-pve-main', '主站 PVE', 'main', '192.0.2.2', 150, 245, 'pve', 'warn'],
+  ['demo-dns-main', '主站 AdGuard Home', 'main', '192.0.2.6', 30, 20, 'adguard-home', 'ok'],
+  ['demo-pve-main', '主站 PVE', 'main', '192.0.2.2', 150, 245, 'proxmox-ve', 'warn'],
   ['demo-dsm-main', '主站 DSM', 'main', '192.0.2.236', 40, 410, 'dsm', 'ok'],
   ['demo-fnos-main', 'fnOS NAS', 'main', '192.0.2.18', 250, 410, 'fnos', 'ok'],
   ['demo-router-edge', '异地 OpenWrt', 'edge', '198.51.100.1', 630, 100, 'openwrt', 'ok'],
-  ['demo-pve-edge', '异地 PVE', 'edge', '198.51.100.8', 630, 245, 'pve', 'ok'],
-  ['demo-k3s', 'K3s 集群', 'edge', '203.0.113.0/24', 540, 410, 'k8s', 'ok'],
-  ['demo-hass', '异地 Home Assistant', 'edge', '198.51.100.3', 750, 410, 'hass', 'warn']
+  ['demo-pve-edge', '异地 PVE', 'edge', '198.51.100.8', 630, 245, 'proxmox-ve', 'ok'],
+  ['demo-k3s', 'K3s 集群', 'edge', '203.0.113.0/24', 540, 410, 'kubernetes', 'ok'],
+  ['demo-hass', '异地 Home Assistant', 'edge', '198.51.100.3', 750, 410, 'home-assistant', 'warn']
 ].map(([id, name, site, address, x, y, module, status]) => ({
-  id, name, site, address, x, y, modules: id === 'demo-pve-main' ? ['pve', 'ups'] : [module], status, stale: id === 'demo-hass', updatedAt: observedAt
+  id, name, site, address, x, y, modules: id === 'demo-pve-main' ? ['proxmox-ve', 'nut'] : [module], status, stale: id === 'demo-hass', updatedAt: observedAt
 }))
 
 const inventoryNodes = nodes.map(({ id, name, site, address, x, y }) => ({ id, name, site, address, x, y }))
@@ -32,17 +32,17 @@ const edges = [
 ]
 
 const dnsDemoChecks = [
-  { checkId: 'dns.ssh', status: 'ok', label: 'ssh', message: '连接正常' },
-  { checkId: 'dns.memory', status: 'ok', label: 'memory', message: '可用 83% (859MB / 1024MB)' },
-  { checkId: 'dns.disk', status: 'ok', label: 'disk /', message: '23% 已用' },
-  { checkId: 'dns.adguard', status: 'ok', label: 'adguard', message: '运行中, v0.107.79 (监听 6 个端口)' },
-  { checkId: 'dns.listen53', status: 'ok', label: '监听 53', message: 'DNS tcp/udp 正常, DoT 853 开' },
-  { checkId: 'dns.web', status: 'ok', label: 'web 管理', message: 'http :80 返回 302' },
-  { checkId: 'dns.upstream', status: 'ok', label: '上游 DNS', message: 'udp://192.0.2.1:5335' },
-  { checkId: 'dns.bootstrap', status: 'ok', label: 'bootstrap', message: '223.5.5.5 114.114.114.114 2400:3200::1' },
-  { checkId: 'dns.rewrites', status: 'ok', label: '重定向', message: '1 条规则' },
-  { checkId: 'dns.rewrite-nas', status: 'ok', label: '重定向规则', message: 'nas.example.com = 192.0.2.236' },
-  { checkId: 'dns.query', status: 'ok', label: 'dns 查询', message: '192.0.2.12 解析正常 (udp 53)' }
+  { checkId: 'adguard-home.ssh', status: 'ok', label: 'ssh', message: '连接正常' },
+  { checkId: 'adguard-home.memory', status: 'ok', label: 'memory', message: '可用 83% (859MB / 1024MB)' },
+  { checkId: 'adguard-home.disk', status: 'ok', label: 'disk /', message: '23% 已用' },
+  { checkId: 'adguard-home.adguard', status: 'ok', label: 'adguard', message: '运行中, v0.107.79 (监听 6 个端口)' },
+  { checkId: 'adguard-home.listen53', status: 'ok', label: '监听 53', message: 'DNS tcp/udp 正常, DoT 853 开' },
+  { checkId: 'adguard-home.web', status: 'ok', label: 'web 管理', message: 'http :80 返回 302' },
+  { checkId: 'adguard-home.upstream', status: 'ok', label: '上游 DNS', message: 'udp://192.0.2.1:5335' },
+  { checkId: 'adguard-home.bootstrap', status: 'ok', label: 'bootstrap', message: '223.5.5.5 114.114.114.114 2400:3200::1' },
+  { checkId: 'adguard-home.rewrites', status: 'ok', label: '重定向', message: '1 条规则' },
+  { checkId: 'adguard-home.rewrite-nas', status: 'ok', label: '重定向规则', message: 'nas.example.com = 192.0.2.236' },
+  { checkId: 'adguard-home.query', status: 'ok', label: 'dns 查询', message: '192.0.2.12 解析正常 (udp 53)' }
 ]
 const openwrtDemoChecks = [
   { checkId: 'openwrt.mosdns', status: 'ok', label: 'mosdns', message: '运行中 (udp 监听 3 个)' },
@@ -58,7 +58,7 @@ const latest = (node) => [{
   status: node.status,
   error: null,
   observedAt,
-  checks: node.modules[0] === 'dns' ? dnsDemoChecks : [
+  checks: node.modules[0] === 'adguard-home' ? dnsDemoChecks : [
     { checkId: `${node.modules[0]}.reachability`, status: 'ok', label: '连接检查', message: '只读采集完成' },
     { checkId: `${node.modules[0]}.capacity`, status: node.status, label: '容量检查', message: node.status === 'warn' ? '达到告警阈值' : '处于采集阈值内' },
     ...(node.modules[0] === 'openwrt' ? openwrtDemoChecks : [])
@@ -67,10 +67,10 @@ const latest = (node) => [{
 }]
 
 const upsResult = {
-  runId: 7001, module: 'ups', target: 'demo-pve-main', status: 'warn', observedAt, error: null,
+  runId: 7001, module: 'nut', target: 'demo-pve-main', status: 'warn', observedAt, error: null,
   checks: [
-    { checkId: 'ups.load', status: 'ok', label: '负载', message: '28%' },
-    { checkId: 'ups.charge', status: 'warn', label: '电池电量', message: '剩余 32%' }
+    { checkId: 'nut.load', status: 'ok', label: '负载', message: '28%' },
+    { checkId: 'nut.charge', status: 'warn', label: '电池电量', message: '剩余 32%' }
   ]
 }
 const serviceResult = {
@@ -250,8 +250,8 @@ export const demoFixture = {
         openedAt: '2026-08-24T11:50:00.000Z', closedAt: null, lastStatus: result.status, lastRunId: result.runId,
         acknowledged: true, ackExpiresAt: null, ackNote: index ? null : '等待更换电池'
       })),
-      { id: 91, module: 'pve', target: 'demo-pve-main', checkId: 'pve.capacity', openedAt: '2026-08-24T12:21:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null },
-      { id: 92, module: 'hass', target: 'demo-hass', checkId: 'hass.capacity', openedAt: '2026-08-24T11:54:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null }
+      { id: 91, module: 'proxmox-ve', target: 'demo-pve-main', checkId: 'proxmox-ve.capacity', openedAt: '2026-08-24T12:21:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null },
+      { id: 92, module: 'home-assistant', target: 'demo-hass', checkId: 'home-assistant.capacity', openedAt: '2026-08-24T11:54:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null }
     ]
   },
   details: Object.fromEntries(nodes.map((node) => [node.id, {
@@ -269,7 +269,7 @@ export const demoFixture = {
     ...[...nodes.flatMap(latest), upsResult, serviceResult].map((result) => ({ ...result, rawOutput: null, configVersion: 'demo-config' })),
     ...Array.from({ length: 12 }, (_, index) => ({
       runId: 6980 + index,
-      module: index % 2 ? 'pve' : 'openwrt',
+      module: index % 2 ? 'proxmox-ve' : 'openwrt',
       target: index % 2 ? 'demo-pve-main' : 'demo-router-main',
       status: index === 7 ? 'warn' : 'ok',
       error: null,

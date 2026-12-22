@@ -106,11 +106,11 @@ test('引擎把 target.error 记录为异常并支持 ack/unack', async (t) => {
     fs.rmSync(dataDir, { recursive: true, force: true })
   })
 
-  const enqueued = await engine.run({ module: 'pve' })
+  const enqueued = await engine.run({ module: 'proxmox-ve' })
   await waitForRun(engine, enqueued.id)
   const overview = await engine.overview()
   const anomaly = overview.anomalies.find((value) => value.target === 'parity-node-fail')
-  assert.ok(anomaly, 'pve 夹具应产生 target.error 异常')
+  assert.ok(anomaly, 'proxmox-ve 夹具应产生 target.error 异常')
   assert.equal(anomaly.acknowledged, false)
 
   const acked = await engine.ackAnomaly({ id: anomaly.id, duration: '7d', note: '计划内维护' })

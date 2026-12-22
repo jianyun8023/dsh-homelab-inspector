@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# checks/pve/check.sh - 对拍夹具：fail + target.error 路径
+# checks/proxmox-ve/check.sh - 对拍夹具：fail + target.error 路径
 #
 # 用法:
-#   ./checks/pve/check.sh                    巡检 hosts.conf 中的全部目标
-#   ./checks/pve/check.sh parity-node-fail
+#   ./checks/proxmox-ve/check.sh                    巡检 hosts.conf 中的全部目标
+#   ./checks/proxmox-ve/check.sh parity-node-fail
 #
 # 退出码: 2（目标不可达 / 采集失败）
 #
@@ -15,7 +15,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CONF="$SCRIPT_DIR/hosts.conf"
 
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" pve "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" proxmox-ve "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 if [ -t 1 ]; then

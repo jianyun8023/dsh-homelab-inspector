@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# checks/k8s/check.sh - Kubernetes 集群健康巡检
+# checks/kubernetes/check.sh - Kubernetes 集群健康巡检
 #
 # 用法:
-#   ./checks/k8s/check.sh              巡检 clusters.conf 中的全部集群
-#   ./checks/k8s/check.sh k3s          只巡检指定 context(可多个)
-#   ./checks/k8s/check.sh k3s-node-3   只巡检已登记的成员节点
+#   ./checks/kubernetes/check.sh              巡检 clusters.conf 中的全部集群
+#   ./checks/kubernetes/check.sh k3s          只巡检指定 context(可多个)
+#   ./checks/kubernetes/check.sh k3s-node-3   只巡检已登记的成员节点
 #
 # 退出码: 0 = 全部通过; 1 = 存在 WARN; 2 = 存在 FAIL 或集群不可达
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CLUSTERS_FILE="$SCRIPT_DIR/clusters.conf"
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" k8s "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" kubernetes "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 # ---- 阈值(可用环境变量覆盖) ----

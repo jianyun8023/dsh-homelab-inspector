@@ -1,7 +1,7 @@
 /**
  * contract.ts 的回归测试：移植 internal/contract/jsonl_test.go 与 k8s_test.go。
  *
- * 纯解析用例直接构造 JSONL；gateway/k8s 观测用例在临时工作区执行仓库里的真实巡检脚本
+ * 纯解析用例直接构造 JSONL；nginx/kubernetes 观测用例在临时工作区执行仓库里的真实巡检脚本
  * （目标清单由示例 inventory 生成，用 stub ssh/kubectl 提供夹具），验证解析器能处理脚本实际输出。
  */
 
@@ -57,12 +57,12 @@ function event(overrides) {
 
 test('解析合法 marker-v2 事件序列', () => {
   const raw =
-    line(event({ type: 'module_start', module: 'dns' })) +
-    line(event({ type: 'target_start', observedAt: '2026-08-30T00:00:00Z', module: 'dns', collectorTarget: 'lab-dns' })) +
-    line(event({ type: 'check', module: 'dns', collectorTarget: 'lab-dns', checkId: 'dns.ready', label: 'DNS', message: 'ready', status: 'warn' })) +
-    line(event({ type: 'target_end', observedAt: '2026-08-30T00:00:00Z', module: 'dns', collectorTarget: 'lab-dns', status: 'warn', error: null })) +
-    line(event({ type: 'module_end', module: 'dns', status: 'warn', exitCode: 1, error: null }))
-  const parsed = parseJsonl(raw, 'dns', ['lab-dns'], 1)
+    line(event({ type: 'module_start', module: 'adguard-home' })) +
+    line(event({ type: 'target_start', observedAt: '2026-08-30T00:00:00Z', module: 'adguard-home', collectorTarget: 'lab-dns' })) +
+    line(event({ type: 'check', module: 'adguard-home', collectorTarget: 'lab-dns', checkId: 'adguard-home.ready', label: 'DNS', message: 'ready', status: 'warn' })) +
+    line(event({ type: 'target_end', observedAt: '2026-08-30T00:00:00Z', module: 'adguard-home', collectorTarget: 'lab-dns', status: 'warn', error: null })) +
+    line(event({ type: 'module_end', module: 'adguard-home', status: 'warn', exitCode: 1, error: null }))
+  const parsed = parseJsonl(raw, 'adguard-home', ['lab-dns'], 1)
   assert.equal(parsed.events.length, 5)
   assert.equal(parsed.moduleEnd.status, 'warn')
   assert.equal(parsed.moduleEnd.exitCode, 1)
@@ -108,30 +108,30 @@ test('拒绝可选字段类型错误与 target 顺序错误', async (t) => {
   const cases = [
     [
       'exitCode 是字符串',
-      line(event({ type: 'module_start', module: 'dns' })) +
-        line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: '0', error: null }))
+      line(event({ type: 'module_start', module: 'adguard-home' })) +
+        line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: '0', error: null }))
     ],
     [
       'exitCode 为 null',
-      line(event({ type: 'module_start', module: 'dns' })) +
-        line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: null, error: null }))
+      line(event({ type: 'module_start', module: 'adguard-home' })) +
+        line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: null, error: null }))
     ],
     [
       'target 与 inventory 不匹配',
-      line(event({ type: 'module_start', module: 'dns' })) +
-        line(event({ type: 'target_start', observedAt: '2026-08-30T00:00:00Z', module: 'dns', collectorTarget: 'other' })) +
-        line(event({ type: 'target_end', observedAt: '2026-08-30T00:00:00Z', module: 'dns', collectorTarget: 'other', status: 'ok', error: null })) +
-        line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: 0, error: null }))
+      line(event({ type: 'module_start', module: 'adguard-home' })) +
+        line(event({ type: 'target_start', observedAt: '2026-08-30T00:00:00Z', module: 'adguard-home', collectorTarget: 'other' })) +
+        line(event({ type: 'target_end', observedAt: '2026-08-30T00:00:00Z', module: 'adguard-home', collectorTarget: 'other', status: 'ok', error: null })) +
+        line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: 0, error: null }))
     ]
   ]
   for (const [name, raw] of cases) {
     await t.test(name, () => {
-      expectContractError(() => parseJsonl(raw, 'dns', ['lab-dns'], 0))
+      expectContractError(() => parseJsonl(raw, 'adguard-home', ['lab-dns'], 0))
     })
   }
 })
 
-test('gateway JSONL 图观测（真实脚本 + stub ssh）', () => {
+test('nginx JSONL 图观测（真实脚本 + stub ssh）', () => {
   const workspace = exampleWorkspace()
   const dir = tempDir()
   writeExecutable(
@@ -142,7 +142,7 @@ test('gateway JSONL 图观测（真实脚本 + stub ssh）', () => {
     const fixturePath = path.join(dir, `${name}.out`)
     fs.writeFileSync(fixturePath, fixture)
     const result = spawnSync(
-      path.join(workspace, 'checks/gateway/check.sh'),
+      path.join(workspace, 'checks/nginx/check.sh'),
       ['--format=jsonl', 'lab-proxy'],
       {
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, SSH_OPTS: '', GW_FIXTURE: fixturePath },
@@ -150,7 +150,7 @@ test('gateway JSONL 图观测（真实脚本 + stub ssh）', () => {
       }
     )
     assert.equal(result.status, expectedExit, `${result.stdout}\n${result.stderr}`)
-    return parseJsonl(result.stdout, 'gateway', ['lab-proxy'], expectedExit)
+    return parseJsonl(result.stdout, 'nginx', ['lab-proxy'], expectedExit)
   }
 
   const base = `UPTIME_S=100
@@ -185,7 +185,7 @@ COLLECT_DONE=1
       item.status === 'warn' &&
       item.resourceId.includes('192.0.2.9-9000')
   )
-  assert.ok(endpointUp && relationDown, '缺少 gateway endpoint/relation 观测')
+  assert.ok(endpointUp && relationDown, '缺少 nginx endpoint/relation 观测')
 
   const config = run('config-error', base.replace('NGINX_TEST=1', 'NGINX_TEST=0'), 2)
   assert.ok(
@@ -196,14 +196,14 @@ COLLECT_DONE=1
   const unreachable = run('unreachable', '', 2)
   assert.ok(
     !unreachable.events.some((item) => item.type === 'endpoint_observed' || item.type === 'relation_observed'),
-    '不可达 gateway 不得伪造图观测'
+    '不可达 nginx 不得伪造图观测'
   )
 })
 
-test('k8s 各节点结果相互独立（真实脚本 + stub kubectl）', async (t) => {
+test('kubernetes 各节点结果相互独立（真实脚本 + stub kubectl）', async (t) => {
   const workspace = exampleWorkspace()
   assert.match(
-    fs.readFileSync(path.join(workspace, 'checks/k8s/clusters.conf'), 'utf8'),
+    fs.readFileSync(path.join(workspace, 'checks/kubernetes/clusters.conf'), 'utf8'),
     /^k3s-node-1\t[^\t]+\tk3s$/m,
     '成员行必须带集群上下文 k3s'
   )
@@ -266,7 +266,7 @@ printf '{"metadata":{"name":"%s"},"spec":{"unschedulable":%s},"status":{"conditi
   for (const item of cases) {
     await t.test(item.name, () => {
       const result = spawnSync(
-        path.join(workspace, 'checks/k8s/check.sh'),
+        path.join(workspace, 'checks/kubernetes/check.sh'),
         ['--format=jsonl', ...item.targets],
         {
           env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, K8S_TEST_MODE: item.mode },
@@ -274,7 +274,7 @@ printf '{"metadata":{"name":"%s"},"spec":{"unschedulable":%s},"status":{"conditi
         }
       )
       assert.equal(result.status, item.exitCode, `${result.stdout}\n${result.stderr}`)
-      const parsed = parseJsonl(result.stdout, 'k8s', item.targets, item.exitCode)
+      const parsed = parseJsonl(result.stdout, 'kubernetes', item.targets, item.exitCode)
       const ends = parsed.events.filter((entry) => entry.type === 'target_end')
       assert.equal(ends.length, item.targets.length)
       ends.forEach((entry, index) => {
@@ -333,13 +333,13 @@ exit 2
 
 test('拒绝无效时间与旧协议', async (t) => {
   const valid = [
-    line(event({ type: 'module_start', module: 'dns' })),
-    line(event({ type: 'target_start', module: 'dns', collectorTarget: 'target', observedAt: '2026-09-07T00:00:00Z' })),
-    line(event({ type: 'check', module: 'dns', collectorTarget: 'target', checkId: 'ready', label: 'ready', message: 'ready', status: 'ok' })),
-    line(event({ type: 'target_end', module: 'dns', collectorTarget: 'target', observedAt: '2026-09-07T00:00:01Z', status: 'ok', error: null })),
-    line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: 0, error: null }))
+    line(event({ type: 'module_start', module: 'adguard-home' })),
+    line(event({ type: 'target_start', module: 'adguard-home', collectorTarget: 'target', observedAt: '2026-09-07T00:00:00Z' })),
+    line(event({ type: 'check', module: 'adguard-home', collectorTarget: 'target', checkId: 'ready', label: 'ready', message: 'ready', status: 'ok' })),
+    line(event({ type: 'target_end', module: 'adguard-home', collectorTarget: 'target', observedAt: '2026-09-07T00:00:01Z', status: 'ok', error: null })),
+    line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: 0, error: null }))
   ].join('')
-  assert.doesNotThrow(() => parseJsonl(valid, 'dns', ['target'], 0))
+  assert.doesNotThrow(() => parseJsonl(valid, 'adguard-home', ['target'], 0))
 
   const cases = {
     legacy: valid.replaceAll('"schemaVersion":2', '"schemaVersion":1'),
@@ -355,7 +355,7 @@ test('拒绝无效时间与旧协议', async (t) => {
     'error without FAIL': valid.replace('"error":null', '"error":"collector_error"')
   }
   for (const [name, raw] of Object.entries(cases)) {
-    await t.test(name, () => expectContractError(() => parseJsonl(raw, 'dns', ['target'], 0)))
+    await t.test(name, () => expectContractError(() => parseJsonl(raw, 'adguard-home', ['target'], 0)))
   }
 
   const failure = valid
@@ -364,56 +364,56 @@ test('拒绝无效时间与旧协议', async (t) => {
   for (const errorCode of ['ssh_unreachable', 'collector_error', 'invalid_output', 'typo_error']) {
     await t.test(`target error ${errorCode}`, () => {
       const raw = failure.replace('"error":null', `"error":"${errorCode}"`)
-      if (errorCode === 'typo_error') expectContractError(() => parseJsonl(raw, 'dns', ['target'], 2), 'invalid_target_error')
-      else assert.doesNotThrow(() => parseJsonl(raw, 'dns', ['target'], 2))
+      if (errorCode === 'typo_error') expectContractError(() => parseJsonl(raw, 'adguard-home', ['target'], 2), 'invalid_target_error')
+      else assert.doesNotThrow(() => parseJsonl(raw, 'adguard-home', ['target'], 2))
     })
   }
 })
 
 test('重复 checkId、目标顺序、缺失 COLLECT_DONE 与协议顺序必须显式报错', async (t) => {
-  const start = line(event({ type: 'module_start', module: 'dns' }))
-  const targetStart = line(event({ type: 'target_start', module: 'dns', collectorTarget: 'target', observedAt: '2026-09-07T00:00:00Z' }))
-  const check = line(event({ type: 'check', module: 'dns', collectorTarget: 'target', checkId: 'ready', label: 'ready', message: 'ready', status: 'ok' }))
-  const targetEnd = line(event({ type: 'target_end', module: 'dns', collectorTarget: 'target', observedAt: '2026-09-07T00:00:01Z', status: 'ok', error: null }))
-  const moduleEnd = line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: 0, error: null }))
+  const start = line(event({ type: 'module_start', module: 'adguard-home' }))
+  const targetStart = line(event({ type: 'target_start', module: 'adguard-home', collectorTarget: 'target', observedAt: '2026-09-07T00:00:00Z' }))
+  const check = line(event({ type: 'check', module: 'adguard-home', collectorTarget: 'target', checkId: 'ready', label: 'ready', message: 'ready', status: 'ok' }))
+  const targetEnd = line(event({ type: 'target_end', module: 'adguard-home', collectorTarget: 'target', observedAt: '2026-09-07T00:00:01Z', status: 'ok', error: null }))
+  const moduleEnd = line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: 0, error: null }))
 
   await t.test('重复 checkId', () => {
     expectContractError(
-      () => parseJsonl(start + targetStart + check + check + targetEnd + moduleEnd, 'dns', ['target'], 0),
+      () => parseJsonl(start + targetStart + check + check + targetEnd + moduleEnd, 'adguard-home', ['target'], 0),
       'duplicate_check_id'
     )
   })
   await t.test('缺少 module_end（COLLECT_DONE 未输出）', () => {
     expectContractError(
-      () => parseJsonl(start + targetStart + check + targetEnd, 'dns', ['target'], 0),
+      () => parseJsonl(start + targetStart + check + targetEnd, 'adguard-home', ['target'], 0),
       'missing_module_boundary'
     )
   })
   await t.test('目标顺序与 inventory 不一致', () => {
     expectContractError(
-      () => parseJsonl(start + targetStart + check + targetEnd + moduleEnd, 'dns', ['other'], 0),
+      () => parseJsonl(start + targetStart + check + targetEnd + moduleEnd, 'adguard-home', ['other'], 0),
       'target_mismatch'
     )
   })
   await t.test('module_end 之后仍有事件', () => {
     expectContractError(
-      () => parseJsonl(start + targetStart + check + targetEnd + moduleEnd + check, 'dns', ['target'], 0),
+      () => parseJsonl(start + targetStart + check + targetEnd + moduleEnd + check, 'adguard-home', ['target'], 0),
       'event_after_module_end'
     )
   })
   await t.test('未知事件类型', () => {
     expectContractError(
-      () => parseJsonl(start + line(event({ type: 'mystery', module: 'dns' })), 'dns', ['target'], 0),
+      () => parseJsonl(start + line(event({ type: 'mystery', module: 'adguard-home' })), 'adguard-home', ['target'], 0),
       'unknown_event_type'
     )
   })
   await t.test('非法进程退出码', () => {
-    expectContractError(() => parseJsonl('', 'dns', [], 3), 'invalid_exit_code')
-    expectContractError(() => parseJsonl('', 'dns', [], -1), 'invalid_exit_code')
+    expectContractError(() => parseJsonl('', 'adguard-home', [], 3), 'invalid_exit_code')
+    expectContractError(() => parseJsonl('', 'adguard-home', [], -1), 'invalid_exit_code')
   })
   await t.test('缺少 module_start（target_start 越界）', () => {
     expectContractError(
-      () => parseJsonl(targetStart + targetEnd + moduleEnd, 'dns', ['target'], 0),
+      () => parseJsonl(targetStart + targetEnd + moduleEnd, 'adguard-home', ['target'], 0),
       'invalid_target_start'
     )
   })
@@ -424,9 +424,9 @@ test('重复 checkId、目标顺序、缺失 COLLECT_DONE 与协议顺序必须�
     )
   })
   await t.test('exitCode 与进程不一致', () => {
-    const mismatched = line(event({ type: 'module_end', module: 'dns', status: 'ok', exitCode: 1, error: null }))
+    const mismatched = line(event({ type: 'module_end', module: 'adguard-home', status: 'ok', exitCode: 1, error: null }))
     expectContractError(
-      () => parseJsonl(start + targetStart + check + targetEnd + mismatched, 'dns', ['target'], 0),
+      () => parseJsonl(start + targetStart + check + targetEnd + mismatched, 'adguard-home', ['target'], 0),
       'module_exit_mismatch'
     )
   })

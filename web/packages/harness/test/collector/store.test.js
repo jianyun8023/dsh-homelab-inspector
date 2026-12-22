@@ -24,7 +24,7 @@ function event(type, fields = {}) {
   return {
     schemaVersion: 2,
     type,
-    module: 'dns',
+    module: 'adguard-home',
     collectorTarget: 'lab-dns',
     observedAt: '',
     checkId: '',
@@ -49,7 +49,7 @@ function parsed(events) {
 
 /** 构造一个 marker-v2 module 事件序列，target_end 的 observedAt 决定落库时间。 */
 function moduleFixture({
-  module = 'dns',
+  module = 'adguard-home',
   target = 'lab-dns',
   checks = [],
   graph = [],
@@ -158,7 +158,7 @@ test('新建数据库建立当前 schema 并重复打开保持幂等', (t) => {
   store.close()
   // 重复打开不应重复建表或报错。
   const reopened = Store.open(file)
-  const runId = reopened.createRun('manual', { module: 'dns', target: 'lab-dns' }, new Date('2026-09-01T00:00:00Z'), 'inventory-v2-sha256-test')
+  const runId = reopened.createRun('manual', { module: 'adguard-home', target: 'lab-dns' }, new Date('2026-09-01T00:00:00Z'), 'inventory-v2-sha256-test')
   assert.equal(reopened.getRun(runId).status, 'queued')
   assert.equal(reopened.getRun(runId).configVersion, 'inventory-v2-sha256-test')
   reopened.close()
@@ -239,7 +239,7 @@ test('run 生命周期与队列顺序', (t) => {
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const t0 = new Date('2026-08-30T00:00:00Z')
-  const scheduled = store.createRun('scheduled', { module: 'dns', target: 'lab-dns' }, t0, 'cfg-a')
+  const scheduled = store.createRun('scheduled', { module: 'adguard-home', target: 'lab-dns' }, t0, 'cfg-a')
   const manual = store.createRun('manual', { module: null, target: null }, t0, 'cfg-test')
   assert.deepEqual(store.queuedRuns().map((run) => run.id), [manual, scheduled])
 
@@ -315,7 +315,7 @@ test('persistModule 落库 ok/warn/fail 与异常开闭', (t) => {
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
   const warn = moduleFixture({
-    checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slow', status: 'warn' }],
+    checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slow', status: 'warn' }],
     targetStatus: 'warn',
     moduleStatus: 'warn',
     exitCode: 1,
@@ -323,17 +323,17 @@ test('persistModule 落库 ok/warn/fail 与异常开闭', (t) => {
   })
   const runId = persistRun(store, warn, { at: now, exitCode: 1, rawOutput: 'warn-raw' })
   assert.equal(store.getRun(runId).valid, true)
-  const latest = store.latestTarget('dns', 'lab-dns')
+  const latest = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(latest.result.status, 'warn')
   assert.equal(latest.result.observedAt, stamp(now))
   assert.equal(latest.rawOutput, 'warn-raw')
-  assert.deepEqual(store.checks(runId, 'dns', 'lab-dns'), [
-    { runId, module: 'dns', target: 'lab-dns', checkId: 'dns.ready', status: 'warn', label: 'DNS', message: 'slow' }
+  assert.deepEqual(store.checks(runId, 'adguard-home', 'lab-dns'), [
+    { runId, module: 'adguard-home', target: 'lab-dns', checkId: 'adguard-home.ready', status: 'warn', label: 'DNS', message: 'slow' }
   ])
 
   const open = store.openAnomalies()
   assert.equal(open.length, 1)
-  assert.equal(open[0].checkId, 'dns.ready')
+  assert.equal(open[0].checkId, 'adguard-home.ready')
   assert.equal(open[0].lastStatus, 'warn')
   assert.equal(open[0].openedAt, stamp(now))
   assert.equal(open[0].closedAt, null)
@@ -343,7 +343,7 @@ test('persistModule 落库 ok/warn/fail 与异常开闭', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slower', status: 'warn' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slower', status: 'warn' }],
       targetStatus: 'warn',
       moduleStatus: 'warn',
       exitCode: 1,
@@ -359,7 +359,7 @@ test('persistModule 落库 ok/warn/fail 与异常开闭', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'up', status: 'ok' }],
       observedAt: stamp(recoveredAt)
     }),
     { at: recoveredAt }
@@ -374,7 +374,7 @@ test('persistModule 落库 ok/warn/fail 与异常开闭', (t) => {
   const failedRun = persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'down', status: 'fail' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'down', status: 'fail' }],
       targetStatus: 'fail',
       moduleStatus: 'fail',
       moduleError: 'dns_failed',
@@ -394,7 +394,7 @@ test('target.error 异常在失败时保持单条并在恢复后关闭', (t) => 
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
   const failed = moduleFixture({
-    module: 'hass',
+    module: 'home-assistant',
     target: 'edge-hass',
     targetStatus: 'fail',
     targetError: 'ssh_unreachable',
@@ -419,9 +419,9 @@ test('target.error 异常在失败时保持单条并在恢复后关闭', (t) => 
   persistRun(
     store,
     moduleFixture({
-      module: 'hass',
+      module: 'home-assistant',
       target: 'edge-hass',
-      checks: [{ checkId: 'hass.core', label: 'Core', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'home-assistant.core', label: 'Core', message: 'up', status: 'ok' }],
       observedAt: stamp(recoveredAt)
     }),
     { at: recoveredAt }
@@ -436,7 +436,7 @@ test('采集错误不关闭已有 check 异常并登记 target.error', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slow', status: 'warn' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slow', status: 'warn' }],
       targetStatus: 'warn',
       moduleStatus: 'warn',
       exitCode: 1,
@@ -461,7 +461,7 @@ test('采集错误不关闭已有 check 异常并登记 target.error', (t) => {
   // fail 排在前；warn 的 check 异常必须保持打开。
   assert.equal(anomalies[0].checkId, 'target.error')
   assert.equal(anomalies[0].lastStatus, 'fail')
-  assert.equal(anomalies[1].checkId, 'dns.ready')
+  assert.equal(anomalies[1].checkId, 'adguard-home.ready')
   assert.equal(anomalies[1].lastStatus, 'warn')
 })
 
@@ -471,12 +471,12 @@ test('persistModuleFailure 为每个 target 登记 target.error', (t) => {
   const now = new Date('2026-08-28T12:00:00Z')
   const runId = store.createRun('scheduled', { module: null, target: null }, now, 'cfg-test')
   store.startRun(runId, now)
-  store.persistModuleFailure(runId, 'hass', ['edge-hass'], 2, 'ssh_unreachable', 'raw', now)
+  store.persistModuleFailure(runId, 'home-assistant', ['edge-hass'], 2, 'ssh_unreachable', 'raw', now)
   const anomalies = store.openAnomalies()
   assert.equal(anomalies.length, 1)
   assert.equal(anomalies[0].checkId, 'target.error')
   assert.equal(anomalies[0].target, 'edge-hass')
-  const latest = store.latestTarget('hass', 'edge-hass')
+  const latest = store.latestTarget('home-assistant', 'edge-hass')
   assert.equal(latest.result.status, 'fail')
   assert.equal(latest.result.error, 'ssh_unreachable')
   assert.equal(latest.rawOutput, 'raw')
@@ -494,10 +494,10 @@ test('persistModule 校验缺失 observedAt 并回滚事务', (t) => {
     event('target_end', { status: 'ok', observedAt: '' }),
     event('module_end', { status: 'ok', exitCode: 0 })
   ])
-  assert.throws(() => store.persistModule(runId, 'dns', fixture, 'raw', 0, now), /缺少 observedAt/)
+  assert.throws(() => store.persistModule(runId, 'adguard-home', fixture, 'raw', 0, now), /缺少 observedAt/)
   // module_results 写入必须被回滚，不能留下 valid 记录。
   assert.equal(store.hasRecentValidResult(new Date(0)), false)
-  assert.equal(store.latestTarget('dns', 'lab-dns'), null)
+  assert.equal(store.latestTarget('adguard-home', 'lab-dns'), null)
 })
 
 test('persistModule 校验未完成 target 的图观测并回滚', (t) => {
@@ -522,7 +522,7 @@ test('外键约束开启：不存在的 run 写入被拒绝', (t) => {
   t.after(() => store.close())
   const now = new Date('2026-08-28T12:00:00Z')
   const fixture = moduleFixture({ observedAt: stamp(now) })
-  assert.throws(() => store.persistModule(424242, 'dns', fixture, 'raw', 0, now), /FOREIGN KEY constraint failed/)
+  assert.throws(() => store.persistModule(424242, 'adguard-home', fixture, 'raw', 0, now), /FOREIGN KEY constraint failed/)
 })
 
 // ---- 4. 图观测 ----
@@ -602,7 +602,7 @@ test('大量历史下只取每个关系身份的最新一条观测', (t) => {
     writer.exec(`WITH RECURSIVE history(n) AS (
   SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n<50000
 ) INSERT INTO graph_observations(observation_type,resource_id,relation_from,relation_to,status,module,target,run_id,observed_at)
-SELECT 'relation_observed','observation-'||n,'cluster','node-'||(n%100),'ok','k8s','cluster',n,'2026-11-16T00:00:00Z' FROM history`)
+SELECT 'relation_observed','observation-'||n,'cluster','node-'||(n%100),'ok','kubernetes','cluster',n,'2026-11-16T00:00:00Z' FROM history`)
   } finally {
     writer.close()
   }
@@ -622,7 +622,7 @@ test('ack/unack 与到期字段', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slow', status: 'warn' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slow', status: 'warn' }],
       targetStatus: 'warn',
       moduleStatus: 'warn',
       exitCode: 1,
@@ -665,7 +665,7 @@ test('ack/unack 与到期字段', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'up', status: 'ok' }],
       observedAt: stamp(recoveredAt)
     }),
     { at: recoveredAt }
@@ -716,12 +716,12 @@ test('保留策略：30 天原始输出与 365 天明细', (t) => {
 
   // 365 天：旧 run 及其明细被删除（依赖 foreign_keys=ON 的级联）。
   assert.equal(store.getRun(oldRun), null)
-  assert.equal(store.latestTarget('dns', 'old-target'), null)
+  assert.equal(store.latestTarget('adguard-home', 'old-target'), null)
   assert.notEqual(store.getRun(midRun), null)
   assert.notEqual(store.getRun(recentRun), null)
   // 30 天：超过 30 天的原始输出清空，较新的保留。
-  assert.equal(store.latestTarget('dns', 'mid-target').rawOutput, null)
-  assert.equal(store.latestTarget('dns', 'recent-target').rawOutput, 'recent-raw')
+  assert.equal(store.latestTarget('adguard-home', 'mid-target').rawOutput, null)
+  assert.equal(store.latestTarget('adguard-home', 'recent-target').rawOutput, 'recent-raw')
   assert.equal(store.hasRecentValidResult(new Date(now.getTime() - 20 * day)), true)
   assert.equal(store.hasRecentValidResult(new Date(now.getTime() - 5 * day)), false)
 })
@@ -918,7 +918,7 @@ function seedHistory(store) {
   const run1 = persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'up', status: 'ok' }],
       observedAt: stamp(new Date(day1.getTime() + 30 * 60 * 1000))
     }),
     { at: new Date(day1.getTime() + 30 * 60 * 1000), configVersion: 'cfg-1' }
@@ -926,7 +926,7 @@ function seedHistory(store) {
   const run2 = persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'slow', status: 'warn' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'slow', status: 'warn' }],
       targetStatus: 'warn',
       moduleStatus: 'warn',
       exitCode: 1,
@@ -948,9 +948,9 @@ function seedHistory(store) {
   const run4 = persistRun(
     store,
     moduleFixture({
-      module: 'hass',
+      module: 'home-assistant',
       target: 'lab-hass',
-      checks: [{ checkId: 'hass.core', label: 'Core', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'home-assistant.core', label: 'Core', message: 'up', status: 'ok' }],
       observedAt: stamp(new Date('2026-09-02T00:00:00Z'))
     }),
     { at: new Date('2026-09-02T00:00:00Z'), configVersion: 'cfg-4' }
@@ -970,7 +970,7 @@ test('historyWindow 窗口、limit 与 check 关联', (t) => {
   assert.deepEqual(all.map((item) => item.runId), [runs.run4, runs.run3, runs.run2, runs.run1])
   assert.deepEqual(all.map((item) => item.configVersion), ['cfg-4', 'cfg-3', 'cfg-2', 'cfg-1'])
   assert.deepEqual(all[0].checks, [
-    { runId: runs.run4, module: 'hass', target: 'lab-hass', checkId: 'hass.core', status: 'ok', label: 'Core', message: 'up' }
+    { runId: runs.run4, module: 'home-assistant', target: 'lab-hass', checkId: 'home-assistant.core', status: 'ok', label: 'Core', message: 'up' }
   ])
   // 采集错误的 target 没有 check。
   assert.deepEqual(all[1].checks, [])
@@ -980,7 +980,7 @@ test('historyWindow 窗口、limit 与 check 关联', (t) => {
   const limited = store.historyWindow(null, null, since, end, 2)
   assert.deepEqual(limited.map((item) => item.runId), [runs.run4, runs.run3])
 
-  const dnsOnly = store.historyWindow('dns', null, since, end, 10)
+  const dnsOnly = store.historyWindow('adguard-home', null, since, end, 10)
   assert.deepEqual(dnsOnly.map((item) => item.runId), [runs.run3, runs.run2, runs.run1])
 
   const targetOnly = store.historyWindow(null, 'lab-hass', since, end, 10)
@@ -1008,13 +1008,13 @@ test('historyBuckets 分桶计数与代表证据', (t) => {
   assert.equal(hourly[0].count, 2)
   // 代表证据取桶内最差状态（warn）的那条。
   assert.equal(hourly[0].sample.status, 'warn')
-  assert.equal(hourly[0].checkId, 'dns.ready')
+  assert.equal(hourly[0].checkId, 'adguard-home.ready')
   assert.equal(hourly[0].checkStatus, 'warn')
   // 只有 target 级错误时，checkId 归为 target.error。
   assert.deepEqual(hourly[1].statusCounts, { ok: 0, warn: 0, fail: 1 })
   assert.equal(hourly[1].checkId, 'target.error')
   assert.equal(hourly[1].checkStatus, 'fail')
-  assert.equal(hourly[2].checkId, 'hass.core')
+  assert.equal(hourly[2].checkId, 'home-assistant.core')
   assert.equal(hourly[2].checkStatus, 'ok')
 
   const daily = store.historyBuckets(null, null, since, end, 86400)
@@ -1023,9 +1023,9 @@ test('historyBuckets 分桶计数与代表证据', (t) => {
   assert.equal(daily[0].sample.status, 'fail')
   assert.equal(daily[0].sample.configVersion, 'cfg-3')
 
-  const hassOnly = store.historyBuckets('hass', null, since, end, 86400)
+  const hassOnly = store.historyBuckets('home-assistant', null, since, end, 86400)
   assert.equal(hassOnly.length, 1)
-  assert.equal(hassOnly[0].checkId, 'hass.core')
+  assert.equal(hassOnly[0].checkId, 'home-assistant.core')
 })
 
 // ---- 8. 配置快照与审计 ----
@@ -1405,15 +1405,15 @@ test('latestTargetAt / checks / openAnomaliesAt', (t) => {
 
   const okFixture = moduleFixture({
     checks: [
-      { checkId: 'dns.ready', label: 'DNS', message: 'up', status: 'ok' },
-      { checkId: 'dns.extra', label: 'Extra', message: 'ok', status: 'ok' }
+      { checkId: 'adguard-home.ready', label: 'DNS', message: 'up', status: 'ok' },
+      { checkId: 'adguard-home.extra', label: 'Extra', message: 'ok', status: 'ok' }
     ],
     observedAt: stamp(new Date(now.getTime() - 2 * 3600 * 1000))
   })
   const okRun = persistRun(store, okFixture, { at: new Date(now.getTime() - 2 * 3600 * 1000), rawOutput: 'ok-raw' })
 
   const failFixture = moduleFixture({
-    checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'down', status: 'fail' }],
+    checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'down', status: 'fail' }],
     targetStatus: 'fail',
     moduleStatus: 'fail',
     exitCode: 2,
@@ -1422,16 +1422,16 @@ test('latestTargetAt / checks / openAnomaliesAt', (t) => {
   persistRun(store, failFixture, { at: new Date(now.getTime() - 3600 * 1000), exitCode: 2 })
 
   // checks 按 label 排序。
-  assert.deepEqual(store.checks(okRun, 'dns', 'lab-dns').map((item) => item.checkId), ['dns.ready', 'dns.extra'])
+  assert.deepEqual(store.checks(okRun, 'adguard-home', 'lab-dns').map((item) => item.checkId), ['adguard-home.ready', 'adguard-home.extra'])
 
-  const early = store.latestTargetAt('dns', 'lab-dns', new Date(now.getTime() - 90 * 60 * 1000))
+  const early = store.latestTargetAt('adguard-home', 'lab-dns', new Date(now.getTime() - 90 * 60 * 1000))
   assert.equal(early.status, 'ok')
   assert.equal(early.observedAt, stamp(new Date(now.getTime() - 2 * 3600 * 1000)))
-  const late = store.latestTargetAt('dns', 'lab-dns', new Date(now.getTime() - 30 * 60 * 1000))
+  const late = store.latestTargetAt('adguard-home', 'lab-dns', new Date(now.getTime() - 30 * 60 * 1000))
   assert.equal(late.status, 'fail')
-  assert.equal(store.latestTargetAt('dns', 'lab-dns', new Date(now.getTime() - 3 * 3600 * 1000)), null)
+  assert.equal(store.latestTargetAt('adguard-home', 'lab-dns', new Date(now.getTime() - 3 * 3600 * 1000)), null)
 
-  const latest = store.latestTarget('dns', 'lab-dns')
+  const latest = store.latestTarget('adguard-home', 'lab-dns')
   assert.equal(latest.result.runId, okRun + 1)
   assert.equal(latest.result.status, 'fail')
   assert.equal(latest.rawOutput, 'raw')
@@ -1441,14 +1441,14 @@ test('latestTargetAt / checks / openAnomaliesAt', (t) => {
   persistRun(
     store,
     moduleFixture({
-      checks: [{ checkId: 'dns.ready', label: 'DNS', message: 'up', status: 'ok' }],
+      checks: [{ checkId: 'adguard-home.ready', label: 'DNS', message: 'up', status: 'ok' }],
       observedAt: stamp(recoveredAt)
     }),
     { at: recoveredAt }
   )
   const mid = store.openAnomaliesAt(new Date(now.getTime() - 45 * 60 * 1000))
   assert.equal(mid.length, 1)
-  assert.equal(mid[0].checkId, 'dns.ready')
+  assert.equal(mid[0].checkId, 'adguard-home.ready')
   assert.deepEqual(store.openAnomaliesAt(new Date(now.getTime() - 15 * 60 * 1000)), [])
   assert.deepEqual(store.openAnomaliesAt(new Date(now.getTime() - 3 * 3600 * 1000)), [])
 })
@@ -1460,6 +1460,6 @@ test('observed_at 保留纳秒精度（与 Go RFC3339Nano 一致）', (t) => {
   persistRun(store, moduleFixture({ observedAt: '2026-12-05T10:00:00.123456789Z' }), {
     at: new Date('2026-12-05T10:00:00.123Z')
   })
-  const result = store.latestTargetAt('dns', 'lab-dns', new Date('2026-12-05T10:00:01Z'))
+  const result = store.latestTargetAt('adguard-home', 'lab-dns', new Date('2026-12-05T10:00:01Z'))
   assert.equal(result.observedAt, '2026-12-05T10:00:00.123456789Z')
 })

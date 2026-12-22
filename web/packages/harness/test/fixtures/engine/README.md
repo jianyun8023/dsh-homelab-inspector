@@ -8,8 +8,8 @@ engine/
   inventory.yaml           2 站点 / 3 节点 / 2 模块 / 1 个 scrutiny protectionJob
   checks/openwrt/check.sh  稳定 ok / warn 路径（module_end warn，退出码 1）
   checks/openwrt/hosts.conf 目标清单：parity-node-ok、parity-node-warn
-  checks/pve/check.sh      fail + target.error 路径（ssh_unreachable，退出码 2）
-  checks/pve/hosts.conf    目标清单：parity-node-fail；显示列为不可达的本地 URL
+  checks/proxmox-ve/check.sh      fail + target.error 路径（ssh_unreachable，退出码 2）
+  checks/proxmox-ve/hosts.conf    目标清单：parity-node-fail；显示列为不可达的本地 URL
   lib/check-jsonl.sh       marker-v2 → JSONL 适配器（仓库根 lib 的副本）
   lib/check-output.sh      marker 输出辅助（副本，时间写法见下文）
 ```

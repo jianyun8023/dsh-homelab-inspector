@@ -1,6 +1,6 @@
 /**
  * 保护面来源与刷新编排，对应 Go `internal/protection`（source/snapshot/schedule/
- * pve/kubernetes/kubernetes_metadata/scrutiny）。
+ * proxmox-pbs/argocd/reflector/scrutiny）。
  *
  * 语义约定（与 Go 一致，不得简化）：
  * - 配置存在、Argo CD 控制器 Healthy、对象列表非空都不能单独产生 `ok`；来源只能给

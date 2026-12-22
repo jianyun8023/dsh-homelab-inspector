@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# checks/hass/check.sh - Home Assistant OS (HAOS) 健康巡检
+# checks/home-assistant/check.sh - Home Assistant OS (HAOS) 健康巡检
 #
 # 用法:
-#   ./checks/hass/check.sh             巡检 hosts.conf 中的全部 HAOS
-#   ./checks/hass/check.sh lab-hass    只巡检指定主机(可多个)
-#   SSH_OPTS="-o ControlMaster=no" ./checks/hass/check.sh   追加 ssh 参数
+#   ./checks/home-assistant/check.sh             巡检 hosts.conf 中的全部 HAOS
+#   ./checks/home-assistant/check.sh lab-hass    只巡检指定主机(可多个)
+#   SSH_OPTS="-o ControlMaster=no" ./checks/home-assistant/check.sh   追加 ssh 参数
 #
 # 检查项: 系统负载/内存/数据盘, HA Core / Supervisor 状态, 插件运行状态
 # 注意: HAOS 根分区是只读 squashfs(始终 100%), 磁盘水位看 /mnt/data
@@ -13,7 +13,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HOSTS_FILE="$SCRIPT_DIR/hosts.conf"
-[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" hass "$0" "$@"; }
+[ "${1:-}" = "--format=jsonl" ] && { shift; exec "$SCRIPT_DIR/../../lib/check-jsonl.sh" home-assistant "$0" "$@"; }
 . "$SCRIPT_DIR/../../lib/check-output.sh"
 
 # ---- 阈值(可用环境变量覆盖) ----

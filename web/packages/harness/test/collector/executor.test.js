@@ -75,7 +75,7 @@ test('scriptEnv 只转发白名单设置，不能绕过 DSH 直接继承 TP-Link
     AWS_SECRET_ACCESS_KEY: 'not-forwarded'
   }
   const tplink = scriptEnv('/app/checks/tplink/check.sh', env)
-  const other = scriptEnv('/app/checks/dns/check.sh', env)
+  const other = scriptEnv('/app/checks/adguard-home/check.sh', env)
 
   assert.equal(tplink.PATH, '/usr/bin')
   assert.equal(tplink.HOME, '/home/test')
@@ -108,14 +108,14 @@ test('scriptEnv 保留受支持的阈值覆盖，且无关模块设置不外泄'
   assert.equal(scriptEnv('/app/checks/scrutiny/check.sh', env).SCRUTINY_CA_CERT, '/certs/private ca.pem')
   assert.equal(scriptEnv('/app/checks/scrutiny/check.sh', env).TEMP_WARN_C, '42')
   assert.equal(scriptEnv('/app/checks/scrutiny/check.sh', env).CURL_TIMEOUT, '8')
-  assert.equal(scriptEnv('/app/checks/dns/check.sh', env).SSH_OPTS, '-o ConnectTimeout=3')
+  assert.equal(scriptEnv('/app/checks/adguard-home/check.sh', env).SSH_OPTS, '-o ConnectTimeout=3')
   assert.equal(scriptEnv('/app/checks/tplink/check.sh', env).NESTWATCH_TPLINK_TIMEOUT, '5s')
   assert.equal(scriptEnv('/app/checks/tplink/check.sh', env).NESTWATCH_TPLINK_COLLECTOR, undefined)
-  assert.equal(scriptEnv('/app/checks/k8s/check.sh', env).KUBE_TIMEOUT, '4s')
-  assert.equal(scriptEnv('/app/checks/k8s/check.sh', env).EVENT_WARN_COUNT, '2')
+  assert.equal(scriptEnv('/app/checks/kubernetes/check.sh', env).KUBE_TIMEOUT, '4s')
+  assert.equal(scriptEnv('/app/checks/kubernetes/check.sh', env).EVENT_WARN_COUNT, '2')
   assert.equal(scriptEnv('/app/checks/openwrt/check.sh', env).WG_STALE_S, '12')
 
-  const dns = scriptEnv('/app/checks/dns/check.sh', env)
+  const dns = scriptEnv('/app/checks/adguard-home/check.sh', env)
   assert.equal(dns.SCRUTINY_CA_CERT, undefined)
   assert.equal(dns.NESTWATCH_TPLINK_TIMEOUT, undefined)
   assert.equal(dns.KUBE_TIMEOUT, undefined)
@@ -128,7 +128,7 @@ test('scriptEnv 默认读取宿主进程环境', (t) => {
     if (previous === undefined) delete process.env.NESTWATCH_REPO_ROOT
     else process.env.NESTWATCH_REPO_ROOT = previous
   })
-  assert.equal(scriptEnv('/app/checks/dns/check.sh').NESTWATCH_REPO_ROOT, '/srv/nestwatch')
+  assert.equal(scriptEnv('/app/checks/adguard-home/check.sh').NESTWATCH_REPO_ROOT, '/srv/nestwatch')
 })
 
 // ---- executeScript ----
@@ -152,7 +152,7 @@ test('executeScript 保留脚本退出码 1 和 2', async (t) => {
 })
 
 test('executeScript 启动失败返回 startError 与退出码 2', async (t) => {
-  const missing = path.join(tempDir(t), 'checks', 'dns', 'check.sh')
+  const missing = path.join(tempDir(t), 'checks', 'adguard-home', 'check.sh')
   const execution = await executeScript(missing, [], 1000)
   assert.ok(execution.startError instanceof Error)
   assert.equal(execution.startError.code, 'ENOENT')
@@ -262,7 +262,7 @@ case "$NESTWATCH_TPLINK_PASSWORD" in
 esac
 `
   const tplink = writeCheck(t, 'tplink', probe)
-  const dns = writeCheck(t, 'dns', probe)
+  const dns = writeCheck(t, 'adguard-home', probe)
   const check = async (file) => (await executeScript(file, [], 5000)).stdout.trim()
   await ctx.credentials.set(ref, 'managed-first')
   assert.equal(await check(tplink), 'first')
@@ -307,7 +307,7 @@ test('executeScript 只把白名单环境变量传给脚本', async (t) => {
   })
 
   const tplink = writeCheck(t, 'tplink', '#!/bin/sh\nenv\n')
-  const dns = writeCheck(t, 'dns', '#!/bin/sh\nenv\n')
+  const dns = writeCheck(t, 'adguard-home', '#!/bin/sh\nenv\n')
 
   const tplinkExecution = await executeScript(tplink, [], 5000)
   assert.match(tplinkExecution.stdout, /^NESTWATCH_TPLINK_PASSWORD=secret$/m)
@@ -349,7 +349,7 @@ test('巡检脚本以默认 SIGPIPE/SIGXFSZ 处置启动，提前关闭的管道
 })
 
 test('只在 Linux 上经 env 恢复默认信号处置，参数原样传递', () => {
-  assert.deepEqual(launchArgv('/w/checks/pve/check.sh', ['a b', '--format=jsonl'], 'linux'),
-    ['/usr/bin/env', '--default-signal=PIPE,XFSZ', '/w/checks/pve/check.sh', 'a b', '--format=jsonl'])
-  assert.deepEqual(launchArgv('/w/checks/pve/check.sh', ['x'], 'darwin'), ['/w/checks/pve/check.sh', 'x'])
+  assert.deepEqual(launchArgv('/w/checks/proxmox-ve/check.sh', ['a b', '--format=jsonl'], 'linux'),
+    ['/usr/bin/env', '--default-signal=PIPE,XFSZ', '/w/checks/proxmox-ve/check.sh', 'a b', '--format=jsonl'])
+  assert.deepEqual(launchArgv('/w/checks/proxmox-ve/check.sh', ['x'], 'darwin'), ['/w/checks/proxmox-ve/check.sh', 'x'])
 })

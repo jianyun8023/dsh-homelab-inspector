@@ -10,7 +10,7 @@
  *   inventory.yaml 的 sha256> module=<module> renderer=<renderer>`，随后按 renderer
  *   输出 TAB 分隔的数据行；除目标清单外的 `checks/**` 文件（忽略规则等）不在生成范围。
  * - `check` 只比较语义行（忽略注释与展示文本），但仍校验目标顺序与 renderer 专属列
- *   （scrutiny URL、tplink 管理地址、k8s 集群上下文）。
+ *   （scrutiny URL、tplink 管理地址、kubernetes 集群上下文）。
  * - `write` 先把全部文件渲染并校验到临时目录，再逐个原子替换；中途失败回滚已替换文件。
  * - 退出码：`check` / `write` 返回 0（一致/成功）或 1（漂移/错误）；CLI 与 Go
  *   `cmd/inventory-gen` 一样把非 0 映射为进程退出码 2。
@@ -164,7 +164,7 @@ function validateConfPath(repoRoot: string, module: string, relative: string): v
   }
 }
 
-/** 与 Go `accessKind` 一致：k8s 用 kubectl_context，tplink/scrutiny 用逻辑目标 ID。 */
+/** 与 Go `accessKind` 一致：kubernetes 用 kubectl_context，tplink/scrutiny 用逻辑目标 ID。 */
 function accessKind(renderer: Renderer): string {
   if (renderer === 'kubectl_context_v1') return 'kubectl_context'
   if (renderer === 'tplink_hosts_v1' || renderer === 'scrutiny_instances_v1') return 'logical_target_id'
@@ -205,7 +205,7 @@ function serviceURL(service: Service): string {
   return `${protocol}://${host}`
 }
 
-/** 与 Go `resolveTargets` 一致：解析目标身份、展示名、地址、endpoint 与 k8s 上下文。 */
+/** 与 Go `resolveTargets` 一致：解析目标身份、展示名、地址、endpoint 与 kubernetes 上下文。 */
 function resolveTargets(
   binding: GenerationBinding,
   renderer: Renderer,
@@ -221,7 +221,7 @@ function resolveTargets(
     for (const edge of edges) {
       if (edge.kind !== 'cluster-member' || !binding.targets.includes(edge.to)) continue
       if (parents.has(edge.to) || !binding.targets.includes(edge.from)) {
-        throw new InventoryGenError(`k8s 成员 ${edge.to} 必须有一个已绑定的集群父节点`)
+        throw new InventoryGenError(`kubernetes 成员 ${edge.to} 必须有一个已绑定的集群父节点`)
       }
       parents.set(edge.to, edge.from)
     }
@@ -278,7 +278,7 @@ function resolveTargets(
         const parentID = parents.get(id)
         if (parentID !== undefined && parentID !== '') {
           if (parents.has(parentID) || (access !== undefined && access !== null)) {
-            throw new InventoryGenError(`k8s 成员 ${id} 必须使用 node ID 与根集群父节点`)
+            throw new InventoryGenError(`kubernetes 成员 ${id} 必须使用 node ID 与根集群父节点`)
           }
           record.context = parentID
           const parent = nodes.get(parentID)

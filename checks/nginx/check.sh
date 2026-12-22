@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# checks/gateway/check.sh - nginx 反代网关健康巡检
+# checks/nginx/check.sh - nginx 反代网关健康巡检
 #
 # 用法:
-#   ./checks/gateway/check.sh             巡检 hosts.conf 中的全部网关
-#   ./checks/gateway/check.sh lab-proxy   只巡检指定网关(可多个)
-#   SSH_OPTS="-o ControlMaster=no" ./checks/gateway/check.sh   追加 ssh 参数
+#   ./checks/nginx/check.sh             巡检 hosts.conf 中的全部网关
+#   ./checks/nginx/check.sh lab-proxy   只巡检指定网关(可多个)
+#   SSH_OPTS="-o ControlMaster=no" ./checks/nginx/check.sh   追加 ssh 参数
 #
 # 检查项: nginx / nginx-ui 服务, 监听端口,
 #         proxy_pass 直连后端 + upstream 成员 TCP 可达性,
@@ -60,7 +60,7 @@ note() {
     local target_json message_json
     target_json="$(printf '%s' "$CURRENT_TARGET" | json_escape)"
     message_json="$(printf '%s' "$1" | json_escape)"
-    emit_event "{\"schemaVersion\":2,\"type\":\"note\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"message\":\"$message_json\"}"
+    emit_event "{\"schemaVersion\":2,\"type\":\"note\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"message\":\"$message_json\"}"
   else
     printf '%b\n' "  ${C_DIM}$1${C_RST}"
   fi
@@ -88,8 +88,8 @@ emit_endpoint_relation() {
   url_json="$(printf '%s' "$url" | json_escape)"
   kind_json="$(printf '%s' "$kind" | json_escape)"
   state_json="$(printf '%s' "$state" | json_escape)"
-  emit_event "{\"schemaVersion\":2,\"type\":\"endpoint_observed\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$resource_json\",\"resourceType\":\"gateway_endpoint\",\"endpoint\":{\"protocol\":\"$protocol\",\"host\":\"$host_json\",\"port\":$port},\"evidence\":{\"kind\":\"$kind_json\",\"name\":\"$name_json\",\"url\":\"$url_json\",\"state\":\"$state_json\"}}"
-  emit_event "{\"schemaVersion\":2,\"type\":\"relation_observed\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$relation_json\",\"relationFrom\":\"$target_json\",\"relationTo\":\"$resource_json\",\"status\":\"$status\",\"evidence\":{\"kind\":\"$kind_json\",\"name\":\"$name_json\",\"url\":\"$url_json\",\"state\":\"$state_json\"}}"
+  emit_event "{\"schemaVersion\":2,\"type\":\"endpoint_observed\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$resource_json\",\"resourceType\":\"gateway_endpoint\",\"endpoint\":{\"protocol\":\"$protocol\",\"host\":\"$host_json\",\"port\":$port},\"evidence\":{\"kind\":\"$kind_json\",\"name\":\"$name_json\",\"url\":\"$url_json\",\"state\":\"$state_json\"}}"
+  emit_event "{\"schemaVersion\":2,\"type\":\"relation_observed\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$relation_json\",\"relationFrom\":\"$target_json\",\"relationTo\":\"$resource_json\",\"status\":\"$status\",\"evidence\":{\"kind\":\"$kind_json\",\"name\":\"$name_json\",\"url\":\"$url_json\",\"state\":\"$state_json\"}}"
 }
 
 begin_target() {
@@ -97,7 +97,7 @@ begin_target() {
   TARGET_WORST=0
   TARGET_ERROR=""
   if [ "$FORMAT" = "jsonl" ]; then
-    emit_event "{\"schemaVersion\":2,\"type\":\"target_start\",\"observedAt\":\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\",\"module\":\"gateway\",\"collectorTarget\":\"$(printf '%s' "$CURRENT_TARGET" | json_escape)\"}"
+    emit_event "{\"schemaVersion\":2,\"type\":\"target_start\",\"observedAt\":\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\",\"module\":\"nginx\",\"collectorTarget\":\"$(printf '%s' "$CURRENT_TARGET" | json_escape)\"}"
   else
     local loc="$2"
     [ -n "$loc" ] && loc=" ($loc)"
@@ -112,7 +112,7 @@ end_target() {
   target_json="$(printf '%s' "$CURRENT_TARGET" | json_escape)"
   error_json="null"
   [ -n "$TARGET_ERROR" ] && error_json="\"$(printf '%s' "$TARGET_ERROR" | json_escape)\""
-  emit_event "{\"schemaVersion\":2,\"type\":\"target_end\",\"observedAt\":\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"status\":\"$status\",\"error\":$error_json}"
+  emit_event "{\"schemaVersion\":2,\"type\":\"target_end\",\"observedAt\":\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"status\":\"$status\",\"error\":$error_json}"
   CURRENT_TARGET=""
 }
 
@@ -125,7 +125,7 @@ mark() {
     target_json="$(printf '%s' "$CURRENT_TARGET" | json_escape)"
     label_json="$(printf '%s' "$label" | json_escape)"
     value_json="$(printf '%s' "$value" | json_escape)"
-    emit_event "{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"checkId\":\"gateway.${CURRENT_TARGET}.${label}\",\"status\":\"$(status_of "$level")\",\"label\":\"$label_json\",\"message\":\"$value_json\"}"
+    emit_event "{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"checkId\":\"nginx.${CURRENT_TARGET}.${label}\",\"status\":\"$(status_of "$level")\",\"label\":\"$label_json\",\"message\":\"$value_json\"}"
   else
     nestwatch_mark 14 "$@"
   fi
@@ -271,7 +271,7 @@ check_host() {
       local target_json gateway_json
       target_json="$(printf '%s' "$CURRENT_TARGET" | json_escape)"
       gateway_json="$(resource_id gateway | json_escape)"
-      emit_event "{\"schemaVersion\":2,\"type\":\"service_status\",\"module\":\"gateway\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$gateway_json\",\"resourceType\":\"gateway\",\"status\":\"fail\",\"evidence\":{\"check\":\"nginx -t\",\"state\":\"config_error\"}}"
+      emit_event "{\"schemaVersion\":2,\"type\":\"service_status\",\"module\":\"nginx\",\"collectorTarget\":\"$target_json\",\"resourceId\":\"$gateway_json\",\"resourceType\":\"gateway\",\"status\":\"fail\",\"evidence\":{\"check\":\"nginx -t\",\"state\":\"config_error\"}}"
     fi
   fi
   if [ "$listen80" = "1" ] && [ "$listen443" = "1" ]; then
@@ -404,7 +404,7 @@ main() {
   fi
 
   if [ "$FORMAT" = "jsonl" ]; then
-    emit_event '{"schemaVersion":2,"type":"module_start","module":"gateway"}'
+    emit_event '{"schemaVersion":2,"type":"module_start","module":"nginx"}'
   else
     echo "nginx 网关巡检 $(date '+%Y-%m-%d %H:%M:%S')"
   fi
@@ -412,7 +412,7 @@ main() {
   for h in "${hosts[@]}"; do check_host "$h"; done
 
   if [ "$FORMAT" = "jsonl" ]; then
-    emit_event "{\"schemaVersion\":2,\"type\":\"module_end\",\"module\":\"gateway\",\"status\":\"$(status_of "$WORST")\",\"exitCode\":$WORST,\"error\":null}"
+    emit_event "{\"schemaVersion\":2,\"type\":\"module_end\",\"module\":\"nginx\",\"status\":\"$(status_of "$WORST")\",\"exitCode\":$WORST,\"error\":null}"
   else
     echo
     case "$WORST" in

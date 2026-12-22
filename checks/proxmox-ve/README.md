@@ -9,7 +9,7 @@
 | `lab-pve` | 主站 | 192.0.2.10；VM：DSM、开发桌面、fnOS；CT：PostgreSQL、DNS 等（示例） |
 | `edge-pve` | 异地站 | 198.51.100.10；VM：k3s-gw、k3s-node-1（示例） |
 
-`hosts.conf` 由 inventory 的 `checks[pve].targets` 生成，不入库：运行时在 workspace 中生成，
+`hosts.conf` 由 inventory 的 `checks[proxmox-ve].targets` 生成，不入库：运行时在 workspace 中生成，
 在源码仓库运行时用 `mise run inventory-write` 生成。新增宿主机时在 inventory 登记节点与巡检绑定
 （前提是 `~/.ssh/config` 已配置对应别名）。硬件基线与各宿主机的状态记录保存在私有配置库。
 
@@ -26,9 +26,9 @@
 ## 用法
 
 ```sh
-./checks/pve/check.sh            # 巡检全部宿主机
-./checks/pve/check.sh lab-pve    # 只巡检指定宿主机(可多个)
-make pve-check            # 等价于全部巡检
+./checks/proxmox-ve/check.sh            # 巡检全部宿主机
+./checks/proxmox-ve/check.sh lab-pve    # 只巡检指定宿主机(可多个)
+make proxmox-ve-check     # 等价于全部巡检
 ```
 
 退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或主机不可达。

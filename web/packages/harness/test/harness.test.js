@@ -316,13 +316,13 @@ test('拓扑模型分离健康与 stale，并按坐标选择连线端口', () =>
 test('任务生命周期从排队跟踪到完成并刷新 overview', async () => {
   const clock = createClock()
   const { api, calls } = lifecycleApi([
-    { id: 42, source: 'manual', module: 'dns', target: 'lab-dns', status: 'running', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: null, error: null, valid: false },
-    { id: 42, source: 'manual', module: 'dns', target: 'lab-dns', status: 'finished', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: '2026-08-24T00:00:02.000Z', error: null, valid: true }
+    { id: 42, source: 'manual', module: 'adguard-home', target: 'lab-dns', status: 'running', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: null, error: null, valid: false },
+    { id: 42, source: 'manual', module: 'adguard-home', target: 'lab-dns', status: 'finished', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: '2026-08-24T00:00:02.000Z', error: null, valid: true }
   ])
   const store = createProjectionStore(api, { ...clock.options, runPollMs: 1 })
   const stop = store.start()
   await new Promise((resolve) => setImmediate(resolve))
-  await store.run('dns', 'lab-dns')
+  await store.run('adguard-home', 'lab-dns')
   assert.equal(store.getSnapshot().activeRun.status, 'queued')
   assert.equal(store.getSnapshot().activeRun.position, 2)
 
@@ -348,14 +348,14 @@ test('全量巡检省略空作用域，以通过严格 Remote schema', async () 
 test('Collector 执行失败作为 failed 生命周期显示，不冒充巡检 FAIL', async () => {
   const clock = createClock()
   const { api } = lifecycleApi([
-    { id: 42, source: 'manual', module: 'dns', target: 'lab-dns', status: 'failed', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: '2026-08-24T00:00:02.000Z', error: 'dns:timeout', valid: false }
+    { id: 42, source: 'manual', module: 'adguard-home', target: 'lab-dns', status: 'failed', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: '2026-08-24T00:00:02.000Z', error: 'adguard-home:timeout', valid: false }
   ])
   const store = createProjectionStore(api, { ...clock.options, runPollMs: 1 })
   const stop = store.start()
-  await store.run('dns', 'lab-dns')
+  await store.run('adguard-home', 'lab-dns')
   await clock.runNextTimeout()
   assert.equal(store.getSnapshot().activeRun.status, 'failed')
-  assert.equal(store.getSnapshot().activeRun.error, 'dns:timeout')
+  assert.equal(store.getSnapshot().activeRun.error, 'adguard-home:timeout')
   assert.equal(store.getSnapshot().activeRun.valid, false)
   assert.equal(clock.pendingTimeouts, 0)
   stop()
@@ -368,7 +368,7 @@ test('关闭最后一个订阅者会停止任务状态轮询', async () => {
   ])
   const store = createProjectionStore(api, { ...clock.options, runPollMs: 1 })
   const stop = store.start()
-  await store.run('dns', 'lab-dns')
+  await store.run('adguard-home', 'lab-dns')
   assert.equal(clock.pendingTimeouts, 1)
   stop()
   stop()
@@ -380,12 +380,12 @@ test('活动任务阻止重复触发，状态同步失败后继续重试', async
   const clock = createClock()
   const { api, calls } = lifecycleApi([
     { ok: false, error: { message: 'socket busy' } },
-    { id: 42, source: 'manual', module: 'dns', target: 'lab-dns', status: 'running', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: null, error: null, valid: false }
+    { id: 42, source: 'manual', module: 'adguard-home', target: 'lab-dns', status: 'running', queuedAt: '2026-08-24T00:00:00.000Z', startedAt: '2026-08-24T00:00:01.000Z', finishedAt: null, error: null, valid: false }
   ])
   const store = createProjectionStore(api, { ...clock.options, runPollMs: 1 })
   const stop = store.start()
-  await store.run('dns', 'lab-dns')
-  await assert.rejects(store.run('dns', 'lab-dns'), /尚未结束/)
+  await store.run('adguard-home', 'lab-dns')
+  await assert.rejects(store.run('adguard-home', 'lab-dns'), /尚未结束/)
   assert.equal(calls.filter((call) => call.endpoint === 'homelab/run').length, 1)
 
   await clock.runNextTimeout()

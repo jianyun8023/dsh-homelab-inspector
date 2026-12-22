@@ -177,15 +177,15 @@ relations:
 
 checks:
   - { module: openwrt, conf: checks/openwrt/hosts.conf, targets: [lab-router, edge-router, k3s-gw] }
-  - { module: pve, conf: checks/pve/hosts.conf, targets: [lab-pve, edge-pve] }
+  - { module: proxmox-ve, conf: checks/proxmox-ve/hosts.conf, targets: [lab-pve, edge-pve] }
   - { module: fnos, conf: checks/fnos/hosts.conf, targets: [lab-nas] }
   - { module: dsm, conf: checks/dsm/hosts.conf, targets: [lab-dsm] }
   - { module: scrutiny, conf: checks/scrutiny/instances.conf, targets: [smart] }
-  - { module: k8s, conf: checks/k8s/clusters.conf, targets: [k3s, k3s-node-1, k3s-node-2, k3s-node-3] }
-  - { module: dns, conf: checks/dns/servers.conf, targets: [lab-dns] }
-  - { module: gateway, conf: checks/gateway/hosts.conf, targets: [lab-proxy] }
-  - { module: hass, conf: checks/hass/hosts.conf, targets: [lab-hass, edge-hass] }
-  - { module: ups, conf: checks/ups/ups.conf, targets: [lab-pve] }
+  - { module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [k3s, k3s-node-1, k3s-node-2, k3s-node-3] }
+  - { module: adguard-home, conf: checks/adguard-home/servers.conf, targets: [lab-dns] }
+  - { module: nginx, conf: checks/nginx/hosts.conf, targets: [lab-proxy] }
+  - { module: home-assistant, conf: checks/home-assistant/hosts.conf, targets: [lab-hass, edge-hass] }
+  - { module: nut, conf: checks/nut/ups.conf, targets: [lab-pve] }
   - { module: tplink, conf: checks/tplink/hosts.conf, targets: [lab-ap] }
 
 # 保护范围是声明性清单，不等同于最近一次执行成功；只有真实来源返回带时间和

@@ -83,8 +83,8 @@ test('未登记的巡检模块与 provider 在 inventory 校验时被拒绝', ()
 })
 
 test('展示层从组件清单取名称与徽标，未知模块安全降级', () => {
-  assert.equal(moduleIcon('pve'), 'PX')
-  assert.equal(moduleLabel('pve'), 'Proxmox VE')
+  assert.equal(moduleIcon('proxmox-ve'), 'PX')
+  assert.equal(moduleLabel('proxmox-ve'), 'Proxmox VE')
   assert.equal(moduleIcon('future-module'), 'NW')
   assert.equal(moduleLabel('future-module'), 'future-module')
   assert.equal(moduleIcon(null), 'NW')

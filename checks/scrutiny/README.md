@@ -17,7 +17,7 @@ endpoint 生成，不入库。
 ```sh
 ./checks/scrutiny/check.sh            # 巡检全部实例
 ./checks/scrutiny/check.sh smart      # 只巡检指定实例
-make scrutiny-check            # 等价于全部巡检
+make scrutiny-check       # 等价于全部巡检
 ```
 
 依赖：`curl`、`jq`。退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或实例不可达。

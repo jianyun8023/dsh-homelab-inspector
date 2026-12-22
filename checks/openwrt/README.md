@@ -21,7 +21,7 @@
 ```sh
 ./checks/openwrt/check.sh                  # 巡检全部主机
 ./checks/openwrt/check.sh lab-router       # 只巡检指定主机(可多个)
-make openwrt-check                  # 等价于全部巡检
+make openwrt-check        # 等价于全部巡检
 ```
 
 退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或主机不可达，可直接接入 cron / 监控。

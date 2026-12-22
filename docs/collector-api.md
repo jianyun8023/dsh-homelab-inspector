@@ -282,13 +282,13 @@ NVMe 盘另有 `dataUnitsRead`、`dataUnitsWritten`、`controllerBusyTime`、`pe
 请求体最多 64 KiB，未知字段会被拒绝。空对象 `{}` 表示全量巡检；模块巡检：
 
 ```json
-{"module":"dns","target":null}
+{"module":"adguard-home","target":null}
 ```
 
 目标巡检：
 
 ```json
-{"module":"dns","target":"lab-dns"}
+{"module":"adguard-home","target":"lab-dns"}
 ```
 
 `module` 和 `target` 必须来自启动时验证过的 inventory，不能只提供 target。成功响应：

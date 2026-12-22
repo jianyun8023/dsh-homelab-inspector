@@ -31,7 +31,7 @@ function definition(fields = {}) {
     provider: 'proxmox-pbs',
     category: 'backup',
     name: 'Job',
-    source: 'pve',
+    source: 'lab-pve',
     target: 'pbs',
     timezone: 'UTC',
     schedule: '02:00',
