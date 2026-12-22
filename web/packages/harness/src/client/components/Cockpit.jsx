@@ -77,9 +77,9 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
   return <section className="nw-detail-panel nw-detail-body" aria-label="节点详情">
     <Button className="nw-detail-back" variant="subtle" size="compact-sm" leftSection={<IconArrowBackUp size={16} />} onClick={onBack}>返回{PANEL_PAGES[backPage]}</Button>
     <header className="nw-detail-head">
-      <DeviceIcon modules={detail?.modules} />
+      <DeviceIcon components={detail?.components} />
       <div><h2>{detail?.name || selected}{freshness && <Badge color="gray" variant="light" ml="xs">{freshness}</Badge>}</h2>
-        <span>{detail?.address || '地址未配置'}{detail && ` · ${siteName || detail.site} · ${detail.modules?.map(moduleLabel).join(' / ') || '未绑定'}`}</span>
+        <span>{detail?.address || '地址未配置'}{detail && ` · ${siteName || detail.site} · ${detail.components?.map(moduleLabel).join(' / ') || '未声明组件'}`}</span>
       </div>
       {detail && <div className="nw-detail-actions">
         {backPage !== 'topology' && <Button variant="default" size="compact-sm" leftSection={<IconSitemap size={14} />} onClick={onLocate}>在拓扑中定位</Button>}
@@ -136,7 +136,7 @@ function NodesPage({ overview, sites, filters, setFilters, onSelect, onRun, runA
     </div>
     <Paper component="section" className="nw-main-panel nw-table-panel">
       <div className="nw-filters">
-        <label className="nw-search"><IconSearch size={17} /><input type="search" aria-label="搜索设备" placeholder="搜索设备、地址或模块" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} /></label>
+        <label className="nw-search"><IconSearch size={17} /><input type="search" aria-label="搜索设备" placeholder="搜索设备、地址或组件" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} /></label>
         <select className="nw-select" value={filters.site} onChange={(event) => setFilters({ ...filters, site: event.target.value })} aria-label="按站点筛选">
           <option value="">全部站点</option>
           {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -271,7 +271,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   React.useEffect(() => {
     if (page === 'storage' && selectedDisk) void projection.loadStorageDevice(selectedDisk.source, selectedDisk.id)
   }, [page, selectedDisk, projection])
-  const dnsTargetKey = (data?.nodes || []).filter((node) => (node.modules || []).some((module) => module === 'adguard-home' || module === 'openwrt')).map((node) => node.id).join(',')
+  const dnsTargetKey = (data?.nodes || []).filter((node) => (node.components || []).some((component) => component === 'adguard-home' || component === 'openwrt')).map((node) => node.id).join(',')
   React.useEffect(() => {
     if (page !== 'dns') return
     let live = true

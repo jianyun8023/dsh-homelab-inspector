@@ -91,7 +91,7 @@ export function inventoryToFlowModel(inventory, overview, graph) {
     return {
       id: n.id, name: n.name || n.id, site: n.site, siteName: siteNames.get(n.site) || n.site,
       address: n.address, x: n.x, y: n.y, status: nodeStatus(ov), stale: Boolean(ov.stale),
-      modules: ov.modules ?? modules.get(n.id) ?? [], updatedAt: ov.updatedAt || null
+      components: n.components ?? [], modules: ov.modules ?? modules.get(n.id) ?? [], updatedAt: ov.updatedAt || null
     }
   })
   const nodeMap = new Map(merged.map((n) => [n.id, n]))

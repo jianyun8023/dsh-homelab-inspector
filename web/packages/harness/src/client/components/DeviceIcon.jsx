@@ -12,9 +12,10 @@ const icons = {
   'heart-rate': IconHeartRateMonitor, git: IconGitBranch, copy: IconCopy
 }
 
-export function DeviceIcon({ modules = [], size = 20 }) {
-  const module = modules[0]
-  const key = componentById(module)?.icon
+/** 图标取主组件（components 的第一个）；没有组件的节点显示通用设备图标。 */
+export function DeviceIcon({ components = [], size = 20 }) {
+  const component = components?.[0]
+  const key = componentById(component)?.icon
   const Icon = key !== undefined && Object.hasOwn(icons, key) ? icons[key] : IconDeviceDesktop
-  return <span className="nw-list-icon" data-module={module} aria-hidden="true"><Icon size={size} stroke={1.8} /></span>
+  return <span className="nw-list-icon" data-component={component} aria-hidden="true"><Icon size={size} stroke={1.8} /></span>
 }

@@ -82,8 +82,8 @@ function OpenwrtNodeCard({ overview, node, entry }) {
 export function DnsPage({ overview, inventory, inventoryError, details, loading }) {
   const nodes = overview?.nodes || []
   const links = (inventory?.edges || []).filter((edge) => edge.kind === 'dns')
-  const dnsNodes = nodes.filter((node) => node.modules?.includes('adguard-home'))
-  const openwrtNodes = nodes.filter((node) => node.modules?.includes('openwrt'))
+  const dnsNodes = nodes.filter((node) => node.components?.includes('adguard-home'))
+  const openwrtNodes = nodes.filter((node) => node.components?.includes('openwrt'))
   const primary = dnsNodes[0]
   const primaryEntry = primary ? details?.[primary.id] : null
   const primaryChecks = checksOf(primaryEntry)

@@ -17,15 +17,15 @@ const nodes = [
   ['demo-pve-edge', '异地 PVE', 'edge', '198.51.100.8', 630, 245, 'proxmox-ve', 'ok'],
   ['demo-k3s', 'K3s 集群', 'edge', '203.0.113.0/24', 540, 410, 'kubernetes', 'ok'],
   ['demo-hass', '异地 Home Assistant', 'edge', '198.51.100.3', 750, 410, 'home-assistant', 'warn']
-].map(([id, name, site, address, x, y, module, status]) => ({
-  id, name, site, address, x, y, modules: id === 'demo-pve-main' ? ['proxmox-ve', 'nut'] : [module], status, stale: id === 'demo-hass', updatedAt: observedAt
-}))
+].map(([id, name, site, address, x, y, module, status]) => {
+  // modules 是由组件推导的巡检绑定；components 还包括只作为保护来源的组件（集群上的 Argo CD 与 Reflector）。
+  const modules = id === 'demo-pve-main' ? ['proxmox-ve', 'nut'] : [module]
+  const components = id === 'demo-k3s' ? [...modules, 'argocd', 'reflector'] : modules
+  // 与引擎一致：overview 节点带上 inventory 节点的全部字段。
+  return { id, name, site, address, components, x, y, modules, status, stale: id === 'demo-hass', updatedAt: observedAt }
+})
 
-// 节点组件 = 可巡检组件 + 只作为保护来源的组件（集群上的 Argo CD 与 Reflector）。
-const extraComponents = { 'demo-k3s': ['argocd', 'reflector'] }
-const inventoryNodes = nodes.map(({ id, name, site, address, x, y, modules }) => ({
-  id, name, site, address, components: [...modules, ...(extraComponents[id] ?? [])], x, y
-}))
+const inventoryNodes = nodes.map(({ id, name, site, address, components, x, y }) => ({ id, name, site, address, components, x, y }))
 const demoServices = [{ id: 'smart-demo', name: 'Scrutiny', runsOn: 'demo-k3s', components: ['scrutiny'] }]
 
 // 与引擎返回的 inventory 一致：checks 是按注册表顺序由 components 推导的只读绑定。

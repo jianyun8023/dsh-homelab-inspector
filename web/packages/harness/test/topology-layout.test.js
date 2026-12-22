@@ -177,3 +177,17 @@ test('设备连接保留方向、并行链路及虚拟设备归属，不把间�
   const nodes = [...devices.values()].map(({ id }) => ({ id, site: id === 'router' ? 'b' : 'a' }))
   assert.deepEqual(localNeighbors('nas', { nodes, ...inventory }), ['nas', 'guest'])
 })
+
+test('拓扑节点保留 inventory 声明的组件，巡检模块仍来自推导绑定', () => {
+  const inventory = {
+    sites: [{ id: 'edge', name: '异地站' }],
+    nodes: [{ id: 'k3s', name: 'K3s', site: 'edge', address: '203.0.113.0/24', components: ['kubernetes', 'argocd'], x: 0, y: 0 }],
+    edges: [],
+    checks: [{ module: 'kubernetes', conf: 'checks/kubernetes/clusters.conf', targets: ['k3s'] }]
+  }
+  const node = inventoryToFlowModel(inventory, null).nodes.find((item) => item.id === 'k3s').data
+  assert.deepEqual(node.components, ['kubernetes', 'argocd'])
+  assert.deepEqual(node.modules, ['kubernetes'])
+  const plain = inventoryToFlowModel({ ...inventory, nodes: [{ ...inventory.nodes[0], components: undefined }] }, null).nodes.find((item) => item.id === 'k3s').data
+  assert.deepEqual(plain.components, [])
+})

@@ -11,7 +11,7 @@ export function freshnessLabel(node) {
 }
 
 export function matchesDevice(node, query, siteName) {
-  const fields = [node.name, node.id, node.address, node.site, siteName, ...(node.modules || []).flatMap((module) => [module, moduleLabel(module)])]
+  const fields = [node.name, node.id, node.address, node.site, siteName, ...(node.components || []).flatMap((component) => [component, moduleLabel(component)])]
   const text = fields.join(' ').toLowerCase()
   return query.toLowerCase().trim().split(/\s+/).every((part) => text.includes(part))
 }

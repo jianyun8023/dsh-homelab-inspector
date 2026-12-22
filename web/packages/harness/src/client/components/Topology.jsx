@@ -48,7 +48,7 @@ function DeviceNode({ data }) {
   const st = nodeStatus(data)
   return <div className={`nw-node tnode-rf device status-${st}${data.stale ? ' is-stale' : ''}`} role="button" tabIndex={0} aria-pressed={false} aria-roledescription="拓扑节点" aria-label={nodeAriaLabel(data)} onKeyDown={activateOnKey} style={{ width: CARD_W, height: CARD_H }}>
     <div className="tnode-card" title={data.name}>
-      <DeviceIcon modules={data.modules} size={25} />
+      <DeviceIcon components={data.components} size={25} />
       <strong className="tnode-name">{data.name}</strong>
       <span className="tnode-addr">{data.address || '未配置地址'}</span>
       <NodeHealth data={data} />
@@ -61,7 +61,7 @@ function ChassisNode({ data }) {
   const st = nodeStatus(data)
   return <div className={`nw-node tchassis-rf status-${st}${data.stale ? ' is-stale' : ''}`} role="button" tabIndex={0} aria-pressed={false} aria-roledescription="拓扑节点" aria-label={nodeAriaLabel(data)} onKeyDown={activateOnKey} style={{ width: data.chassisW, height: data.chassisH }}>
     <div className={`tchassis-host status-${st}`}>
-      <DeviceIcon modules={data.modules} size={24} />
+      <DeviceIcon components={data.components} size={24} />
       <div className="tnode-copy"><strong className="tnode-name">{data.name}</strong><span className="tnode-addr">{data.address || ''}</span></div>
       <NodeHealth data={data} />
     </div>
@@ -74,7 +74,7 @@ function GuestNode({ data }) {
   const st = nodeStatus(data)
   return <div className={`nw-node tnode-rf guest status-${st}${data.stale ? ' is-stale' : ''}`} role="button" tabIndex={0} aria-pressed={false} aria-roledescription="拓扑节点" aria-label={nodeAriaLabel(data)} onKeyDown={activateOnKey} style={{ width: data.tileW, height: TILE_H }}>
     <div className="tnode-card" title={data.name}>
-      <div className="guest-top"><DeviceIcon modules={data.modules} size={22} /><NodeHealth data={data} /></div>
+      <div className="guest-top"><DeviceIcon components={data.components} size={22} /><NodeHealth data={data} /></div>
       <strong className="tnode-name">{data.name}</strong>
       <span className="tnode-addr">{data.address || '未配置地址'}</span>
     </div>
@@ -181,10 +181,10 @@ function ConnectionPanel({ device, devices, inventory, onJump, onClose, onSelect
   const links = topologyConnections(device.id, inventory, devices)
   return <section className="nw-connections" aria-label="设备连接">
     <header>
-      <DeviceIcon modules={device.modules} />
+      <DeviceIcon components={device.components} />
       <div>
         <strong>{device.name}</strong> <StatusChip status={device.status} stale={freshnessLabel(device)} />
-        <small>{[device.siteName, device.address, device.modules.map(moduleLabel).join(' / '), device.updatedAt && formatTime(device.updatedAt)].filter(Boolean).join(' · ')}</small>
+        <small>{[device.siteName, device.address, device.components.map(moduleLabel).join(' / '), device.updatedAt && formatTime(device.updatedAt)].filter(Boolean).join(' · ')}</small>
       </div>
       {onSelect && <button type="button" className="nw-primary" onClick={() => onSelect(device.id)}>设备详情<IconChevronRight size={15} /></button>}
       <button type="button" aria-label="取消选中设备" onClick={onClose}><IconX size={18} /></button>

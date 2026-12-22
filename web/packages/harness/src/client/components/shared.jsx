@@ -29,12 +29,12 @@ export function NodeList({ nodes, selected, onSelect, empty = '没有符合条�
   if (loading) return <Empty title="正在读取设备状态" state="loading" />
   if (!nodes.length) return <Empty title={empty}>{onReset ? <button className="nw-clear" type="button" onClick={onReset}>清除筛选</button> : '请核对巡检配置中的设备清单。'}</Empty>
   return <div className="nw-node-list">
-    {table && <div className="nw-device-columns" aria-hidden="true"><span>设备 / 地址</span><span className="nw-list-site">站点</span><span className="nw-list-modules">巡检模块</span><span className="nw-list-time">最近采集</span><span>状态</span></div>}
+    {table && <div className="nw-device-columns" aria-hidden="true"><span>设备 / 地址</span><span className="nw-list-site">站点</span><span className="nw-list-modules">组件</span><span className="nw-list-time">最近采集</span><span>状态</span></div>}
     {nodes.map((node) => {
       const health = DEVICE_STATUS[node.status] || '未知'
-      const modules = node.modules?.map(moduleLabel).join(' / ') || '未绑定'
+      const modules = node.components?.map(moduleLabel).join(' / ') || '未声明组件'
       return <UnstyledButton type="button" key={node.id} className={`nw-node-row status-${node.status}${selected === node.id ? ' is-selected' : ''}`} onClick={() => onSelect(node.id)} aria-pressed={selected === node.id}>
-        <DeviceIcon modules={node.modules} />
+        <DeviceIcon components={node.components} />
         <span className="nw-list-copy">
           <strong title={node.name || node.id}>{node.name || node.id}</strong>
           <small>{node.address || '地址未配置'}{table && <span> · {node.siteName}</span>}</small>

@@ -54,3 +54,14 @@ test('过期、已确认、未覆盖和缺失不能掩盖失败或合并成正�
   assert.equal(deviceList(input, [], { ...DEVICE_FILTERS, status: 'unknown' }).filtered[0].id, 'c')
   assert.equal(deviceList(null, undefined, DEVICE_FILTERS).filtered.length, 0)
 })
+
+test('设备按声明的组件搜索与展示，巡检模块只来自推导绑定', () => {
+  const k3s = overview.nodes.find((node) => node.id === 'demo-k3s')
+  // Argo CD 与 Reflector 是集群上的组件，但没有巡检脚本，不产生巡检模块。
+  assert.deepEqual(k3s.components, ['kubernetes', 'argocd', 'reflector'])
+  assert.deepEqual(k3s.modules, ['kubernetes'])
+  assert.equal(matchesDevice(k3s, 'Argo CD', '异地站'), true)
+  assert.equal(matchesDevice(k3s, 'reflector', '异地站'), true)
+  // 没有声明组件的资源不会因为巡检模块名被搜到。
+  assert.equal(matchesDevice({ ...k3s, components: [] }, 'kubernetes', '异地站'), false)
+})

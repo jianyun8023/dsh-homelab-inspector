@@ -133,3 +133,15 @@ test('展示层从组件清单取名称与徽标，未知模块安全降级', ()
     assert.match(deviceIcon, new RegExp(`(^|[\\s{,])'?${icon}'?: Icon`), `${id} 的图标键 ${icon} 没有映射`)
   }
 })
+
+test('图标取主组件，主组件是 components 的第一个，没有组件时用通用图标', () => {
+  const source = fs.readFileSync(path.join(packageRoot, 'src/client/components/DeviceIcon.jsx'), 'utf8')
+  assert.match(source, /export function DeviceIcon\(\{ components = \[\], size = 20 \}\)/)
+  assert.match(source, /const component = components\?\.\[0\]/)
+  assert.match(source, /: IconDeviceDesktop/)
+  // 所有展示组件都按 components 取图标，不再按巡检模块。
+  for (const file of fs.readdirSync(path.join(packageRoot, 'src/client/components'))) {
+    const text = fs.readFileSync(path.join(packageRoot, 'src/client/components', file), 'utf8')
+    assert.doesNotMatch(text, /<DeviceIcon modules=/, `${file} 仍按巡检模块取图标`)
+  }
+})
