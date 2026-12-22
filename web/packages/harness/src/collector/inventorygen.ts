@@ -26,24 +26,9 @@ import path from 'node:path'
 import { parseAllDocuments } from 'yaml'
 import type { CheckBinding, Edge, Inventory, InventoryNode, Service } from '../types.js'
 import { validateSnapshot } from './inventory.js'
+import { inspectionRuntime, type Renderer } from '../registry/runtime.js'
 
-/** 模块 renderer 白名单，对应 Go `moduleRenderers`。 */
-const MODULE_RENDERERS: Readonly<Record<string, Renderer | undefined>> = {
-  openwrt: 'ssh_hosts_v1',
-  pve: 'ssh_hosts_v1',
-  fnos: 'ssh_hosts_v1',
-  dsm: 'ssh_hosts_v1',
-  dns: 'ssh_hosts_v1',
-  gateway: 'ssh_hosts_v1',
-  hass: 'ssh_hosts_v1',
-  ups: 'ssh_hosts_v1',
-  k8s: 'kubectl_context_v1',
-  scrutiny: 'scrutiny_instances_v1',
-  tplink: 'tplink_hosts_v1'
-}
-
-/** 与 Go `inventorygen.Renderer` 同名。 */
-export type Renderer = 'ssh_hosts_v1' | 'kubectl_context_v1' | 'scrutiny_instances_v1' | 'tplink_hosts_v1'
+export type { Renderer }
 
 /** 单个生成文件，对应 Go `inventorygen.File`。 */
 export interface GeneratedFile {
@@ -138,7 +123,8 @@ function loadForGeneration(repoRoot: string): Inventory {
 }
 
 function rendererFor(binding: GenerationBinding): Renderer {
-  const expected = MODULE_RENDERERS[binding.module]
+  // renderer 白名单来自组件注册表的巡检设置。
+  const expected = inspectionRuntime(binding.module)?.renderer
   if (expected === undefined) {
     throw new InventoryGenError(`module ${binding.module} 没有允许的 inventory renderer`)
   }

@@ -63,7 +63,8 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `web/packages/harness/src/collector/{store,runner,executor}.ts` | SQLite（schema v6 与迁移）、巡检队列、子进程执行 |
 | `web/packages/harness/src/collector/projection/` | overview / graph / history / protection 投影 |
 | `web/packages/harness/src/collector/sources/` | Scrutiny、Prometheus/Loki、Protection、备份来源（`backups.ts`）、TP-Link 采集 |
-| `web/packages/harness/src/collector/protection-params.ts` | 备份来源 `params` 字段登记、格式校验与对象 id 约束 |
+| `web/packages/harness/src/registry/` | 组件注册表：`components.js`（展示数据，客户端共用）、`runtime.ts`（巡检设置与 provider 规则）、`sources.ts`（provider 与实现绑定）；设计见 `docs/component-model.md` |
+| `web/packages/harness/src/collector/protection-params.ts` | 按注册表规则校验保护任务的 provider、`params`、覆盖对象与计划 |
 | `web/packages/harness/src/collector/inventorygen.ts`、`scripts/inventory-gen.js` | 从 inventory 生成或校验模块目标清单 |
 | `web/packages/harness/scripts/tplink-collector.js` | TP-Link 本地 Web API 采集 CLI |
 | `web/packages/harness/src/tools.ts` | 运行态 Agent 工具登记 |
@@ -81,8 +82,8 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 - 本地根入口巡检使用仓库根的 `inventory.yaml`（被 `.gitignore` 忽略，可从示例复制或链接私有配置库），生成的 `checks/*/*.conf` 与手写忽略规则同样被忽略。测试不得依赖它们：需要清单时读取 `inventory.example.yaml`，需要 conf 时在临时目录生成。
 - 目标成员与绑定以 inventory 为依据。调整目标时先修改 inventory，运行 `mise run inventory-dry-run` 查看生成内容，再按任务需要运行 `mise run inventory-write`，最后运行 `mise run inventory-check` 检查语义一致性。
 - 目标清单按模块 renderer 生成，不假定所有 `.conf` 都是同一种两列表格；TP-Link 和 Scrutiny 有各自字段语义。忽略规则等非目标配置不属于生成器输出。
-- 新增模块时同步检查 inventory 校验、生成器 renderer 白名单、脚本、文档和相关测试；不要在根入口再维护一份固定模块列表。
-- 新增或修改备份来源时，远端脚本固定写在 `sources/backups.ts`；站点差异只能新增 `protection-params.ts` 登记的字段，配格式校验，并在 `test/collector/backups.test.js` 覆盖“值只经位置参数传入、脚本正文不含参数值、非法值不启动子进程”。
+- 每类系统是注册表中的一个组件。新增或修改组件时，在 `registry/components.js` 与 `registry/runtime.ts` 各登记一处，巡检脚本放在 `checks/<组件 id>/`，provider 实现由 `registry/sources.ts` 绑定；执行器、生成器、校验和界面都从注册表派生，不得在别处另建按系统硬编码的表。`test/registry.test.js` 保证各处一致；不要在根入口再维护一份固定模块列表。
+- 新增或修改备份来源时，远端脚本固定写在 `sources/backups.ts`；站点差异只能新增 `registry/runtime.ts` 中该 provider 声明的字段，配格式校验，并在 `test/collector/backups.test.js` 覆盖“值只经位置参数传入、脚本正文不含参数值、非法值不启动子进程”。
 - 本地巡检脚本兼容 Bash 3.2，禁止关联数组；远端脚本兼容 POSIX sh（BusyBox ash / Debian dash）。远端 Shell 采集每个目标使用一次 `ssh "$host" 'sh -s'`，输出 `KEY=VALUE` 并以 `COLLECT_DONE=1` 结束。
 - Shell 使用 2 空格缩进和 snake_case 变量；阈值允许环境变量覆盖。需要在循环中累计 `mark`/`bump` 状态时使用进程替换，避免管道子 Shell 丢失状态。
 - 保持文本/ANSI、`--format=jsonl` 和退出码兼容：`0` OK、`1` WARN、`2` FAIL/不可达/执行异常。某模块 WARN/FAIL 不得阻止后续模块执行。

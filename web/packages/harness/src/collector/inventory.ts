@@ -17,7 +17,8 @@ import path from 'node:path'
 import { parseAllDocuments } from 'yaml'
 import type { Inventory } from '../types.js'
 import type { ProtectionParams } from './model.js'
-import { backupParams } from './protection-params.js'
+import { providerParams } from './protection-params.js'
+import { inspectionRuntime } from '../registry/runtime.js'
 
 const SCHEMA_VERSION = 2
 const CHECKS_DIR = 'checks'
@@ -609,6 +610,7 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
     if (!MODULE_PATTERN.test(module)) throw invalid(`module 名称非法：${module}`)
     if (modules.has(module)) throw invalid(`重复的 module：${module}`)
     modules.add(module)
+    if (inspectionRuntime(module) === null) throw invalid(`module ${module} 不是已登记的巡检组件`)
     if (targets.length === 0) throw invalid(`module ${module} 没有目标`)
     for (const target of targets) {
       if (!nodeIDs.has(target) && !serviceIDs.has(target)) {
@@ -667,7 +669,7 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
       objectIDs.add(id)
     }
     try {
-      backupParams({
+      providerParams({
         provider: asString(job.provider),
         source: asString(job.source),
         schedule: asString(job.schedule),

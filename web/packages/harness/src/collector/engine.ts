@@ -78,18 +78,11 @@ import {
   buildProtectionExecution,
   buildProtectionOverview
 } from './projection/protection.js'
-import { backupSources } from './sources/backups.js'
+import { protectionSources } from '../registry/sources.js'
 import { RunQueue, QueueError } from './runner.js'
 import { executeScript } from './executor.js'
 import { ObservabilityClient, ObservabilityError, observabilityStatus } from './sources/observability.js'
-import {
-  createCommandRunner,
-  KubernetesSource,
-  ProtectionCollector,
-  ProxmoxSource,
-  readReflectorMetadata,
-  ScrutinySource
-} from './sources/protection.js'
+import { createCommandRunner, ProtectionCollector, readReflectorMetadata } from './sources/protection.js'
 import { ScrutinyClient, ScrutinyError, scrutinyStatus } from './sources/scrutiny.js'
 import { Store } from './store.js'
 
@@ -247,15 +240,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 
       this.scrutiny = createScrutinyClient(this.runtime.repoRoot, inventory)
       this.observability = new ObservabilityClient(observabilityConfig())
-      const run = createCommandRunner(this.ctx)
-      const kubernetes = new KubernetesSource(run, (context, signal) => readReflectorMetadata(this.ctx, context, {}, signal))
-      this.protectionCollector = new ProtectionCollector(store, () => snapshots.current().inventory, {
-        ...backupSources(run),
-        'proxmox-pbs': new ProxmoxSource(run),
-        argocd: kubernetes,
-        reflector: kubernetes,
-        scrutiny: new ScrutinySource(this.scrutiny)
-      })
+      this.protectionCollector = new ProtectionCollector(store, () => snapshots.current().inventory, protectionSources({
+        run: createCommandRunner(this.ctx),
+        readReflectorMetadata: (context, signal) => readReflectorMetadata(this.ctx, context, {}, signal),
+        scrutiny: this.scrutiny
+      }))
 
       const queue = new RunQueue(store, snapshots, this.runtime.repoRoot, this.runtime.checkTimeoutMs, executeScript.bind(null, this.ctx))
       this.queue = queue

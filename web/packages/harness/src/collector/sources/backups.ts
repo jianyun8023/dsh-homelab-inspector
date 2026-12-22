@@ -1,5 +1,5 @@
 import type { ProtectionDefinition, ProtectionExecution, ProtectionItem, ProtectionObservation, ProtectionStatus } from '../model.js'
-import { backupParams, type BackupParams } from '../protection-params.js'
+import { providerParams, type ProviderParams } from '../protection-params.js'
 import { scheduleTimes, scheduleWeekday } from '../projection/schedule.js'
 import { sshArgs, type CommandRunner, type ProtectionSource } from './protection.js'
 
@@ -63,16 +63,6 @@ crontab -l | awk -v want="$1 $2" '{ $1 = $1 } index($0 " ", want " ") == 1 { fou
 grep -Fq -- "$3" "$2"
 rclone --config="$4" lsf "$3" --files-only --max-depth 1 --include 'backup-OpenWrt-*.tar.gz' --format stp --retries 1 --low-level-retries 1`
 
-const SCRIPTS: Record<string, string> = {
-  'fnos-remote': FNOS,
-  'fnos-image': IMAGE,
-  'dsm-hyper': HYPER,
-  'dsm-rsync': RSYNC,
-  'dsm-cloud': CLOUD,
-  'ha-backups': HA,
-  'openwrt-rclone': OPENWRT
-}
-
 interface Result {
   id: string
   summary: string
@@ -89,22 +79,6 @@ function quote(value: string): string {
 
 function withArguments(script: string, args: string[]): string {
   return args.length === 0 ? script : `set -- ${args.map(quote).join(' ')}\n${script}`
-}
-
-function remoteArguments(job: ProtectionDefinition, params: BackupParams): string[] {
-  const [first] = job.included
-  switch (job.provider) {
-    case 'fnos-remote': return [first.id, params.storageName, params.taskName]
-    case 'fnos-image': return [params.directory, params.prefix, params.device, ...job.included.map(object => object.id)]
-    case 'dsm-hyper': return [params.targetDir, JSON.stringify(params.folders), String(params.scheduleTask), first.id]
-    case 'dsm-rsync': return [first.id, params.taskName]
-    case 'dsm-cloud': return [params.database]
-    case 'openwrt-rclone': {
-      const [[hour, minute]] = scheduleTimes(job.schedule)
-      return [`${minute} ${hour} * * *`, params.script, params.remote, params.rcloneConfig]
-    }
-    default: return []
-  }
 }
 
 function instant(value: unknown, now: Date): string {
@@ -190,7 +164,7 @@ function archives(lines: string[], now: Date): Result[] {
   })
 }
 
-function image(lines: string[], job: ProtectionDefinition, params: BackupParams, now: Date): Result[] {
+function image(lines: string[], job: ProtectionDefinition, params: ProviderParams, now: Date): Result[] {
   const newest = lines.sort().at(-1)?.split('|')[0]
   if (!newest) return []
   if (!new RegExp(`^${escapeRegExp(params.prefix)}-\\d{8}-\\d{6}$`).test(newest)) throw new Error('镜像目录格式异常')
@@ -202,7 +176,7 @@ function image(lines: string[], job: ProtectionDefinition, params: BackupParams,
     summary: `本地 ${objects.length}/${job.included.length} 个分区镜像 · 未校验内容及网盘副本` }]
 }
 
-function hyper(lines: string[], job: ProtectionDefinition, params: BackupParams, now: Date): Result[] {
+function hyper(lines: string[], job: ProtectionDefinition, params: ProviderParams, now: Date): Result[] {
   const data = Object.fromEntries(lines.map(line => line.split('=')))
   const finishedAt = instant(Number(data.end_time), now)
   const ok = data.result === '"done"' && data.error_code === '0'
@@ -295,49 +269,107 @@ function execution(job: ProtectionDefinition, result: Result, now: Date): Protec
   }
 }
 
-async function collect(run: CommandRunner, job: ProtectionDefinition, now: Date, signal?: AbortSignal): Promise<ProtectionObservation> {
-  const params = backupParams(job)
-  const { provider, source } = job
-  let raw: string
-  if (provider === 'k3s-etcd' || provider === 'scrutiny-backup') {
-    const args = provider === 'k3s-etcd' ? ['get', 'etcdsnapshotfiles.k3s.cattle.io', '-o', ETCD_FILES]
-      : ['-n', params.namespace, 'get', 'jobs', '-o', SCRUTINY_JOBS]
-    raw = await run('kubectl', ['--context', source, ...args], signal)
-  } else {
-    const script = SCRIPTS[provider]
-    if (script === undefined) throw new Error('未登记的备份来源')
-    raw = await run('ssh', sshArgs(source, [withArguments(script, remoteArguments(job, params))]), signal)
+/** 远端读取方式：固定 SSH 脚本加位置参数，或固定的 kubectl 只读参数。 */
+type Remote = { command: 'ssh'; script: string; args: string[] } | { command: 'kubectl'; args: string[] }
+
+interface Output {
+  raw: string
+  lines: string[]
+}
+
+interface BackupCollector {
+  remote(job: ProtectionDefinition, params: ProviderParams): Remote
+  parse(output: Output, job: ProtectionDefinition, params: ProviderParams, now: Date): Result[]
+  /** 来源读取了任务自身的配置（计划、目标），而不只是副本或状态。 */
+  configObserved: boolean
+  /** 来源只给出当前状态、没有逐次执行记录，执行 id 按观测时间生成。 */
+  snapshotOnly?: boolean
+}
+
+/** 每个 provider 的远端读取与解析；provider 规则（参数、对象、计划）在组件注册表中声明。 */
+const COLLECTORS: Readonly<Record<string, BackupCollector>> = {
+  'fnos-remote': {
+    remote: (job, params) => ({ command: 'ssh', script: FNOS, args: [job.included[0].id, params.storageName, params.taskName] }),
+    parse: ({ raw }, job, _params, now) => fnos(raw, job, now),
+    configObserved: true
+  },
+  'fnos-image': {
+    remote: (job, params) => ({
+      command: 'ssh', script: IMAGE, args: [params.directory, params.prefix, params.device, ...job.included.map(object => object.id)]
+    }),
+    parse: ({ lines }, job, params, now) => image(lines, job, params, now),
+    configObserved: false
+  },
+  'dsm-hyper': {
+    remote: (job, params) => ({
+      command: 'ssh', script: HYPER, args: [params.targetDir, JSON.stringify(params.folders), String(params.scheduleTask), job.included[0].id]
+    }),
+    parse: ({ lines }, job, params, now) => hyper(lines, job, params, now),
+    configObserved: true
+  },
+  'dsm-rsync': {
+    remote: (job, params) => ({ command: 'ssh', script: RSYNC, args: [job.included[0].id, params.taskName] }),
+    parse: ({ lines }, job, _params, now) => rsync(lines, job, now),
+    configObserved: true
+  },
+  'dsm-cloud': {
+    remote: (_job, params) => ({ command: 'ssh', script: CLOUD, args: [params.database] }),
+    parse: ({ lines }) => cloud(lines),
+    configObserved: true,
+    snapshotOnly: true
+  },
+  'ha-backups': {
+    remote: () => ({ command: 'ssh', script: HA, args: [] }),
+    parse: ({ raw }, job, _params, now) => homeAssistant(raw, job, now),
+    configObserved: false
+  },
+  'openwrt-rclone': {
+    remote: (job, params) => {
+      const [[hour, minute]] = scheduleTimes(job.schedule)
+      return { command: 'ssh', script: OPENWRT, args: [`${minute} ${hour} * * *`, params.script, params.remote, params.rcloneConfig] }
+    },
+    parse: ({ lines }, _job, _params, now) => archives(lines, now),
+    configObserved: true
+  },
+  'k3s-etcd': {
+    remote: () => ({ command: 'kubectl', args: ['get', 'etcdsnapshotfiles.k3s.cattle.io', '-o', ETCD_FILES] }),
+    parse: ({ lines }, job, _params, now) => etcd(lines, job, now),
+    configObserved: false,
+    snapshotOnly: true
+  },
+  'scrutiny-backup': {
+    remote: (_job, params) => ({ command: 'kubectl', args: ['-n', params.namespace, 'get', 'jobs', '-o', SCRUTINY_JOBS] }),
+    parse: ({ lines }, job, _params, now) => scrutiny(lines, job, now),
+    configObserved: false
   }
+}
+
+async function collect(run: CommandRunner, collector: BackupCollector, job: ProtectionDefinition, now: Date, signal?: AbortSignal): Promise<ProtectionObservation> {
+  const params = providerParams(job)
+  const remote = collector.remote(job, params)
+  const raw = remote.command === 'kubectl'
+    ? await run('kubectl', ['--context', job.source, ...remote.args], signal)
+    : await run('ssh', sshArgs(job.source, [withArguments(remote.script, remote.args)]), signal)
   const lines = raw.trim().split(/\r?\n/).filter(Boolean)
-  let results: Result[]
-  switch (provider) {
-    case 'fnos-remote': results = fnos(raw, job, now); break
-    case 'fnos-image': results = image(lines, job, params, now); break
-    case 'ha-backups': results = homeAssistant(raw, job, now); break
-    case 'openwrt-rclone': results = archives(lines, now); break
-    case 'dsm-hyper': results = hyper(lines, job, params, now); break
-    case 'dsm-rsync': results = rsync(lines, job, now); break
-    case 'dsm-cloud': results = cloud(lines); break
-    case 'scrutiny-backup': results = scrutiny(lines, job, now); break
-    case 'k3s-etcd': results = etcd(lines, job, now); break
-    default: throw new Error('未知备份来源')
-  }
+  const results = collector.parse({ raw, lines }, job, params, now)
   const time = (r: Result) => Date.parse(r.startedAt ?? r.finishedAt ?? r.artifactAt ?? '')
   results.sort((a, b) => time(b) - time(a))
   const [latest, ...prior] = results
   if (!latest) throw new Error('未找到匹配的备份证据')
   const current = execution(job, latest, now)
-  if (provider === 'dsm-cloud' || provider === 'k3s-etcd') current.executionId = job.jobId + '-' + now.getTime()
+  if (collector.snapshotOnly) current.executionId = job.jobId + '-' + now.getTime()
   const cutoff = now.getTime() - 30 * 86400000
   const history = prior.filter(row => (row.finishedAt ? Date.parse(row.finishedAt) : time(row)) >= cutoff)
     .map(row => execution(job, row, now))
   return {
-    jobId: job.jobId, observedAt: now.toISOString(), configObserved: ['fnos-remote', 'openwrt-rclone', 'dsm-hyper', 'dsm-rsync', 'dsm-cloud'].includes(provider),
+    jobId: job.jobId, observedAt: now.toISOString(), configObserved: collector.configObserved,
     schedule: null, target: null, retention: null, error: null, execution: current, history
   }
 }
 
+/** 按 provider 返回备份来源；绑定到组件注册表的工作在 `registry/sources.ts`。 */
 export function backupSources(run: CommandRunner): Record<string, ProtectionSource> {
-  const source: ProtectionSource = { collect: collect.bind(null, run) }
-  return Object.fromEntries([...Object.keys(SCRIPTS), 'k3s-etcd', 'scrutiny-backup'].map(name => [name, source]))
+  return Object.fromEntries(Object.entries(COLLECTORS).map(([provider, collector]) => [
+    provider, { collect: (job, now, signal) => collect(run, collector, job, now, signal) } satisfies ProtectionSource
+  ]))
 }

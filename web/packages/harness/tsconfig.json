@@ -35,6 +35,7 @@
     "src/diagnosis.js",
     "src/tools.ts",
     "src/anthropic-web-search.ts",
-    "src/collector/**/*.ts"
+    "src/collector/**/*.ts",
+    "src/registry/**/*"
   ]
 }

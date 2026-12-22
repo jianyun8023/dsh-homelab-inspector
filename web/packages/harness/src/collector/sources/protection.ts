@@ -444,6 +444,8 @@ export function sameSnapshot(left: ProtectionExecution, right: ProtectionExecuti
 /** 保护来源：参数顺序对应 Go `Collect(ctx, definition, now)`。 */
 export interface ProtectionSource {
   collect(definition: ProtectionDefinition, now: Date, signal?: AbortSignal): Promise<ProtectionObservation>
+  /** 执行 id 来自来源自身的任务标识，相同快照不复用上一次的 id。 */
+  readonly stableExecutionIds?: boolean
 }
 
 /** 默认未知观测：来源不可用时仍保留可审计证据，不得静默跳过。 */
@@ -549,7 +551,7 @@ export class ProtectionCollector {
         if (execution != null) {
           if (execution.jobId === '') execution.jobId = definition.jobId
           if (!execution.observedAt) execution.observedAt = observation.observedAt
-          if (definition.provider !== 'proxmox-pbs' || observation.error != null) {
+          if (source?.stableExecutionIds !== true || observation.error != null) {
             const previous = this.store.latestProtectionExecution(definition.jobId)
             if (previous != null && sameSnapshot(previous, execution)) {
               execution.executionId = previous.executionId
@@ -1228,6 +1230,8 @@ async function buildPveExecution(
  * 传输层可注入，测试用假 CommandRunner 复现 Go `pve_test.go` 的夹具。
  */
 export class ProxmoxSource implements ProtectionSource {
+  readonly stableExecutionIds = true
+
   constructor(private readonly run: CommandRunner) {}
 
   async collect(

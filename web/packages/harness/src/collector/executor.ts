@@ -8,6 +8,7 @@ import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inspectionRuntime, type InspectionRuntime } from '../registry/runtime.js'
 
 /** 单个输出流最多保留的字节数（与 Go `maxCapturedOutput` 一致）。 */
 export const MAX_CAPTURED_OUTPUT = 16 * 1024 * 1024
@@ -23,7 +24,6 @@ export function launchArgv(file: string, args: string[], platform: NodeJS.Platfo
 }
 /** SIGTERM 之后等待退出的宽限时间（与 Go 的 2 秒一致）。 */
 const KILL_GRACE_MS = 2000
-const TPLINK_PASSWORD = credentialRef('NESTWATCH_TPLINK_PASSWORD')
 
 export interface Execution {
   stdout: string
@@ -35,8 +35,8 @@ export interface Execution {
 }
 
 /**
- * 始终转发给巡检脚本的环境变量前缀，含既有阈值覆盖项。
- * 模块专属设置按脚本目录限定。TP-Link 密码单独通过 DSH 凭据服务解析。
+ * 始终转发给巡检脚本的环境变量前缀，含各组件共用的阈值覆盖项。
+ * 组件专属设置、凭据与辅助程序由注册表的巡检设置声明，按脚本所在的组件目录限定。
  */
 const allowedEnvPrefixes = [
   'PATH=',
@@ -63,45 +63,11 @@ const allowedEnvPrefixes = [
   'TEMP_FAIL_C='
 ]
 
-/** 按模块目录转发的设置项；键是 `checks/<module>/` 的模块名。 */
-const moduleEnvPrefixes: Record<string, string[]> = {
-  tplink: ['NESTWATCH_TPLINK_TIMEOUT='],
-  scrutiny: [
-    'SCRUTINY_CA_CERT=',
-    'SCRUTINY_URL=',
-    'CURL_TIMEOUT=',
-    'STALE_WARN_DAYS=',
-    'CURL_CA_BUNDLE=',
-    'SSL_CERT_FILE=',
-    'SSL_CERT_DIR='
-  ],
-  openwrt: [
-    'OVERLAY_WARN_PCT=',
-    'OVERLAY_FAIL_PCT=',
-    'CONNTRACK_WARN_PCT=',
-    'CONNTRACK_FAIL_PCT=',
-    'WG_STALE_S=',
-    'NET_ERR_WARN=',
-    'NET_ERR_FAIL='
-  ],
-  pve: ['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT='],
-  k8s: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='],
-  ups: [
-    'CHARGE_WARN_PCT=',
-    'CHARGE_FAIL_PCT=',
-    'RUNTIME_WARN_S=',
-    'RUNTIME_FAIL_S=',
-    'LOAD_WARN_PCT=',
-    'LOAD_FAIL_PCT='
-  ]
-}
-
 /**
  * DSH 会合并宿主环境。用显式 undefined 删除未授权项，再按模块恢复允许的值。
  */
 export function scriptEnv(file: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const module = path.basename(path.dirname(file))
-  const allowed = [...allowedEnvPrefixes, ...(moduleEnvPrefixes[module] ?? [])]
+  const allowed = [...allowedEnvPrefixes, ...(inspectionOf(file)?.env ?? [])]
   const result: NodeJS.ProcessEnv = {}
   for (const key of Object.keys(scrubbedParentEnv())) result[key] = undefined
   for (const [key, value] of Object.entries(env)) {
@@ -109,6 +75,16 @@ export function scriptEnv(file: string, env: NodeJS.ProcessEnv = process.env): N
     if (allowed.some((prefix) => `${key}=`.startsWith(prefix))) result[key] = value
   }
   return result
+}
+
+/** 脚本所在目录即组件 id（`checks/<component>/check.sh`）。 */
+function inspectionOf(file: string): InspectionRuntime | null {
+  return inspectionRuntime(path.basename(path.dirname(file)))
+}
+
+/** 包内辅助程序相对插件包根目录；编译产物位于 `lib/collector/`。 */
+function helperPath(relative: string): string {
+  return fileURLToPath(new URL(`../../${relative}`, import.meta.url))
 }
 
 /** 只保留前 `limit` 个字节的输出缓冲；超出部分丢弃但调用方继续读管道。 */
@@ -148,16 +124,18 @@ export async function executeScript(
   const stopTimer = ctx.timeout(() => deadline.abort(), timeoutMs)
   try {
     const env = scriptEnv(file)
-    if (path.basename(path.dirname(file)) === 'tplink') {
+    const inspection = inspectionOf(file)
+    for (const name of inspection?.credentials ?? []) {
       // 每次执行时解析，轮换立即生效。缺失时由脚本按目标输出原有的缺凭据错误。
+      const ref = credentialRef(name)
       try {
-        env[TPLINK_PASSWORD] = (await ctx.credentials.resolve(TPLINK_PASSWORD))?.value
+        env[ref] = (await ctx.credentials.resolve(ref))?.value
       } catch {
         // runner 会保存 startError.message，不能把凭据提供方的异常原文写入历史。
-        throw new Error('无法读取 DSH 中的 TP-Link 凭据')
+        throw new Error(`无法读取 DSH 凭据 ${name}`)
       }
-      env.NESTWATCH_TPLINK_COLLECTOR = fileURLToPath(new URL('../../scripts/tplink-collector.js', import.meta.url))
     }
+    for (const [name, relative] of Object.entries(inspection?.helpers ?? {})) env[name] = helperPath(relative)
     // 经 env 启动时缺失脚本会变成退出码 127；先检查，保持显式的启动错误。
     fs.accessSync(file, fs.constants.X_OK)
     const child = ctx.subprocess.spawn({

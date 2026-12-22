@@ -338,7 +338,7 @@ checks: [{module: unknownmod, conf: checks/unknownmod/hosts.conf, targets: [one]
 `,
     { 'checks/unknownmod/check.sh': '#!/bin/sh\nexit 0\n' }
   )
-  assert.throws(() => buildPlan(unknownModule), /没有允许的 inventory renderer/)
+  assert.throws(() => buildPlan(unknownModule), /module unknownmod 不是已登记的巡检组件/)
 
   const traversal = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
 checks: [{module: openwrt, conf: checks/openwrt/../hosts.conf, targets: [one]}]

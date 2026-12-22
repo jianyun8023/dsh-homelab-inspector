@@ -283,7 +283,7 @@ test('DSH 凭据读取失败时不启动脚本，提供方错误原文不进入�
   }
   const file = writeCheck(t, 'tplink', '#!/bin/sh\necho unexpected\n')
   const result = await execute(broken, file, [], 5000)
-  assert.equal(result.startError.message, '无法读取 DSH 中的 TP-Link 凭据')
+  assert.equal(result.startError.message, '无法读取 DSH 凭据 NESTWATCH_TPLINK_PASSWORD')
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, '')
 })

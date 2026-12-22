@@ -1,4 +1,4 @@
-import { moduleMetadata } from './module-manifest.js'
+import { componentById } from '../registry/components.js'
 
 export const STATUS_LABELS = { ok: 'OK', warn: 'WARN', fail: 'FAIL', unknown: '未知', unmonitored: '未覆盖' }
 
@@ -38,9 +38,9 @@ export function latestNodeTime(nodes = []) {
 }
 
 export function moduleIcon(module = '') {
-  return moduleMetadata(module)?.icon || 'NW'
+  return componentById(module)?.badge || 'NW'
 }
 
 export function moduleLabel(module = '') {
-  return moduleMetadata(module)?.label || (typeof module === 'string' && module) || '未绑定模块'
+  return componentById(module)?.label || (typeof module === 'string' && module) || '未绑定模块'
 }

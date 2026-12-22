@@ -50,3 +50,15 @@ test('client 不绕过 homelab-api 直连网络或 Collector', () => {
       `${file.pathname}: 网络访问必须经过 homelab-api 白名单`)
   }
 })
+
+test('客户端只能导入组件注册表的展示数据，注册表展示数据不依赖任何模块', () => {
+  const registry = fs.readFileSync(new URL('../src/registry/components.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(registry, /^import\b/m, 'registry/components.js 必须是纯数据')
+  for (const file of [...listSources(clientDir), ...listSources(componentsDir)]) {
+    const source = fs.readFileSync(file, 'utf8')
+    for (const [, specifier] of source.matchAll(/^import[\s\S]*?from '([^']+)'/gm)) {
+      if (!specifier.includes('registry/')) continue
+      assert.match(specifier, /registry\/components\.js$/, `${file.pathname}: 客户端不得导入 ${specifier}`)
+    }
+  }
+})

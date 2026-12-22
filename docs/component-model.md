@@ -74,17 +74,21 @@ interface ProviderRuntime {
 }
 ```
 
-目录：
+目录（第 2 步实施后）：
 
 ```text
-checks/<component>/                      Shell 资产：check.sh、README、*.conf.example（目录名不变）
-web/packages/harness/src/components/
-  manifests.ts                           全部组件清单（客户端可导入）
-  registry.ts                            服务端注册表，组合清单与采集实现
-  <component>/runtime.ts                 该组件的巡检设置与保护 provider 实现
+checks/<component>/                 Shell 资产：check.sh、README、*.conf.example
+web/packages/harness/src/registry/
+  components.js                     组件清单：id、名称、徽标、图标键、访问方式；纯数据，客户端与服务端共用
+  runtime.ts                        服务端声明：巡检设置（renderer、环境变量、凭据、辅助程序）与 provider 规则
+  sources.ts                        provider 与采集实现的绑定，缺失或多出时构造即报错
+web/packages/harness/src/collector/sources/
+  protection.ts、backups.ts         采集实现；backups.ts 用一张 provider 表声明远端读取与解析
 ```
 
-`test/boundary.test.js` 增加约束：客户端只能导入 `components/manifests.ts`，不能导入 `registry.ts` 或任何 `runtime.ts`。
+`runtime.ts` 只有声明和纯校验函数，inventory 校验可以直接导入而不牵连子进程或网络代码；采集实现体量大（PVE 任务日志、Kubernetes 元数据等），留在 `collector/sources/`，由 `sources.ts` 绑定。
+
+`test/boundary.test.js` 约束客户端只能导入 `registry/components.js`，且该文件不导入任何模块；`test/registry.test.js` 检查清单、声明、`checks/` 目录、实现绑定与示例清单相互一致。
 
 ## 组件清单
 

@@ -62,6 +62,9 @@
     "lib/collector/**/*.d.ts.map",
     "lib/collector/**/*.d.ts",
     "lib/collector/**/*.js",
+    "lib/registry/**/*.d.ts.map",
+    "lib/registry/**/*.d.ts",
+    "lib/registry/**/*.js",
     "resources/**"
   ],
   "dsh": {

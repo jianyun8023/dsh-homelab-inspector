@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Store } from '../../lib/collector/store.js'
 import { parseInventoryText } from '../../lib/collector/inventory.js'
-import { backupParams } from '../../lib/collector/protection-params.js'
+import { providerParams } from '../../lib/collector/protection-params.js'
 import { backupSources } from '../../lib/collector/sources/backups.js'
 import { ProtectionCollector, ProtectionRefreshError } from '../../lib/collector/sources/protection.js'
 import { buildProtectionOverview } from '../../lib/collector/projection/protection.js'
@@ -153,7 +153,7 @@ test('参数格式不符、未知参数、来源选项注入或对象不符时�
   const photos = job('nas-photos')
   await assert.rejects(collect({ ...photos, source: '-oProxyCommand=example' }), /source 必须是/)
   await assert.rejects(collect({ ...photos, included: [{ id: 'other', kind: 'album', name: 'x' }] }), /id 格式不符合/)
-  await assert.rejects(collect({ ...photos, included: [...photos.included, { id: '2', kind: 'album', name: 'y' }] }), /只能登记一个/)
+  await assert.rejects(collect({ ...photos, included: [...photos.included, { id: '2', kind: 'album', name: 'y' }] }), /只能登记 1 个覆盖对象/)
   await assert.rejects(collect({ ...photos, params: { ...photos.params, extra: 'x' } }), /不接受参数 extra/)
   await assert.rejects(collect({ ...photos, params: { storageName: "云盘'; rm -rf /", taskName: '相册备份' } }), /params.storageName/)
   await assert.rejects(collect({ ...photos, schedule: '每周日 03:01' }), /周日/)
@@ -166,7 +166,7 @@ test('参数格式不符、未知参数、来源选项注入或对象不符时�
   await assert.rejects(read('hass-main', 'token=secret'), { message: '备份来源未返回有效 JSON' })
 })
 
-test('inventory 加载时拒绝无效 params，非备份 provider 不接受 params', () => {
+test('inventory 加载时拒绝无效 params，未声明参数的 provider 不接受任何参数', () => {
   const withJob = (jobId, patch) => {
     const document = structuredClone(inventory)
     const index = document.protectionJobs.findIndex(entry => entry.jobId === jobId)
@@ -174,9 +174,9 @@ test('inventory 加载时拒绝无效 params，非备份 provider 不接受 para
     return JSON.stringify(document)
   }
   assert.throws(() => parseInventoryText(withJob('dsm-docker', { params: { taskName: 'bak\ndocker' } }), repoRoot), /protection job dsm-docker params.taskName/)
-  assert.throws(() => parseInventoryText(withJob('pve-main-pbs', { params: { taskName: 'x' } }), repoRoot), /proxmox-pbs 不接受 params/)
+  assert.throws(() => parseInventoryText(withJob('pve-main-pbs', { params: { taskName: 'x' } }), repoRoot), /provider proxmox-pbs 不接受参数 taskName/)
   assert.throws(() => parseInventoryText(withJob('dsm-docker', { params: { unknown: 'x' } }), repoRoot), /含未知字段 "unknown"/)
-  assert.equal(backupParams(job('dsm-docker')).taskName, 'bak docker')
+  assert.equal(providerParams(job('dsm-docker')).taskName, 'bak docker')
 })
 
 test('DSM 区分成功版本、执行失败、脚本退出与仅有同步状态', async () => {
