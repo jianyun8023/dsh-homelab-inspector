@@ -845,21 +845,12 @@ function createScrutinyClient(repoRoot: string, inventory: Inventory): ScrutinyC
     if (job.provider === 'scrutiny' && job.target !== '') targets.add(job.target)
   }
   if (targets.size === 0) return null
-  for (const binding of inventory.checks ?? []) {
-    const covered = new Set(binding.targets ?? [])
-    let matches = true
-    for (const target of targets) {
-      if (!covered.has(target)) {
-        matches = false
-        break
-      }
-    }
-    if (!matches) continue
-    try {
-      return new ScrutinyClient(repoRoot, { module: binding.module, conf: binding.conf, targets: binding.targets })
-    } catch {
-      return null
-    }
+  // inventory 校验保证遥测任务的 target 都是声明了 scrutiny 组件的服务，因此都在该组件的绑定里。
+  const binding = (inventory.checks ?? []).find((candidate) => candidate.module === 'scrutiny')
+  if (binding === undefined) return null
+  try {
+    return new ScrutinyClient(repoRoot, { module: binding.module, conf: binding.conf, targets: binding.targets })
+  } catch {
+    return null
   }
-  return null
 }

@@ -8,7 +8,7 @@
 |------|------|------|
 | lab-pve | 主站 (192.0.2.10) | PVE 宿主机，NUT 已配置（示例） |
 
-`ups.conf` 由 inventory 的 `checks[nut].targets` 生成，不入库。
+`ups.conf` 由 inventory 中声明了 `nut` 组件的节点或服务生成，不入库。
 
 ## 检查项
 
@@ -42,5 +42,5 @@ CHARGE_WARN_PCT=40 ./checks/nut/check.sh               # 覆盖阈值
 - 自动探测 UPS 设备名：优先 `upsc -l` 列表，兜底尝试 `ups` / `auto` 常见名称。
 - 巡检脚本只读不写，通过 `ssh <alias> 'sh -s'` 一次连接完成采集。
 - 退出码：`0` 全部正常，`1` 有 WARN，`2` 有 FAIL 或主机不可达。
-- 没有可用 UPS/NUT 的主机不要登记到本模块的巡检绑定；之后重新接入时应作为新的受控配置并完成
+- 没有可用 UPS/NUT 的主机不要声明 `nut` 组件；之后重新接入时应作为新的受控配置并完成
   真机验收，不能沿用旧健康结论。

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `lab-ap` | 主站 TP-LINK AP（AP 模式，示例） | `192.0.2.3` |
 
-目标由 inventory 的 `checks[tplink].targets` 生成到 `hosts.conf`（不入库），格式为
+目标由 inventory 中声明了 `tplink` 组件的节点或服务生成到 `hosts.conf`（不入库），格式为
 `<target>\t<位置/备注>\t<管理地址>`，管理地址取节点的 `address`。
 
 ## 凭据与运行方式

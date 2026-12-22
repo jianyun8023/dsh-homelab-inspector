@@ -12,8 +12,8 @@
 | `edge-router` | 异地站 | 198.51.100.1 | 异地站软路由 |
 | `k3s-gw` | 异地站 | 203.0.113.1 | k3s 网段网关，edge-pve 上的 VM |
 
-`hosts.conf` 由 inventory 的 `checks[openwrt].targets` 生成，不入库：运行时在 workspace 中生成，
-在源码仓库运行时用 `mise run inventory-write` 生成。新增路由器时在 inventory 登记节点与巡检绑定
+`hosts.conf` 由 inventory 中声明了 `openwrt` 组件的节点或服务生成，不入库：运行时在 workspace 中生成，
+在源码仓库运行时用 `mise run inventory-write` 生成。新增路由器时在 inventory 登记节点并在 `components` 中声明 `openwrt`
 （前提是 `~/.ssh/config` 已配置对应别名）。
 
 ## 用法

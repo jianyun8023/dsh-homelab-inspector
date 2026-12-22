@@ -1,7 +1,11 @@
 # 示例 inventory：虚构的两站点 Homelab，只用于测试、演示和首次安装模板。
 # 地址使用 RFC 5737 文档网段，域名使用 example.com；真实站点清单不入库。
 # 本地巡检：复制为仓库根的 inventory.yaml（已被 .gitignore 忽略），再运行 mise run inventory-write。
-schemaVersion: 2
+#
+# 节点与服务用 components 声明自己运行的系统（组件 id 见 web/packages/harness/src/registry/components.js）。
+# 巡检目标由组件推导：声明了某个可巡检组件的节点或服务就是它的巡检目标，不再手写 checks。
+# 保护任务的 source 必须是声明了对应组件的节点；第一个组件决定列表中的图标。
+schemaVersion: 3
 sites:
   - id: main
     name: 主站
@@ -11,12 +15,13 @@ sites:
     cidrs: [198.51.100.0/24, 203.0.113.0/24]
 
 nodes:
-  - { id: lab-router, name: 主站 OpenWrt, site: main, address: 192.0.2.1, x: 120, y: 120 }
-  - { id: lab-ap, name: 主站无线 AP, site: main, address: 192.0.2.3, x: 120, y: 190 }
+  - { id: lab-router, name: 主站 OpenWrt, site: main, address: 192.0.2.1, components: [openwrt], x: 120, y: 120 }
+  - { id: lab-ap, name: 主站无线 AP, site: main, address: 192.0.2.3, components: [tplink], x: 120, y: 190 }
   - id: lab-pve
     name: 主站 PVE
     site: main
     address: 192.0.2.10
+    components: [proxmox-ve, nut]
     x: 120
     y: 260
     observability:
@@ -31,6 +36,7 @@ nodes:
     name: fnOS NAS
     site: main
     address: 192.0.2.20
+    components: [fnos]
     x: 40
     y: 420
     observability:
@@ -44,6 +50,7 @@ nodes:
     name: 主站 DSM
     site: main
     address: 192.0.2.21
+    components: [dsm]
     x: 160
     y: 420
     observability:
@@ -55,6 +62,7 @@ nodes:
     name: AdGuard Home
     site: main
     address: 192.0.2.53
+    components: [adguard-home]
     x: 280
     y: 420
     observability:
@@ -64,29 +72,32 @@ nodes:
     name: Nginx Gateway
     site: main
     address: 192.0.2.80
+    components: [nginx]
     x: 280
     y: 260
     observability:
       loki:
         selectors: [{ host: lab-proxy }]
   - { id: lab-desktop, name: 开发桌面（VM 104）, site: main, address: 192.0.2.40, x: 200, y: 500 }
-  - { id: lab-hass, name: 主站 Home Assistant, site: main, address: 192.0.2.30, x: 40, y: 560 }
-  - { id: edge-router, name: 异地 OpenWrt, site: edge, address: 198.51.100.1, x: 600, y: 120 }
+  - { id: lab-hass, name: 主站 Home Assistant, site: main, address: 192.0.2.30, components: [home-assistant], x: 40, y: 560 }
+  - { id: edge-router, name: 异地 OpenWrt, site: edge, address: 198.51.100.1, components: [openwrt], x: 600, y: 120 }
   - id: edge-pve
     name: 异地 PVE
     site: edge
     address: 198.51.100.10
+    components: [proxmox-ve]
     x: 600
     y: 320
     observability:
       prometheus:
         selectors: [{ job: scrutiny-external-api, host_id: edge-pve }]
-  - { id: edge-hass, name: 异地 Home Assistant, site: edge, address: 198.51.100.30, x: 980, y: 420 }
-  - { id: k3s-gw, name: K3s 网关, site: edge, address: 203.0.113.1, x: 740, y: 280 }
+  - { id: edge-hass, name: 异地 Home Assistant, site: edge, address: 198.51.100.30, components: [home-assistant], x: 980, y: 420 }
+  - { id: k3s-gw, name: K3s 网关, site: edge, address: 203.0.113.1, components: [openwrt], x: 740, y: 280 }
   - id: k3s
     name: K3s 集群
     site: edge
     address: 203.0.113.0/24
+    components: [kubernetes, argocd, reflector]
     x: 740
     y: 400
     observability:
@@ -105,6 +116,7 @@ nodes:
     name: K3s 控制节点 1（VM 202）
     site: edge
     address: 203.0.113.11
+    components: [kubernetes]
     x: 620
     y: 520
     observability:
@@ -117,6 +129,7 @@ nodes:
     name: K3s 控制节点 2
     site: edge
     address: 203.0.113.12
+    components: [kubernetes]
     x: 760
     y: 520
     observability:
@@ -131,6 +144,7 @@ nodes:
     name: K3s 存储节点
     site: edge
     address: 203.0.113.13
+    components: [kubernetes]
     x: 900
     y: 520
     observability:
@@ -167,26 +181,13 @@ edges:
 services:
   - id: smart
     name: Scrutiny
-    kind: telemetry
     runsOn: k3s
+    components: [scrutiny]
     endpoints:
       - { protocol: https, host: smart.example.com, port: 443 }
 
 relations:
   - { from: k3s, to: smart, kind: hosts, protocol: kubernetes }
-
-checks:
-  - { module: openwrt, conf: checks/openwrt/hosts.conf, targets: [lab-router, edge-router, k3s-gw] }
-  - { module: proxmox-ve, conf: checks/proxmox-ve/hosts.conf, targets: [lab-pve, edge-pve] }
-  - { module: fnos, conf: checks/fnos/hosts.conf, targets: [lab-nas] }
-  - { module: dsm, conf: checks/dsm/hosts.conf, targets: [lab-dsm] }
-  - { module: scrutiny, conf: checks/scrutiny/instances.conf, targets: [smart] }
-  - { module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [k3s, k3s-node-1, k3s-node-2, k3s-node-3] }
-  - { module: adguard-home, conf: checks/adguard-home/servers.conf, targets: [lab-dns] }
-  - { module: nginx, conf: checks/nginx/hosts.conf, targets: [lab-proxy] }
-  - { module: home-assistant, conf: checks/home-assistant/hosts.conf, targets: [lab-hass, edge-hass] }
-  - { module: nut, conf: checks/nut/ups.conf, targets: [lab-pve] }
-  - { module: tplink, conf: checks/tplink/hosts.conf, targets: [lab-ap] }
 
 # 保护范围是声明性清单，不等同于最近一次执行成功；只有真实来源返回带时间和
 # 对象结果的证据后才会投影为 OK。params 只接受各 provider 登记的字段并严格校验。
@@ -401,5 +402,6 @@ protectionJobs:
     timezone: Asia/Shanghai
     schedule: 15m
     rpoSeconds: 1800
-    included: []
+    included:
+      - { id: "host:fnOS", kind: host, name: fnOS 主机硬盘 }
     excluded: []

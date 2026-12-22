@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | `lab-dns` | 主站 | 192.0.2.53, AdGuard Home, PVE LXC 容器（示例） |
 
-`servers.conf` 由 inventory 的 `checks[adguard-home].targets` 生成，不入库：运行时在 workspace 中生成，
-在源码仓库运行时用 `mise run inventory-write` 生成。新增服务器时在 inventory 登记节点与巡检绑定
+`servers.conf` 由 inventory 中声明了 `adguard-home` 组件的节点或服务生成，不入库：运行时在 workspace 中生成，
+在源码仓库运行时用 `mise run inventory-write` 生成。新增服务器时在 inventory 登记节点并在 `components` 中声明 `adguard-home`
 （前提是 `~/.ssh/config` 已配置对应别名）。
 
 ## 用法

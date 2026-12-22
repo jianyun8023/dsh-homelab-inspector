@@ -63,6 +63,6 @@
               complete: true
               includeRuntimeContext: false
               prefix: >-
-                你是 NestWatch 的配置草稿生成器。只输出一份 inventory.yaml v2 草稿（单个 YAML 代码块），
+                你是 NestWatch 的配置草稿生成器。只输出一份 inventory.yaml v3 草稿（单个 YAML 代码块），
                 不解释、不调用任何工具、不写文件、不执行巡检。严格保留当前配置中未被描述修改的部分；
                 缺失字段用 TODO 占位，不要编造真实地址。

@@ -205,7 +205,7 @@ function ResourceGraphSummary({ graph }) {
   if (!services.length && !relations.length) return null
   return <section className="nw-resource-graph" aria-label="服务关系图摘要">
     <header><strong>服务关系</strong><span>{services.length} 服务 · {relations.length} 关系</span></header>
-    {services.length > 0 && <div className="nw-resource-graph-services">{services.map((service) => <div className="nw-resource-graph-item" key={service.id}><strong>{service.name}</strong><span>{service.kind} · {service.runsOn}</span><StatusChip status={service.status} stale={service.condition === 'stale' && '过期'} />{service.observation && <small>run #{service.observation.runId} · {service.observation.observedAt}</small>}</div>)}</div>}
+    {services.length > 0 && <div className="nw-resource-graph-services">{services.map((service) => <div className="nw-resource-graph-item" key={service.id}><strong>{service.name}</strong><span>{(service.components || []).map(moduleLabel).join(' · ') || '未声明组件'} · {service.runsOn}</span><StatusChip status={service.status} stale={service.condition === 'stale' && '过期'} />{service.observation && <small>run #{service.observation.runId} · {service.observation.observedAt}</small>}</div>)}</div>}
     {relations.length > 0 && <div className="nw-resource-graph-relations">{relations.map((relation) => <div className="nw-resource-graph-item" key={`${relation.from}-${relation.to}-${relation.kind}`}><strong>{relation.from} → {relation.to}</strong><span>{relation.kind}{relation.protocol ? ` · ${relation.protocol}` : ''}</span><StatusChip status={relation.status} stale={relation.condition === 'stale' && '过期'} />{relation.observation && <small>run #{relation.observation.runId} · {relation.observation.observedAt}</small>}</div>)}</div>}
   </section>
 }

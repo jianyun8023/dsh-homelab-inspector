@@ -1744,19 +1744,14 @@ export interface ScrutinyOverviewSource {
   overview(duration: StorageDuration, signal?: AbortSignal): Promise<StorageOverview>
 }
 
-/** 对应 Go `matchesScrutinyObject`：显式 id、host: 前缀映射，未登记对象时按 fnOS 主机名匹配。 */
-function matchesScrutinyObject(disk: StorageDisk, expected: Map<string, ProtectionObject>): boolean {
-  if (expected.size === 0) {
-    const host = disk.hostId.toLowerCase()
-    return host.includes('fnos') || host.includes('fn_os')
-  }
-  if (expected.has(disk.id)) return true
+/** 返回硬盘匹配到的登记对象：硬盘 id，或 `host:<host_id>` 选中该主机的全部硬盘；不按主机名猜测。 */
+function matchedScrutinyObjects(disk: StorageDisk, expected: Map<string, ProtectionObject>): string[] {
+  const matched: string[] = []
+  if (expected.has(disk.id)) matched.push(disk.id)
   for (const id of expected.keys()) {
-    if (id.startsWith('host:') && id.slice('host:'.length).toLowerCase() === disk.hostId.toLowerCase()) {
-      return true
-    }
+    if (id.startsWith('host:') && id.slice('host:'.length).toLowerCase() === disk.hostId.toLowerCase()) matched.push(id)
   }
-  return false
+  return matched
 }
 
 function optionalTimeID(value: string | null): string {
@@ -1803,8 +1798,12 @@ export class ScrutinySource implements ProtectionSource {
     for (const object of definition.included) expected.set(object.id, object)
     // 执行级完成时间只跟随最新的 collectorDate（Go 只在更新时覆盖）。
     let executionFinishedAt: Date | null = null
+    // 登记对象被覆盖 = 至少一块硬盘匹配到它（硬盘 id 或 host: 选择器）。
+    const covered = new Set<string>()
     for (const disk of value.disks) {
-      if (!matchesScrutinyObject(disk, expected)) continue
+      const matched = matchedScrutinyObjects(disk, expected)
+      if (matched.length === 0) continue
+      for (const id of matched) covered.add(id)
       const collectedAt = disk.collectedAt == null ? null : new Date(disk.collectedAt)
       if (collectedAt != null && Number.isNaN(collectedAt.getTime())) {
         throw new Error(`Scrutiny disk ${disk.id} has an invalid collector timestamp`)
@@ -1849,7 +1848,7 @@ export class ScrutinySource implements ProtectionSource {
       execution.items.push(item)
     }
     for (const object of definition.included) {
-      if (execution.items.some((item) => item.objectId === object.id)) continue
+      if (covered.has(object.id)) continue
       const message = 'Scrutiny did not return this registered object'
       execution.items.push({
         objectId: object.id,
@@ -1874,7 +1873,7 @@ export class ScrutinySource implements ProtectionSource {
       })
     }
     if (execution.items.length === 0) {
-      const message = 'Scrutiny returned no registered fnOS objects'
+      const message = 'Scrutiny returned no registered objects'
       execution.error = message
       execution.status = 'unknown'
       execution.condition = 'unknown'

@@ -107,7 +107,7 @@ test('服务端点不进入设备拓扑，K3S 成员关系不会伪装成网关�
       { id: 'k3s-node-3', name: 'K3S 节点 3', site: 'edge', address: '203.0.113.5' },
       { id: 'k3s-node-4', name: 'K3S 节点 4', site: 'edge', address: '203.0.113.6' },
     ],
-    services: [{ id: 'smart', name: 'Scrutiny', kind: 'telemetry', runsOn: 'gateway' }],
+    services: [{ id: 'smart', name: 'Scrutiny', runsOn: 'gateway', components: ['scrutiny'] }],
     edges: [
       { from: 'gateway', to: 'cluster', kind: 'lan' },
       { from: 'cluster', to: 'k3s-node-1', kind: 'cluster-member' },

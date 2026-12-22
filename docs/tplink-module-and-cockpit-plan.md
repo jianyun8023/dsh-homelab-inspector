@@ -117,9 +117,9 @@ Go 采集器 `cmd/tplink-collector`（纯标准库，无第三方 Go 模块）�
   - { from: lab-router, to: lab-ap, kind: lan, label: 2.5GbE }
   - { from: lab-ap, to: lab-pve, kind: lan, label: 10GbE }
   ```
-- checks 绑定：
+- 组件声明（巡检目标由此推导）：
   ```yaml
-  - { module: tplink, conf: checks/tplink/hosts.conf, targets: [lab-ap] }
+  - { id: lab-ap, name: 主站无线 AP, site: main, address: 192.0.2.3, components: [tplink], x: 120, y: 190 }
   ```
 
 ### 3.4 Go：Edge 加 `label`

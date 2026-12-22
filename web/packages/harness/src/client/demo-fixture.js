@@ -1,3 +1,5 @@
+import { COMPONENTS } from '../registry/components.js'
+
 const observedAt = '2026-08-24T12:30:00.000Z'
 
 const sites = [
@@ -19,7 +21,18 @@ const nodes = [
   id, name, site, address, x, y, modules: id === 'demo-pve-main' ? ['proxmox-ve', 'nut'] : [module], status, stale: id === 'demo-hass', updatedAt: observedAt
 }))
 
-const inventoryNodes = nodes.map(({ id, name, site, address, x, y }) => ({ id, name, site, address, x, y }))
+// 节点组件 = 可巡检组件 + 只作为保护来源的组件（集群上的 Argo CD 与 Reflector）。
+const extraComponents = { 'demo-k3s': ['argocd', 'reflector'] }
+const inventoryNodes = nodes.map(({ id, name, site, address, x, y, modules }) => ({
+  id, name, site, address, components: [...modules, ...(extraComponents[id] ?? [])], x, y
+}))
+const demoServices = [{ id: 'smart-demo', name: 'Scrutiny', runsOn: 'demo-k3s', components: ['scrutiny'] }]
+
+// 与引擎返回的 inventory 一致：checks 是按注册表顺序由 components 推导的只读绑定。
+const demoChecks = COMPONENTS.flatMap(({ id }) => {
+  const targets = [...inventoryNodes, ...demoServices].filter((resource) => resource.components.includes(id)).map((resource) => resource.id)
+  return targets.length ? [{ module: id, conf: `checks/${id}/hosts.conf`, targets }] : []
+})
 const edges = [
   { from: 'demo-dns-main', to: 'demo-router-main', kind: 'dns', label: 'AGH 上游 mosdns:5335' },
   { from: 'demo-router-main', to: 'demo-pve-main', kind: 'lan', label: '10GbE' },
@@ -119,7 +132,7 @@ const storageDetails = Object.fromEntries(storageDisks.map((disk, diskIndex) => 
 
 const protectionDefinitions = [
   {
-    jobId: 'pve-main-pbs', provider: 'proxmox-pbs', category: 'backup', name: '主站 PVE → PBS', source: 'lab-pve', target: 'pbs', timezone: 'Asia/Shanghai', schedule: '每日 02:00', rpoSeconds: 86400,
+    jobId: 'pve-main-pbs', provider: 'proxmox-pbs', category: 'backup', name: '主站 PVE → PBS', source: 'demo-pve-main', target: 'pbs', timezone: 'Asia/Shanghai', schedule: '每日 02:00', rpoSeconds: 86400,
     retention: { daily: 1, weekly: 1, monthly: 4 },
     included: ['CT 100 PostgreSQL', 'CT 103 Tailscale', 'CT 105 DNS', 'CT 108 MySQL', 'CT 109 Dockge', 'CT 112 Nginx UI', 'VM 101 DSM system disk', 'VM 9001 Debian template', 'VM 9100 fnOS system disk'].map((name, index) => ({ id: ['100', '103', '105', '108', '109', '112', '101', '9001', '9100'][index], kind: index < 6 ? 'ct' : 'vm', name })),
     excluded: [
@@ -129,25 +142,25 @@ const protectionDefinitions = [
     ]
   },
   {
-    jobId: 'pve-edge-pbs', provider: 'proxmox-pbs', category: 'backup', name: '异地 PVE → PBS', source: 'edge-pve', target: 'pbs', timezone: 'Asia/Shanghai', schedule: '每日 02:30 / 22:30', rpoSeconds: 43200,
+    jobId: 'pve-edge-pbs', provider: 'proxmox-pbs', category: 'backup', name: '异地 PVE → PBS', source: 'demo-pve-edge', target: 'pbs', timezone: 'Asia/Shanghai', schedule: '每日 02:30 / 22:30', rpoSeconds: 43200,
     retention: { keepLast: 3, daily: 1, weekly: 1, monthly: 1, yearly: 2 },
     included: [{ id: '501', kind: 'vm', name: 'VM 501' }, { id: '502', kind: 'vm', name: 'VM 502' }], excluded: []
   },
   {
-    jobId: 'nas-system-image', provider: 'documented-manual', category: 'backup', name: 'fnOS 系统盘镜像', source: 'lab-nas', target: '本地与百度网盘', timezone: 'Asia/Shanghai', schedule: '手动 / 无计划',
+    jobId: 'nas-system-image', provider: 'fnos-image', category: 'backup', name: 'fnOS 系统盘镜像', source: 'demo-fnos-main', target: '本地镜像', timezone: 'Asia/Shanghai', schedule: '手动 / 无计划',
     included: [{ id: 'fnos-p1', kind: 'partition', name: 'p1 EFI' }, { id: 'fnos-p2', kind: 'partition', name: 'p2 TRIMRECOVER' }, { id: 'fnos-p3', kind: 'partition', name: 'p3 SYSTEM' }],
     excluded: [{ id: 'fnos-nvme-data', kind: 'passthrough-disk', name: '4T NVMe 数据盘', reason: '2026-08-22 系统盘镜像未包含直通数据盘' }]
   },
   {
-    jobId: 'argocd-gitops', provider: 'argocd', category: 'sync', name: 'Argo CD GitOps', source: 'k3s', target: 'k3s', timezone: 'Asia/Shanghai', schedule: '1800s + Webhook', rpoSeconds: 3600,
+    jobId: 'argocd-gitops', provider: 'argocd', category: 'sync', name: 'Argo CD GitOps', source: 'demo-k3s', target: 'demo-k3s', timezone: 'Asia/Shanghai', schedule: '1800s + Webhook', rpoSeconds: 3600,
     included: [], excluded: [{ id: 'k3s-pvc-data', kind: 'pvc', name: 'K3s PVC 数据', reason: '配置同步不是业务数据备份' }]
   },
   {
-    jobId: 'reflector-sync', provider: 'reflector', category: 'sync', name: 'Reflector Secret / ConfigMap', source: 'k3s', target: '跨命名空间', timezone: 'Asia/Shanghai', schedule: '事件驱动', rpoSeconds: 3600,
+    jobId: 'reflector-sync', provider: 'reflector', category: 'sync', name: 'Reflector Secret / ConfigMap', source: 'demo-k3s', target: '跨命名空间', timezone: 'Asia/Shanghai', schedule: '事件驱动', rpoSeconds: 3600,
     included: [], excluded: []
   },
   {
-    jobId: 'nas-scrutiny', provider: 'scrutiny', category: 'telemetry', name: 'fnOS Scrutiny 上传', source: 'lab-nas', target: 'smart', timezone: 'Asia/Shanghai', schedule: '每 15 分钟', rpoSeconds: 1800,
+    jobId: 'nas-scrutiny', provider: 'scrutiny', category: 'telemetry', name: 'fnOS Scrutiny 上传', source: 'demo-fnos-main', target: 'smart-demo', timezone: 'Asia/Shanghai', schedule: '每 15 分钟', rpoSeconds: 1800,
     included: [], excluded: []
   }
 ]
@@ -227,15 +240,12 @@ const protection = {
 export const demoFixture = {
   sentinel: 'DEMO_FIXTURE_SENTINEL_NESTWATCH',
   inventory: {
-    schemaVersion: 2,
+    schemaVersion: 3,
     sites,
     nodes: inventoryNodes,
     edges,
-    services: [{ id: 'smart-demo', name: 'Scrutiny', kind: 'telemetry', runsOn: 'demo-k3s' }],
-    checks: [
-      ...nodes.flatMap((node) => node.modules.map((module) => ({ module, conf: `checks/${module}/hosts.conf`, targets: [node.id] }))),
-      { module: 'scrutiny', conf: 'checks/scrutiny/instances.conf', targets: ['smart-demo'] }
-    ],
+    services: demoServices,
+    checks: demoChecks,
     protectionJobs: protectionDefinitions
   },
   overview: {
@@ -283,7 +293,7 @@ export const demoFixture = {
     dataDir: '/demo/data/nestwatch',
     databasePath: '/demo/data/nestwatch/collector.db',
     inventoryPath: '/demo/nestwatch/inventory.yaml',
-    inventory: { version: 'inventory-v2-sha256-demo', digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000', state: 'active', nodes: nodes.length, targets: nodes.length, modules: new Set(nodes.flatMap((node) => node.modules)).size },
+    inventory: { version: 'inventory-v3-sha256-demo', digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000', state: 'active', nodes: nodes.length, targets: nodes.length, modules: new Set(nodes.flatMap((node) => node.modules)).size },
     lastRun: { id: 7001, status: 'finished', startedAt: '2026-08-24T12:30:00.000Z', finishedAt: '2026-08-24T12:30:05.000Z', error: null },
     nextScheduledAt: '2026-08-24T13:00:00.000Z',
     error: null

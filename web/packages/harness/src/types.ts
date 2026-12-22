@@ -13,6 +13,8 @@ export interface InventoryNode {
   name: string
   site: string
   address: string
+  /** 节点运行的组件（注册表 id），决定巡检绑定、保护来源与展示。 */
+  components?: string[]
   x: number
   y: number
   observability?: ObservabilityMapping
@@ -43,8 +45,9 @@ export interface Endpoint {
 export interface Service {
   id: string
   name: string
-  kind: string
   runsOn: string
+  /** 服务运行的组件（注册表 id）。 */
+  components?: string[]
   endpoints?: Endpoint[]
 }
 
@@ -68,6 +71,7 @@ export interface Inventory {
   edges: Edge[]
   services?: Service[]
   relations?: Relation[]
+  /** 由 components 推导的巡检绑定（只读）；不出现在 inventory 文件中，也不进入 canonical。 */
   checks: CheckBinding[]
   protectionJobs?: ProtectionDefinition[]
   config?: ConfigMetadata

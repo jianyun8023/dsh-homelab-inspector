@@ -582,8 +582,8 @@ test('图声明没有观测时保持 unknown，绝不当作健康', (t) => {
   const inventory = {
     nodes: [node('host')],
     services: [
-      { id: 'web', name: 'Web', kind: 'container', runsOn: 'host' },
-      { id: 'db', name: 'Database', kind: 'container', runsOn: 'host' }
+      { id: 'web', name: 'Web', runsOn: 'host' },
+      { id: 'db', name: 'Database', runsOn: 'host' }
     ],
     relations: [
       { from: 'host', to: 'web', kind: 'hosts' },
@@ -615,7 +615,7 @@ test('图过期观测降级 warn 且 condition=stale', (t) => {
   ])
   const inventory = {
     nodes: [node('host')],
-    services: [{ id: 'web', name: 'Web', kind: 'container', runsOn: 'host' }],
+    services: [{ id: 'web', name: 'Web', runsOn: 'host' }],
     relations: [{ from: 'host', to: 'web', kind: 'hosts' }],
     checks: [{ module: 'docker', conf: 'checks/docker/hosts.conf', targets: ['host'] }]
   }
@@ -639,8 +639,8 @@ test('图最新观测覆盖旧状态，未观测关系保持 unknown', (t) => {
   const inventory = {
     nodes: [node('host')],
     services: [
-      { id: 'web', name: 'Web', kind: 'container', runsOn: 'host' },
-      { id: 'db', name: 'Database', kind: 'container', runsOn: 'host' }
+      { id: 'web', name: 'Web', runsOn: 'host' },
+      { id: 'db', name: 'Database', runsOn: 'host' }
     ],
     relations: [
       { from: 'host', to: 'web', kind: 'hosts' },
@@ -671,7 +671,7 @@ test('图移除声明后不再投影历史观测', (t) => {
   ])
   const inventory = {
     nodes: [node('host')],
-    services: [{ id: 'web', name: 'Web', kind: 'container', runsOn: 'host' }],
+    services: [{ id: 'web', name: 'Web', runsOn: 'host' }],
     relations: [{ from: 'host', to: 'web', kind: 'hosts' }],
     checks: [{ module: 'docker', conf: 'checks/docker/hosts.conf', targets: ['host'] }]
   }
@@ -711,7 +711,7 @@ test('图 docker 容器观测与证据合并', (t) => {
   persistGraphRun(store, now, events, { module: 'docker', target: 'lab-docker' })
   const inventory = {
     nodes: [node('lab-docker', { address: '192.0.2.13' })],
-    services: [{ id: 'docker-lab-docker-web', name: 'web', kind: 'container', runsOn: 'lab-docker' }],
+    services: [{ id: 'docker-lab-docker-web', name: 'web', runsOn: 'lab-docker' }],
     relations: [{ from: 'lab-docker', to: 'docker-lab-docker-web', kind: 'hosts', protocol: 'docker' }],
     checks: [{ module: 'docker', conf: 'checks/docker/hosts.conf', targets: ['lab-docker'] }]
   }
@@ -730,7 +730,7 @@ test('图 nginx endpoint 证据、stale 条件与未知关系', (t) => {
   const resourceId = 'gateway-lab-proxy-upstream-k3s-192.0.2.10-80'
   const inventory = {
     nodes: [node('lab-proxy', { address: '192.0.2.6' })],
-    services: [{ id: resourceId, name: 'k3s upstream', kind: 'gateway_endpoint', runsOn: 'lab-proxy' }],
+    services: [{ id: resourceId, name: 'k3s upstream', runsOn: 'lab-proxy' }],
     relations: [{ from: 'lab-proxy', to: resourceId, kind: 'proxy' }],
     checks: [{ module: 'nginx', conf: 'checks/nginx/hosts.conf', targets: ['lab-proxy'] }]
   }
@@ -817,7 +817,7 @@ test('service 目标的未恢复异常进入总览，已退役 service 只留历
   }
   const inventory = {
     nodes: [node('home-nas')],
-    services: [{ id: 'smart', name: 'Scrutiny', kind: 'app', runsOn: 'home-nas', endpoints: [] }],
+    services: [{ id: 'smart', name: 'Scrutiny', runsOn: 'home-nas', components: ['scrutiny'], endpoints: [] }],
     checks: [{ module: 'scrutiny', conf: 'checks/scrutiny/instances.conf', targets: ['smart', 'retired-service'] }]
   }
   const overview = buildOverviewWithConfig(store, inventory, new Date('2026-11-16T08:05:00Z'), configMetadata())

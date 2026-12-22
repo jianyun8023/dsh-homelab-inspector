@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | `lab-dsm` | 主站 | 192.0.2.21, lab-pve 上的 VM 101（示例） |
 
-`hosts.conf` 由 inventory 的 `checks[dsm].targets` 生成，不入库：运行时在 workspace 中生成，
-在源码仓库运行时用 `mise run inventory-write` 生成。新增主机时在 inventory 登记节点与巡检绑定
+`hosts.conf` 由 inventory 中声明了 `dsm` 组件的节点或服务生成，不入库：运行时在 workspace 中生成，
+在源码仓库运行时用 `mise run inventory-write` 生成。新增主机时在 inventory 登记节点并在 `components` 中声明 `dsm`
 （前提是 `~/.ssh/config` 已配置对应别名，群晖 SSH 端口通常是 2222）。
 
 ## 虚拟化 DSM 的注意事项

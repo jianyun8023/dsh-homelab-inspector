@@ -34,7 +34,7 @@ import {
 } from '../src/client/config-model.js'
 
 // 覆盖 inventory v2 的全部可编辑分区，包含多标签 selector、服务端点与保护任务扩展字段。
-const SAMPLE = `schemaVersion: 2
+const SAMPLE = `schemaVersion: 3
 sites:
   - id: main
     name: 主站
@@ -50,6 +50,7 @@ nodes:
     name: 主站 PVE
     site: main
     address: 192.0.2.2
+    components: [proxmox-ve]
     x: 120
     y: 260
     observability:
@@ -63,14 +64,12 @@ edges:
 services:
   - id: smart
     name: Scrutiny
-    kind: telemetry
     runsOn: lab-pve
+    components: [scrutiny]
     endpoints:
       - { protocol: https, host: smart.example.com, port: 443 }
 relations:
   - { from: lab-pve, to: smart, kind: hosts, protocol: kubernetes }
-checks:
-  - { module: proxmox-ve, conf: checks/proxmox-ve/hosts.conf, targets: [lab-pve] }
 protectionJobs:
   - jobId: pve-main-pbs
     provider: proxmox-pbs
@@ -87,9 +86,12 @@ protectionJobs:
 
 const model = () => modelFromYaml(SAMPLE)
 
-test('YAML ↔ 模型往返保留全部 v2 分区与保护任务扩展字段', () => {
+test('YAML ↔ 模型往返保留全部 v3 分区、组件与保护任务扩展字段', () => {
   const parsed = model()
-  assert.equal(parsed.schemaVersion, 2)
+  assert.equal(parsed.schemaVersion, 3)
+  assert.deepEqual(parsed.nodes[1].components, ['proxmox-ve'])
+  assert.deepEqual(parsed.services[0].components, ['scrutiny'])
+  assert.equal('checks' in parsed, false)
   assert.equal(parsed.sites[0].cidrs.length, 2)
   assert.deepEqual(parsed.nodes[1].observability.prometheus.selectors[0], { job: 'pve-exporter', id: 'node/pve' })
   assert.equal(parsed.services[0].endpoints[0].port, 443)
@@ -106,11 +108,12 @@ test('解析失败与结构非法都显式报错，不返回半成品模型', ()
 test('normalizeModel 补齐缺失分区、默认 schemaVersion 并保留未知分区', () => {
   const normalized = normalizeModel({ sites: [{ id: 'a', name: 'A' }], extra: { keep: true } })
   assert.equal(normalized.schemaVersion, SCHEMA_VERSION)
-  for (const section of ['sites', 'nodes', 'edges', 'services', 'relations', 'checks', 'protectionJobs']) {
+  for (const section of ['sites', 'nodes', 'edges', 'services', 'relations', 'protectionJobs']) {
     assert.ok(Array.isArray(normalized[section]), `${section} 应为数组`)
   }
   assert.deepEqual(normalized.extra, { keep: true })
-  assert.deepEqual(createEmptyModel().checks, [])
+  assert.equal('checks' in createEmptyModel(), false)
+  assert.equal(createEmptyModel().schemaVersion, 3)
 })
 
 test('分区 schema 的表格字段都能由 createRow 提供，嵌套字段单独渲染', () => {
@@ -143,8 +146,8 @@ test('增删行覆盖分区与嵌套数组', () => {
   const withSite = appendAt(before, ['sites'], { id: 'edge', name: '异地站', cidrs: [] })
   assert.equal(withSite.sites.length, 2)
   assert.equal(before.sites.length, 1)
-  const withoutCheck = removeAt(before, ['checks'], 0)
-  assert.deepEqual(withoutCheck.checks, [])
+  const withoutRelation = removeAt(before, ['relations'], 0)
+  assert.deepEqual(withoutRelation.relations, [])
   const withEndpoint = appendAt(before, ['services', 0, 'endpoints'], { protocol: 'http', host: 'smart.local', port: 80 })
   assert.equal(withEndpoint.services[0].endpoints.length, 2)
   assert.equal(before.services[0].endpoints.length, 1)
@@ -189,6 +192,10 @@ test('下拉选项来自模型本身，缺 id 的行不进入候选', () => {
   assert.deepEqual(optionValues(current, 'nodes'), ['lab-switch', 'lab-pve'])
   assert.deepEqual(optionValues(current, 'targets'), ['lab-switch', 'lab-pve', 'smart', 'no-id-service'])
   assert.deepEqual(optionValues(current, 'categories'), ['backup', 'sync', 'telemetry'])
+  // 组件选项来自注册表：scrutiny 只出现在服务的选项里。
+  assert.ok(optionValues(current, 'nodeComponents').includes('proxmox-ve'))
+  assert.equal(optionValues(current, 'nodeComponents').includes('scrutiny'), false)
+  assert.deepEqual(optionValues(current, 'serviceComponents'), ['scrutiny'])
   assert.deepEqual(optionValues(current, 'unknown'), [])
   assert.deepEqual(optionValues(null, 'nodes'), [])
 })
@@ -231,8 +238,12 @@ test('服务端 issue 消息映射到表单分区，无法归类时为全局', (
     ['service smart 引用了未知 node k3s', 'services'],
     ['edge 引用了未知 node home-x', 'edges'],
     ['relation 引用了未知资源 smart', 'relations'],
-    ['module openwrt 没有目标', 'checks'],
-    ['目标清单存在空目标', 'checks'],
+    ['node lab-pve 声明了未登记的组件 docker', 'nodes'],
+    ['组件 scrutiny 不能声明在节点上（node lab-pve）', 'nodes'],
+    ['组件 openwrt 不能声明在服务上（service smart）', 'services'],
+    ['protection job pve-main-pbs 的 source lab-pve 没有声明组件 proxmox-ve', 'protectionJobs'],
+    ['inventory 中没有节点或服务声明可巡检的组件', null],
+    ['inventory 的 schemaVersion 必须为 3（当前 2）；本版本不兼容旧格式', null],
     ['protection job pve-main-pbs 定义不完整', 'protectionJobs'],
     ['inventory.yaml 格式无效', null]
   ]

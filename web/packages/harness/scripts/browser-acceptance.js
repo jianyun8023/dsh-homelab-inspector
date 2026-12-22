@@ -573,8 +573,14 @@ async function engineLive(browser) {
     await panel.getByRole('navigation', { name: '巢巡内容' }).getByRole('button', { name: '巡检配置', exact: true }).click()
     await panel.locator('.nw-config-page').waitFor({ timeout: 15000 })
     const sections = panel.getByRole('navigation', { name: '配置分区' })
-    await sections.getByRole('button', { name: /巡检绑定/ }).click()
-    await panel.getByRole('heading', { name: '巡检绑定', exact: true }).waitFor({ timeout: 15000 })
+    // v3 没有单独的巡检绑定分区：巡检目标由节点与服务声明的组件推导。
+    assert.equal(await sections.getByRole('button', { name: /巡检绑定/ }).count(), 0, '不应再有巡检绑定分区')
+    await sections.getByRole('button', { name: /节点/ }).click()
+    await panel.getByRole('heading', { name: '节点', exact: true }).waitFor({ timeout: 15000 })
+    const firstNodeComponents = panel.getByRole('table', { name: '节点表单' }).getByLabel('节点 1 组件')
+    await expect(firstNodeComponents).toBeVisible()
+    // 示例清单第一个节点（主站 OpenWrt）声明 openwrt 组件。
+    await expect(panel.getByRole('table', { name: '节点表单' }).locator('tbody > tr').first()).toContainText('openwrt')
     assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true, '未修改时保存按钮应禁用')
     assert.deepEqual(await page.locator('.nw-global-error').allInnerTexts(), [], '配置页不应出现全局错误')
     await panel.locator('.nw-config-status').getByText('与当前生效配置一致', { exact: true }).waitFor()
@@ -615,7 +621,7 @@ async function engineLive(browser) {
     await yamlInput.fill(changed)
     const save = panel.getByRole('button', { name: '保存配置' })
     await expect(save).toBeEnabled()
-    await yamlInput.fill('schemaVersion: 2\nsites: []\n')
+    await yamlInput.fill('schemaVersion: 3\nsites: []\n')
     assert.equal(await save.isDisabled(), true, '输入变化时立即撤销旧的校验结果')
     await panel.getByText(/校验问题/).first().waitFor()
     assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true, '无效配置时保存必须禁用')
@@ -632,10 +638,13 @@ async function engineLive(browser) {
     assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true)
     await expect(configTab).not.toContainText('草稿')
     await page.setViewportSize({ width: 390, height: 844 })
-    await sections.getByRole('button', { name: /巡检绑定/ }).click()
-    await expect(panel.getByRole('table', { name: '巡检绑定表单' })).toBeVisible()
-    await page.waitForTimeout(350)
-    assert.ok(await panel.locator('.nw-config-table-wrap').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), '手机巡检配置不能横向裁切字段')
+    // 带组件选择的节点与服务表在手机上都不能横向裁切字段。
+    for (const [section, table] of [[/节点/, '节点表单'], [/服务/, '服务表单']]) {
+      await sections.getByRole('button', { name: section }).click()
+      await expect(panel.getByRole('table', { name: table })).toBeVisible()
+      await page.waitForTimeout(350)
+      assert.ok(await panel.locator('.nw-config-table-wrap').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `手机${table}不能横向裁切字段`)
+    }
     await meta.locator('summary').click()
     await expect(meta.locator('dl')).toBeVisible()
     await meta.locator('summary').click()

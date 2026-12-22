@@ -68,18 +68,57 @@ test('示例清单覆盖每个巡检组件与每个 provider', () => {
   assert.deepEqual([...new Set(inventory.protectionJobs.map((job) => job.provider))].sort(), [...PROVIDERS].sort())
 })
 
-test('未登记的巡检模块与 provider 在 inventory 校验时被拒绝', () => {
+test('inventory 只接受已登记且挂载位置正确的组件，保护任务的来源必须声明对应组件', () => {
   const text = fs.readFileSync(path.join(repoRoot, 'inventory.example.yaml'), 'utf8')
   const { inventory } = parseInventoryText(text, repoRoot)
-  const withModule = structuredClone(inventory)
-  withModule.checks.push({ module: 'future-module', conf: 'checks/future-module/hosts.conf', targets: ['lab-pve'] })
-  assert.throws(() => parseInventoryText(JSON.stringify(withModule), repoRoot), /module future-module 不是已登记的巡检组件/)
-  const withProvider = structuredClone(inventory)
-  withProvider.protectionJobs[0].provider = 'documented-manual'
-  assert.throws(() => parseInventoryText(JSON.stringify(withProvider), repoRoot), /provider documented-manual 未登记/)
-  const injected = structuredClone(inventory)
-  injected.protectionJobs[0].source = '-oProxyCommand=example'
-  assert.throws(() => parseInventoryText(JSON.stringify(injected), repoRoot), /source 必须是/)
+  // 推导字段不属于文件内容，回写成文档前去掉。
+  const documentOf = (mutate) => {
+    const document = structuredClone(inventory)
+    delete document.checks
+    mutate(document)
+    return JSON.stringify(document)
+  }
+  const node = (document, id) => document.nodes.find((item) => item.id === id)
+  const job = (document, id) => document.protectionJobs.find((item) => item.jobId === id)
+  const rejects = (mutate, pattern) => assert.throws(() => parseInventoryText(documentOf(mutate), repoRoot), pattern)
+
+  assert.doesNotThrow(() => parseInventoryText(documentOf(() => {}), repoRoot))
+  rejects((d) => { node(d, 'lab-pve').components.push('future-module') }, /node lab-pve 声明了未登记的组件 future-module/)
+  rejects((d) => { node(d, 'lab-pve').components.push('scrutiny') }, /组件 scrutiny 不能声明在节点上（node lab-pve）/)
+  rejects((d) => { d.services[0].components.push('openwrt') }, /组件 openwrt 不能声明在服务上（service smart）/)
+  rejects((d) => { node(d, 'lab-pve').components.push('proxmox-ve') }, /node lab-pve 重复声明组件 proxmox-ve/)
+  rejects((d) => { d.checks = [] }, /含未知字段 "checks"/)
+  rejects((d) => { d.schemaVersion = 2 }, /schemaVersion 必须为 3（当前 2）/)
+  rejects((d) => { for (const item of [...d.nodes, ...d.services]) item.components = [] }, /没有节点或服务声明可巡检的组件/)
+
+  rejects((d) => { job(d, 'pve-main-pbs').provider = 'documented-manual' }, /provider documented-manual 未登记/)
+  rejects((d) => { job(d, 'pve-main-pbs').source = '-oProxyCommand=example' }, /source 必须是/)
+  rejects((d) => { job(d, 'pve-main-pbs').source = 'unknown-node' }, /source unknown-node 不是已登记的节点/)
+  rejects((d) => { job(d, 'dsm-hyper').source = 'lab-router' }, /source lab-router 没有声明组件 dsm/)
+  rejects((d) => { node(d, 'k3s').components = ['kubernetes'] }, /argocd-gitops 的 source k3s 没有声明组件 argocd/)
+  // scrutiny-backup 经 kubectl 读取集群中的 CronJob，source 必须是集群。
+  rejects((d) => { job(d, 'scrutiny-backup').source = 'lab-pve' }, /scrutiny-backup 的 source lab-pve 没有声明组件 kubernetes/)
+  // 遥测任务的 target 必须是 Scrutiny 服务，source 可以是任意节点。
+  rejects((d) => { job(d, 'nas-scrutiny').target = 'lab-nas' }, /target lab-nas 必须是声明了组件 scrutiny 的服务/)
+  rejects((d) => { job(d, 'nas-scrutiny').included = [] }, /缺少覆盖对象/)
+  assert.doesNotThrow(() => parseInventoryText(documentOf((d) => { job(d, 'nas-scrutiny').source = 'lab-dsm' }), repoRoot))
+  rejects((d) => { node(d, 'lab-dsm').access = { kind: 'ssh_alias', value: 'other' } }, /source 节点 lab-dsm 使用了 access 覆盖/)
+})
+
+test('巡检绑定按注册表顺序由组件推导，目标按 nodes 再 services 的出现顺序，且不进入 canonical', () => {
+  const text = fs.readFileSync(path.join(repoRoot, 'inventory.example.yaml'), 'utf8')
+  const loaded = parseInventoryText(text, repoRoot)
+  const order = COMPONENTS.map((entry) => entry.id)
+  const modules = loaded.inventory.checks.map((binding) => binding.module)
+  assert.deepEqual(modules, [...modules].sort((a, b) => order.indexOf(a) - order.indexOf(b)))
+  assert.deepEqual(loaded.inventory.checks.find((binding) => binding.module === 'openwrt').targets, ['lab-router', 'edge-router', 'k3s-gw'])
+  assert.deepEqual(loaded.inventory.checks.find((binding) => binding.module === 'scrutiny'),
+    { module: 'scrutiny', conf: 'checks/scrutiny/instances.conf', targets: ['smart'] })
+  assert.equal(loaded.inventory.checks.find((binding) => binding.module === 'nut').conf, 'checks/nut/ups.conf')
+  // 只作为保护来源的组件（argocd、reflector）不产生巡检绑定。
+  assert.equal(modules.includes('argocd'), false)
+  assert.doesNotMatch(loaded.canonical, /"checks"/)
+  assert.match(loaded.canonical, /"components":\["kubernetes","argocd","reflector"\]/)
 })
 
 test('展示层从组件清单取名称与徽标，未知模块安全降级', () => {

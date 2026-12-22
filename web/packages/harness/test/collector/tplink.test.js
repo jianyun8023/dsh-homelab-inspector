@@ -165,11 +165,10 @@ test('分发包在独立 DSH 工作区仅用原生凭据巡检 TP-Link，忽略�
   const status = await gateway.engineStatus()
   assert.equal(status.state, 'ready', status.error ?? '')
   assert.equal(status.repoRoot, path.join(root, 'data/workspace'))
-  await gateway.configSave({ yaml: `schemaVersion: 2
+  await gateway.configSave({ yaml: `schemaVersion: 3
 sites: [{ id: local, name: Local }]
-nodes: [{ id: test-ap, name: AP, site: local, address: "${ap.url}" }]
+nodes: [{ id: test-ap, name: AP, site: local, address: "${ap.url}", components: [tplink] }]
 edges: []
-checks: [{ module: tplink, conf: checks/tplink/hosts.conf, targets: [test-ap] }]
 ` })
   const run = await gateway.run({ module: 'tplink', target: 'test-ap' })
   const result = await waitForRun(gateway, run.id)

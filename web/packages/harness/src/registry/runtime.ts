@@ -14,6 +14,8 @@ export type Renderer = 'ssh_hosts_v1' | 'kubectl_context_v1' | 'scrutiny_instanc
 
 export interface InspectionRuntime {
   renderer: Renderer
+  /** 生成的目标清单文件名，位于 `checks/<组件 id>/`；巡检脚本按此文件名读取。 */
+  conf: string
   /** 除通用白名单外，本组件脚本可读取的环境变量（`KEY=` 前缀）。 */
   env: readonly string[]
   /** 每次执行时从 DSH 凭据服务解析、只注入本组件脚本的凭据名。 */
@@ -35,6 +37,13 @@ export interface ObjectRule {
 export interface ProviderRule {
   params: Readonly<Partial<Record<keyof ProtectionParams, Check>>>
   objects: ObjectRule
+  /**
+   * source 必须是声明了该组件的节点；未写时为 provider 所属组件，`null` 表示任意节点。
+   * source 同时用作 SSH alias 或 kubectl context。
+   */
+  sourceComponent?: string | null
+  /** target 必须是声明了该组件的服务；未写时 target 只是展示文本。 */
+  targetComponent?: string
   /** 返回错误消息，`null` 表示计划写法可用。 */
   schedule?: (schedule: string) => string | null
 }
@@ -56,6 +65,7 @@ const PARTITION = /^[a-z0-9]{1,8}$/
 const REMOTE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[A-Za-z0-9._/-]{0,255}$/
 const K8S_NAME = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/
 const LOCATION = /^[A-Za-z0-9._-]{1,64}$/
+const SCRUTINY_OBJECT = /^(?:host:[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}|[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/u
 
 function text(pattern: RegExp): Check {
   return (value) => typeof value === 'string' && pattern.test(value)
@@ -87,13 +97,13 @@ function weeklyOnce(schedule: string): string | null {
   return weekday === 0 ? 'fnOS 周日计划的任务编码尚未核实' : null
 }
 
-const SSH_INSPECTION = (env: readonly string[] = []): InspectionRuntime => ({
-  renderer: 'ssh_hosts_v1', env, credentials: [], helpers: {}
+const SSH_INSPECTION = (conf: string, env: readonly string[] = []): InspectionRuntime => ({
+  renderer: 'ssh_hosts_v1', conf, env, credentials: [], helpers: {}
 })
 
 const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
   openwrt: {
-    inspection: SSH_INSPECTION([
+    inspection: SSH_INSPECTION('hosts.conf', [
       'OVERLAY_WARN_PCT=', 'OVERLAY_FAIL_PCT=', 'CONNTRACK_WARN_PCT=', 'CONNTRACK_FAIL_PCT=',
       'WG_STALE_S=', 'NET_ERR_WARN=', 'NET_ERR_FAIL='
     ]),
@@ -106,14 +116,14 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     }
   },
   'proxmox-ve': {
-    inspection: SSH_INSPECTION(['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT=']),
+    inspection: SSH_INSPECTION('hosts.conf', ['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT=']),
     providers: {
       // PVE 的覆盖对象是 vmid；任务配置与日志按 vmid 核对。
       'proxmox-pbs': { params: {}, objects: { pattern: /^[0-9]{1,9}$/, min: 0 } }
     }
   },
   dsm: {
-    inspection: SSH_INSPECTION(),
+    inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
       'dsm-hyper': {
         params: { targetDir: CHECKS.token, folders: CHECKS.paths, scheduleTask: CHECKS.positive },
@@ -124,7 +134,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     }
   },
   fnos: {
-    inspection: SSH_INSPECTION(),
+    inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
       'fnos-image': {
         params: { directory: CHECKS.path, prefix: CHECKS.token, device: CHECKS.device },
@@ -138,26 +148,27 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     }
   },
   kubernetes: {
-    inspection: { renderer: 'kubectl_context_v1', env: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='], credentials: [], helpers: {} },
+    inspection: { renderer: 'kubectl_context_v1', conf: 'clusters.conf', env: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='], credentials: [], helpers: {} },
     providers: { 'k3s-etcd': { params: {}, objects: { pattern: TOKEN, min: 1 } } }
   },
   tplink: {
     inspection: {
       renderer: 'tplink_hosts_v1',
+      conf: 'hosts.conf',
       env: ['NESTWATCH_TPLINK_TIMEOUT='],
       credentials: ['NESTWATCH_TPLINK_PASSWORD'],
       helpers: { NESTWATCH_TPLINK_COLLECTOR: 'scripts/tplink-collector.js' }
     },
     providers: {}
   },
-  'adguard-home': { inspection: SSH_INSPECTION(), providers: {} },
-  nginx: { inspection: SSH_INSPECTION(), providers: {} },
+  'adguard-home': { inspection: SSH_INSPECTION('servers.conf'), providers: {} },
+  nginx: { inspection: SSH_INSPECTION('hosts.conf'), providers: {} },
   'home-assistant': {
-    inspection: SSH_INSPECTION(),
+    inspection: SSH_INSPECTION('hosts.conf'),
     providers: { 'ha-backups': { params: {}, objects: { pattern: LOCATION, min: 1 } } }
   },
   nut: {
-    inspection: SSH_INSPECTION([
+    inspection: SSH_INSPECTION('ups.conf', [
       'CHARGE_WARN_PCT=', 'CHARGE_FAIL_PCT=', 'RUNTIME_WARN_S=', 'RUNTIME_FAIL_S=', 'LOAD_WARN_PCT=', 'LOAD_FAIL_PCT='
     ]),
     providers: {}
@@ -165,6 +176,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
   scrutiny: {
     inspection: {
       renderer: 'scrutiny_instances_v1',
+      conf: 'instances.conf',
       env: [
         'SCRUTINY_CA_CERT=', 'SCRUTINY_URL=', 'CURL_TIMEOUT=', 'STALE_WARN_DAYS=',
         'CURL_CA_BUNDLE=', 'SSL_CERT_FILE=', 'SSL_CERT_DIR='
@@ -173,8 +185,13 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
       helpers: {}
     },
     providers: {
-      scrutiny: { params: {}, objects: { min: 0 } },
-      'scrutiny-backup': { params: { namespace: CHECKS.namespace }, objects: { pattern: K8S_NAME, min: 1, max: 1 } }
+      // 遥测：source 是上传 SMART 数据的主机，target 是汇总数据的 Scrutiny 服务；覆盖对象必须显式登记，
+      // 用 `host:<host_id>` 选中该主机的全部硬盘，或直接写硬盘 id。
+      scrutiny: { params: {}, objects: { pattern: SCRUTINY_OBJECT, min: 1 }, sourceComponent: null, targetComponent: 'scrutiny' },
+      // 备份是集群中的 CronJob，经 kubectl 读取，source 是集群的 kubectl context。
+      'scrutiny-backup': {
+        params: { namespace: CHECKS.namespace }, objects: { pattern: K8S_NAME, min: 1, max: 1 }, sourceComponent: 'kubernetes'
+      }
     }
   },
   argocd: { inspection: null, providers: { argocd: { params: {}, objects: { min: 0 } } } },
@@ -185,10 +202,15 @@ const providerOwners = new Map<string, string>()
 for (const { id } of COMPONENTS) {
   const runtime = RUNTIMES[id]
   if (runtime === undefined) throw new Error(`组件 ${id} 缺少运行时声明`)
-  for (const provider of Object.keys(runtime.providers)) {
+  for (const [provider, rule] of Object.entries(runtime.providers)) {
     const owner = providerOwners.get(provider)
     if (owner !== undefined) throw new Error(`provider ${provider} 同时登记在 ${owner} 与 ${id}`)
     providerOwners.set(provider, id)
+    for (const reference of [rule.sourceComponent, rule.targetComponent]) {
+      if (typeof reference === 'string' && !COMPONENTS.some((entry) => entry.id === reference)) {
+        throw new Error(`provider ${provider} 引用了未登记的组件 ${reference}`)
+      }
+    }
   }
 }
 for (const id of Object.keys(RUNTIMES)) {
@@ -213,6 +235,13 @@ export function inspectionRuntime(component: string): InspectionRuntime | null {
 
 export function providerOwner(provider: string): string | null {
   return providerOwners.get(provider) ?? null
+}
+
+/** source 必须声明的组件；`null` 表示任意节点。 */
+export function providerSourceComponent(provider: string): string | null {
+  const rule = providerRule(provider)
+  if (rule === null) throw new Error(`provider ${provider} 未登记`)
+  return rule.sourceComponent === undefined ? providerOwners.get(provider) ?? null : rule.sourceComponent
 }
 
 export function providerRule(provider: string): ProviderRule | null {

@@ -56,7 +56,7 @@ function RunEvidence({ readResults, run, event }) {
     </div>}
     {!checkId && !result && <span>未找到本次巡检记录，无法判断检查结果。</span>}
     {truncated && <span className="nw-warn-text">历史窗口已截断，仅展示返回的记录。</span>}
-    {result && target && <small>{formatTime(result.observedAt)}{review && ` · ${checkId}`}{result.configVersion && <span title={result.configVersion}> · 配置 {result.configVersion.replace(/^inventory-v2-sha256-(.{10}).*$/, '$1')}</span>}</small>}
+    {result && target && <small>{formatTime(result.observedAt)}{review && ` · ${checkId}`}{result.configVersion && <span title={result.configVersion}> · 配置 {result.configVersion.replace(/^inventory-v[0-9]+-sha256-(.{10}).*$/, '$1')}</span>}</small>}
   </div>
 }
 

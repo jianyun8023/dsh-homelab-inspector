@@ -2,7 +2,7 @@
 
 巡检 nginx 反代网关（示例中为主站 `lab-proxy`，192.0.2.80，lab-pve 上的 LXC），
 网关承载 `*.example.com` 等站点（如 `harness.example.com`），由 nginx + nginx-ui 管理。
-`hosts.conf` 由 inventory 的 `checks[nginx].targets` 生成，不入库。
+`hosts.conf` 由 inventory 中声明了 `nginx` 组件的节点或服务生成，不入库。
 
 ## 检查项
 

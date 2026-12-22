@@ -1,14 +1,16 @@
 /**
- * 巡检配置（inventory.yaml v2）的客户端模型与表单 schema。
+ * 巡检配置（inventory.yaml v3）的客户端模型与表单 schema。
  *
  * 这里只放纯函数：YAML ↔ 模型转换、分区/字段 schema、不可变路径更新、selector
  * 键值对编辑与校验结果映射。组件只负责渲染，所有可测行为都在本模块里。
  * 字段结构以 `src/types.ts` 的 Site / InventoryNode / Service / CheckBinding /
- * Edge / Relation / ProtectionDefinition 与仓库根 `inventory.yaml` 为准，不臆造字段。
+ * Edge / Relation / ProtectionDefinition 与 `inventory.example.yaml` 为准，不臆造字段。
+ * 巡检绑定由节点与服务的 components 推导，表单不再单独编辑 checks。
  */
 import { parse, stringify } from 'yaml'
+import { COMPONENTS } from '../registry/components.js'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 /** `src/collector/inventory.ts` 只接受这三类保护任务分类。 */
 export const PROTECTION_CATEGORIES = ['backup', 'sync', 'telemetry']
@@ -20,7 +22,7 @@ export const SELECTOR_SOURCES = [
 ]
 
 /** 表单直接编辑的数组分区，顺序与 `inventory.yaml` 一致。 */
-export const ARRAY_SECTIONS = ['sites', 'nodes', 'edges', 'services', 'relations', 'checks', 'protectionJobs']
+export const ARRAY_SECTIONS = ['sites', 'nodes', 'edges', 'services', 'relations', 'protectionJobs']
 
 const ENDPOINT_FIELDS = [
   { key: 'protocol', label: '协议', kind: 'text', placeholder: 'https' },
@@ -51,43 +53,32 @@ export const CONFIG_SECTIONS = [
     id: 'nodes',
     label: '节点',
     singular: '节点',
-    hint: '坐标用于拓扑布局；可观测性只登记显式 selector，不按地址猜测。',
+    hint: '组件决定巡检目标与保护来源，第一个组件决定图标；坐标用于拓扑布局；可观测性只登记显式 selector，不按地址猜测。',
     fields: [
       { key: 'id', label: 'ID', kind: 'text', placeholder: 'lab-pve' },
       { key: 'name', label: '名称', kind: 'text', placeholder: '主站 PVE' },
       { key: 'site', label: '站点', kind: 'select', optionSource: 'sites' },
       { key: 'address', label: '地址', kind: 'text', placeholder: '192.0.2.10' },
+      { key: 'components', label: '组件', kind: 'multi', optionSource: 'nodeComponents', placeholder: '选择组件' },
       { key: 'x', label: 'X', kind: 'number' },
       { key: 'y', label: 'Y', kind: 'number' },
       { key: 'observability', label: '可观测性 selector', kind: 'selectors' }
     ],
-    createRow: () => ({ id: '', name: '', site: '', address: '', x: 0, y: 0 })
+    createRow: () => ({ id: '', name: '', site: '', address: '', components: [], x: 0, y: 0 })
   },
   {
     id: 'services',
     label: '服务',
     singular: '服务',
-    hint: '服务可作为巡检目标与关系端点。',
+    hint: '服务声明的组件决定它是否被巡检；服务也可作为关系端点。',
     fields: [
       { key: 'id', label: 'ID', kind: 'text', placeholder: 'smart' },
       { key: 'name', label: '名称', kind: 'text', placeholder: 'Scrutiny' },
-      { key: 'kind', label: '类型', kind: 'text', placeholder: 'telemetry' },
       { key: 'runsOn', label: '运行于', kind: 'select', optionSource: 'nodes' },
+      { key: 'components', label: '组件', kind: 'multi', optionSource: 'serviceComponents', placeholder: '选择组件' },
       { key: 'endpoints', label: '端点', kind: 'rows', singular: '端点', fields: ENDPOINT_FIELDS, createRow: ENDPOINT_ROW }
     ],
-    createRow: () => ({ id: '', name: '', kind: '', runsOn: '', endpoints: [] })
-  },
-  {
-    id: 'checks',
-    label: '巡检绑定',
-    singular: '绑定',
-    hint: 'module 决定执行哪个 checks/<module>/check.sh，conf 由保存时重新生成。',
-    fields: [
-      { key: 'module', label: '模块', kind: 'text', placeholder: 'openwrt' },
-      { key: 'conf', label: '目标清单', kind: 'text', placeholder: 'checks/openwrt/hosts.conf' },
-      { key: 'targets', label: '目标', kind: 'multi', optionSource: 'targets' }
-    ],
-    createRow: () => ({ module: '', conf: '', targets: [] })
+    createRow: () => ({ id: '', name: '', runsOn: '', components: [], endpoints: [] })
   },
   {
     id: 'protectionJobs',
@@ -268,9 +259,9 @@ export function fieldInputValue(field, raw) {
 /* 模型 / YAML                                                                */
 /* -------------------------------------------------------------------------- */
 
-/** 空模型：只保留 v2 必需分区，用于「新增全部」与测试。 */
+/** 空模型：只保留 v3 必需分区，用于「新增全部」与测试。 */
 export function createEmptyModel() {
-  return { schemaVersion: SCHEMA_VERSION, sites: [], nodes: [], edges: [], services: [], relations: [], checks: [], protectionJobs: [] }
+  return { schemaVersion: SCHEMA_VERSION, sites: [], nodes: [], edges: [], services: [], relations: [], protectionJobs: [] }
 }
 
 /**
@@ -309,11 +300,13 @@ function idsOf(rows) {
   return (Array.isArray(rows) ? rows : []).map((row) => row?.id).filter((id) => typeof id === 'string' && id !== '')
 }
 
-/** 下拉选项来源：站点 id、节点 id、节点+服务 id、保护任务分类。 */
+/** 下拉选项来源：站点 id、节点 id、节点+服务 id、可挂在节点或服务上的组件、保护任务分类。 */
 export function optionValues(model, source) {
   if (source === 'sites') return idsOf(model?.sites)
   if (source === 'nodes') return idsOf(model?.nodes)
   if (source === 'targets') return [...idsOf(model?.nodes), ...idsOf(model?.services)]
+  if (source === 'nodeComponents') return COMPONENTS.filter((entry) => entry.attach.includes('node')).map((entry) => entry.id)
+  if (source === 'serviceComponents') return COMPONENTS.filter((entry) => entry.attach.includes('service')).map((entry) => entry.id)
   if (source === 'categories') return [...PROTECTION_CATEGORIES]
   return []
 }
@@ -356,13 +349,14 @@ export function validationSummary(validation) {
  * 让表单能提示「哪一段有问题」；无法归类时返回 null（全局问题）。
  */
 const SECTION_PATTERNS = [
+  // 整份清单的问题（版本、缺少可巡检组件）不归到某个分区。
+  [null, /schemaVersion|没有节点或服务声明可巡检的组件/],
   ['protectionJobs', /protection|保护任务/i],
   ['services', /service|endpoint|服务/i],
   ['edges', /edge|连线/i],
   ['relations', /relation|关系/i],
-  ['nodes', /node|节点/i],
-  ['sites', /site|站点/i],
-  ['checks', /module|target|目标/i]
+  ['nodes', /node|节点|组件|component/i],
+  ['sites', /site|站点/i]
 ]
 
 export function issueSection(issue) {

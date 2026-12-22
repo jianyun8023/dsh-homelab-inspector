@@ -102,7 +102,7 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
           const checkId = result.module === module ? review?.checkId : null
           const checks = focusFirst(Array.isArray(result.checks) ? result.checks : [], (item) => item.checkId === checkId)
           return <Card className={`nw-result status-${result.status}`} key={`${result.module}-${result.runId}`} radius="lg" withBorder>
-            <header><Group gap="xs"><span className="nw-status-dot" /><strong>{moduleLabel(result.module)}</strong><Badge size="xs" color={statusColor(result.status)} variant="light">{DEVICE_STATUS[result.status] || result.status}</Badge></Group><div className="nw-result-audit"><span>run #{result.runId}</span>{result.configVersion && <span title={result.configVersion}>配置 {result.configVersion.replace(/^inventory-v2-sha256-/, '').slice(0, 10)}</span>}<span>{formatTime(result.observedAt)}</span></div></header>
+            <header><Group gap="xs"><span className="nw-status-dot" /><strong>{moduleLabel(result.module)}</strong><Badge size="xs" color={statusColor(result.status)} variant="light">{DEVICE_STATUS[result.status] || result.status}</Badge></Group><div className="nw-result-audit"><span>run #{result.runId}</span>{result.configVersion && <span title={result.configVersion}>配置 {result.configVersion.replace(/^inventory-v[0-9]+-sha256-/, '').slice(0, 10)}</span>}<span>{formatTime(result.observedAt)}</span></div></header>
             {result.error && <p className="nw-error-text">采集错误：{result.error}</p>}
             {checkId && checkId !== 'target.error' && checks[0]?.checkId !== checkId && <p className="nw-warn-text">本次未返回 {checkId}，无法确认恢复。</p>}
             {!checks.length && <p className="nw-muted">无可用检查项；请查看采集错误或原始输出。</p>}

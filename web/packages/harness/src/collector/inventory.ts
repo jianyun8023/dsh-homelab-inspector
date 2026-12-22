@@ -18,11 +18,12 @@ import { parseAllDocuments } from 'yaml'
 import type { Inventory } from '../types.js'
 import type { ProtectionParams } from './model.js'
 import { providerParams } from './protection-params.js'
-import { inspectionRuntime } from '../registry/runtime.js'
+import { componentById } from '../registry/components.js'
+import { INSPECTION_COMPONENTS, inspectionRuntime, providerRule, providerSourceComponent } from '../registry/runtime.js'
+import type { CheckBinding } from '../types.js'
 
-const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 const CHECKS_DIR = 'checks'
-const MODULE_PATTERN = /^[a-z0-9-]+$/
 const LABEL_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/
 const PROTECTION_JOB_PATTERN = /^[a-z0-9][a-z0-9-]+$/
 const PROTECTION_CATEGORIES = new Set(['backup', 'sync', 'telemetry'])
@@ -113,6 +114,7 @@ const NODE_SPEC: StructSpec = {
   name: { kind: 'string' },
   site: { kind: 'string' },
   address: { kind: 'string' },
+  components: { kind: 'array', item: { kind: 'string' }, omitempty: true },
   x: { kind: 'int' },
   y: { kind: 'int' },
   access: { kind: 'struct', spec: ACCESS_SPEC, omitempty: true },
@@ -128,8 +130,8 @@ const ENDPOINT_SPEC: StructSpec = {
 const SERVICE_SPEC: StructSpec = {
   id: { kind: 'string' },
   name: { kind: 'string' },
-  kind: { kind: 'string' },
   runsOn: { kind: 'string' },
+  components: { kind: 'array', item: { kind: 'string' }, omitempty: true },
   endpoints: { kind: 'array', item: { kind: 'struct', spec: ENDPOINT_SPEC }, omitempty: true }
 }
 
@@ -145,13 +147,6 @@ const EDGE_SPEC: StructSpec = {
   to: { kind: 'string' },
   kind: { kind: 'string' },
   label: { kind: 'string', omitempty: true }
-}
-
-const CHECK_BINDING_SPEC: StructSpec = {
-  module: { kind: 'string' },
-  conf: { kind: 'string' },
-  targets: { kind: 'array', item: { kind: 'string' } },
-  renderer: { kind: 'string', omitempty: true }
 }
 
 const PROTECTION_OBJECT_SPEC: StructSpec = {
@@ -208,7 +203,6 @@ const INVENTORY_SPEC: StructSpec = {
   edges: { kind: 'array', item: { kind: 'struct', spec: EDGE_SPEC } },
   services: { kind: 'array', item: { kind: 'struct', spec: SERVICE_SPEC }, omitempty: true },
   relations: { kind: 'array', item: { kind: 'struct', spec: RELATION_SPEC }, omitempty: true },
-  checks: { kind: 'array', item: { kind: 'struct', spec: CHECK_BINDING_SPEC } },
   protectionJobs: { kind: 'array', item: { kind: 'struct', spec: PROTECTION_DEFINITION_SPEC }, omitempty: true }
 }
 
@@ -338,6 +332,7 @@ function decodeInventoryText(text: string): Record<string, unknown> {
   // Go 把 YAML null 解码为零值 Inventory，随后由校验拒绝；这里保留同样行为。
   if (raw === undefined || raw === null) return {}
   if (!isPlainObject(raw)) throw parseFailure('inventory 顶层必须是映射')
+  requireSchemaVersion(raw.schemaVersion)
   return decodeStruct(raw, INVENTORY_SPEC, 'inventory')
 }
 
@@ -520,13 +515,10 @@ function safeExistingPath(root: string, relative: string): string {
 }
 
 function validate(repoRoot: string, document: Record<string, unknown>, requireConfMatch: boolean): void {
-  const schemaVersion = asInteger(document.schemaVersion)
+  requireSchemaVersion(document.schemaVersion)
   const sites = asArray(document.sites)
   const nodes = asArray(document.nodes)
-  const checks = asArray(document.checks)
-  if (schemaVersion !== SCHEMA_VERSION || sites.length === 0 || nodes.length === 0 || checks.length === 0) {
-    throw invalid('inventory.yaml 格式无效')
-  }
+  if (sites.length === 0 || nodes.length === 0) throw invalid('inventory.yaml 格式无效')
 
   const siteIDs = new Set<string>()
   for (const item of sites) {
@@ -539,6 +531,8 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
   }
 
   const nodeIDs = new Set<string>()
+  const nodeComponents = new Map<string, string[]>()
+  const nodeAccess = new Set<string>()
   for (const item of nodes) {
     const node = asRecord(item) ?? {}
     const id = asString(node.id)
@@ -549,18 +543,20 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
     if (nodeIDs.has(id)) throw invalid(`重复的 node：${id}`)
     if (!siteIDs.has(site)) throw invalid(`node ${id} 引用了未知 site ${site}`)
     validateObservability(id, node.observability)
+    nodeComponents.set(id, validateComponents(`node ${id}`, 'node', node.components))
+    if (node.access !== undefined && node.access !== null) nodeAccess.add(id)
     nodeIDs.add(id)
   }
 
   const serviceIDs = new Set<string>()
+  const serviceComponents = new Map<string, string[]>()
   for (const item of asArray(document.services)) {
     const service = asRecord(item) ?? {}
     const id = asString(service.id)
     const name = asString(service.name)
-    const kind = asString(service.kind)
     const runsOn = asString(service.runsOn)
-    if (id === '' || name === '' || kind === '' || runsOn === '') {
-      throw invalid('service 的 id、name、kind 与 runsOn 必填')
+    if (id === '' || name === '' || runsOn === '') {
+      throw invalid('service 的 id、name 与 runsOn 必填')
     }
     if (nodeIDs.has(id)) throw invalid(`重复的资源：${id}`)
     if (serviceIDs.has(id)) throw invalid(`重复的 service：${id}`)
@@ -574,6 +570,7 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
         throw invalid(`service ${id} 的 endpoint 无效`)
       }
     }
+    serviceComponents.set(id, validateComponents(`service ${id}`, 'service', service.components))
     serviceIDs.add(id)
   }
 
@@ -601,33 +598,21 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
     }
   }
 
-  const modules = new Set<string>()
-  for (const item of checks) {
-    const check = asRecord(item) ?? {}
-    const module = asString(check.module)
-    const conf = asString(check.conf)
-    const targets = asArray(check.targets).map((target) => asString(target))
-    if (!MODULE_PATTERN.test(module)) throw invalid(`module 名称非法：${module}`)
-    if (modules.has(module)) throw invalid(`重复的 module：${module}`)
-    modules.add(module)
-    if (inspectionRuntime(module) === null) throw invalid(`module ${module} 不是已登记的巡检组件`)
-    if (targets.length === 0) throw invalid(`module ${module} 没有目标`)
-    for (const target of targets) {
-      if (!nodeIDs.has(target) && !serviceIDs.has(target)) {
-        throw invalid(`module ${module} 引用了未知目标 ${target}`)
-      }
-    }
+  // 巡检绑定由节点与服务声明的组件推导；目标清单与脚本按推导结果校验。
+  const bindings = inspectionBindings(document)
+  if (bindings.length === 0) throw invalid('inventory 中没有节点或服务声明可巡检的组件')
+  for (const { module, conf, targets } of bindings) {
     if (requireConfMatch) {
       const confPath = safeExistingPath(repoRoot, conf)
       const actual = readTargets(confPath)
       if (actual.join(SEPARATOR) !== targets.join(SEPARATOR)) {
-        throw invalid(`module ${module} 的 inventory 与 ${conf} 不一致`)
+        throw invalid(`组件 ${module} 的目标与 ${conf} 不一致`)
       }
     }
     const script = safeExistingPath(repoRoot, path.join(CHECKS_DIR, module, 'check.sh'))
     const stat = fs.statSync(script)
     if (!stat.isFile() || (stat.mode & 0o111) === 0) {
-      throw invalid(`module ${module} 的脚本不是可执行文件`)
+      throw invalid(`组件 ${module} 的脚本不是可执行文件`)
     }
   }
 
@@ -679,7 +664,68 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
     } catch (error) {
       throw invalid(`protection job ${jobID} ${errorMessage(error)}`)
     }
+    const provider = asString(job.provider)
+    const source = asString(job.source)
+    const components = nodeComponents.get(source)
+    if (components === undefined) throw invalid(`protection job ${jobID} 的 source ${source} 不是已登记的节点`)
+    // 保护来源直接把 source 用作 SSH alias 或 kubectl context，不能再经 access 换成另一个身份。
+    if (nodeAccess.has(source)) throw invalid(`protection job ${jobID} 的 source 节点 ${source} 使用了 access 覆盖，来源身份不明确`)
+    const sourceComponent = providerSourceComponent(provider)
+    if (sourceComponent !== null && !components.includes(sourceComponent)) {
+      throw invalid(`protection job ${jobID} 的 source ${source} 没有声明组件 ${sourceComponent}`)
+    }
+    const targetComponent = providerRule(provider)?.targetComponent
+    const target = asString(job.target)
+    if (targetComponent !== undefined && !(serviceComponents.get(target) ?? []).includes(targetComponent)) {
+      throw invalid(`protection job ${jobID} 的 target ${target} 必须是声明了组件 ${targetComponent} 的服务`)
+    }
   }
+}
+
+function requireSchemaVersion(value: unknown): void {
+  if (value !== SCHEMA_VERSION) {
+    throw invalid(`inventory 的 schemaVersion 必须为 ${SCHEMA_VERSION}（当前 ${JSON.stringify(value ?? null)}）；本版本不兼容旧格式`)
+  }
+}
+
+/** 校验资源声明的组件：必须已登记、允许挂在该类资源上且不重复。 */
+function validateComponents(owner: string, kind: 'node' | 'service', value: unknown): string[] {
+  const ids = asArray(value).map((item) => asString(item))
+  const seen = new Set<string>()
+  for (const id of ids) {
+    const manifest = componentById(id)
+    if (manifest === null) throw invalid(`${owner} 声明了未登记的组件 ${id}`)
+    if (!manifest.attach.includes(kind)) throw invalid(`组件 ${id} 不能声明在${kind === 'node' ? '节点' : '服务'}上（${owner}）`)
+    if (seen.has(id)) throw invalid(`${owner} 重复声明组件 ${id}`)
+    seen.add(id)
+  }
+  return ids
+}
+
+/**
+ * 由组件推导巡检绑定：按注册表顺序遍历可巡检组件，目标是声明了该组件的节点与服务，
+ * 按 inventory 中的出现顺序排列；没有目标的组件不产生绑定。
+ */
+export function inspectionBindings(document: unknown): CheckBinding[] {
+  const record = asRecord(document) ?? {}
+  const resources = [...asArray(record.nodes), ...asArray(record.services)].map((item) => asRecord(item) ?? {})
+  const bindings: CheckBinding[] = []
+  for (const module of INSPECTION_COMPONENTS) {
+    const targets = resources
+      .filter((resource) => asArray(resource.components).some((id) => id === module))
+      .map((resource) => asString(resource.id))
+    const inspection = inspectionRuntime(module)
+    if (targets.length === 0 || inspection === null) continue
+    bindings.push({ module, conf: `${CHECKS_DIR}/${module}/${inspection.conf}`, targets })
+  }
+  return bindings
+}
+
+/** 把推导出的巡检绑定挂到已校验的 inventory 上；绑定不属于文件内容，也不进入 canonical。 */
+export function withInspectionBindings(document: Record<string, unknown>): Inventory {
+  const inventory = document as unknown as Inventory
+  inventory.checks = inspectionBindings(document)
+  return inventory
 }
 
 /* -------------------------------------------------------------------------- */
@@ -698,7 +744,7 @@ export function loadInventory(repoRoot: string, inventoryPath = 'inventory.yaml'
   const document = decodeInventoryText(text)
   normalizeObservability(document)
   validate(repoRoot, document, true)
-  const inventory = document as unknown as Inventory
+  const inventory = withInspectionBindings(document)
   const canonical = canonicalInventory(inventory)
   const { digest, version } = digestFor(asInteger(document.schemaVersion), canonical)
   const targets = new Set<string>()
@@ -722,7 +768,7 @@ export function validateSnapshot(repoRoot: string, value: Inventory): Inventory 
   const document = cloneInventoryDocument(value)
   normalizeObservability(document)
   validate(repoRoot, document, false)
-  return document as unknown as Inventory
+  return withInspectionBindings(document)
 }
 
 function cloneInventoryDocument(value: Inventory): Record<string, unknown> {
@@ -740,13 +786,12 @@ function cloneInventoryDocument(value: Inventory): Record<string, unknown> {
   return clone
 }
 
-/** 目标绑定的模块，按 checks 声明顺序返回（对应 Go `modulesForTarget`）。 */
 /** 解析并校验 inventory 文本（不要求 checks 文件已存在），供可视化配置预览/保存使用。 */
 export function parseInventoryText(text: string, repoRoot = ''): LoadedInventory {
   const document = decodeInventoryText(text)
   normalizeObservability(document)
   validate(repoRoot, document, false)
-  const inventory = document as unknown as Inventory
+  const inventory = withInspectionBindings(document)
   const canonical = canonicalInventory(inventory)
   const { digest, version } = digestFor(asInteger(document.schemaVersion), canonical)
   const targets = new Set<string>()
@@ -754,6 +799,7 @@ export function parseInventoryText(text: string, repoRoot = ''): LoadedInventory
   return { inventory, canonical, digest, version, targetCount: targets.size, moduleCount: inventory.checks.length }
 }
 
+/** 目标绑定的巡检组件，按推导顺序返回。 */
 export function modulesForTarget(inventory: Inventory, target: string): string[] {
   const modules: string[] = []
   for (const binding of inventory.checks ?? []) {

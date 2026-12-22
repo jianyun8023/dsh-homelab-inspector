@@ -29,7 +29,7 @@
 采集器并入插件后，**Harness 宿主进程本身持有 SSH 私钥、kubeconfig 和子进程执行能力**：引擎在宿主内执行 `checks/<module>/check.sh`，并由这些脚本调用 `ssh` / `kubectl` / 设备 HTTP API。这是相对“独立 Collector 容器”的实质边界变化，接受它的前提是下列缓解同时成立：
 
 - 凭据单独目录只读挂载（`${SSH_DIR}` → `/home/harness/.ssh:ro`、`${KUBECONFIG_FILE}` → `/home/harness/.kube/config:ro`），只由引擎模块在子进程环境中读取；模型工具、RPC 与浏览器都不可达。
-- 子进程只执行插件内固定的脚本：inventory 绑定的 `checks/<module>/check.sh`，以及 `src/collector/sources/backups.ts` 中按 provider 固定的只读备份脚本。参数只来自 inventory 校验过的 module/target，以及经 `src/collector/protection-params.ts` 按 provider 严格校验的 `protectionJobs[].params` 与覆盖对象 id；这些值以位置参数（`set -- '<quoted>'`）或 argv 传入，不拼进脚本正文。SSH alias 与 kubectl context 必须匹配 `SOURCE_PATTERN`，不能以 `-` 开头。不存在接受模型传入任意命令的接口。
+- 子进程只执行插件内固定的脚本：由 inventory 组件推导出的 `checks/<组件>/check.sh`，以及 `src/collector/sources/backups.ts` 中按 provider 固定的只读备份脚本。参数只来自 inventory 校验过的 module/target，以及经 `src/collector/protection-params.ts` 按 provider 严格校验的 `protectionJobs[].params` 与覆盖对象 id；这些值以位置参数（`set -- '<quoted>'`）或 argv 传入，不拼进脚本正文。SSH alias 与 kubectl context 必须匹配 `SOURCE_PATTERN`，不能以 `-` 开头。不存在接受模型传入任意命令的接口。
 - 生产模型工具集不变：仍只有 Homelab 只读工具与 Web Search，没有 Shell、文件、编辑、子 Agent、后台作业。
 - 子进程能力不暴露为 Typert Remote 或 Agent 工具；网关只提供只读投影、只读诊断和只读巡检入队。
 - 生产容器保留只读根文件系统、非 root（`10002:10001`）、`cap_drop: [ALL]`、`no-new-privileges`；只读根下唯一例外是一次性 `volume-init` 的卷权限初始化。
@@ -52,8 +52,8 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 
 | 路径 | 职责 / 修改入口 |
 | --- | --- |
-| `check.sh`、`Makefile`、`lib/check-modules.sh` | 从 inventory 派生模块与执行顺序，汇总最差退出码 |
-| `checks/<module>/` | 模块脚本 `check.sh`、模块 README、手写忽略规则示例 `*.conf.example`；目标清单 `*.conf` 由 inventory 生成，不入库 |
+| `check.sh`、`Makefile`、`lib/check-modules.sh` | 经插件的 `inventory-gen.js --modules` 推导巡检组件与执行顺序（需先 `mise run build`），汇总最差退出码 |
+| `checks/<组件>/` | 组件巡检脚本 `check.sh`、README、手写忽略规则示例 `*.conf.example`；目标清单 `*.conf` 由 inventory 生成，不入库 |
 | `lib/check-output.sh`、`lib/check-jsonl.sh` | 文本输出、稳定检查标识与 JSONL 适配 |
 | `inventory.example.yaml` | 虚构的示例清单（RFC 5737 地址、example.com），用于测试、演示与插件默认模板；真实 `inventory.yaml` 不入库 |
 | `scripts/scan-site-data.sh` | 扫描待入库文件中的私网地址、私钥与私有黑名单（`NESTWATCH_SITE_DENYLIST`）命中 |
@@ -80,7 +80,7 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 
 - 站点数据不入库：不得提交真实 IP、主机别名、域名、账户、云盘/任务名或设备型号。测试、演示与文档统一使用 `inventory.example.yaml` 的虚构名称，地址用 RFC 5737（`192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24`），域名用 `example.com`。提交前运行 `scripts/scan-site-data.sh`（CI 门禁包含它）；有私有黑名单时设置 `NESTWATCH_SITE_DENYLIST`。
 - 本地根入口巡检使用仓库根的 `inventory.yaml`（被 `.gitignore` 忽略，可从示例复制或链接私有配置库），生成的 `checks/*/*.conf` 与手写忽略规则同样被忽略。测试不得依赖它们：需要清单时读取 `inventory.example.yaml`，需要 conf 时在临时目录生成。
-- 目标成员与绑定以 inventory 为依据。调整目标时先修改 inventory，运行 `mise run inventory-dry-run` 查看生成内容，再按任务需要运行 `mise run inventory-write`，最后运行 `mise run inventory-check` 检查语义一致性。
+- inventory 为 schema v3：节点与服务用 `components` 声明运行的系统，巡检目标由此推导，没有手写的 `checks`。调整目标时先修改 inventory 中的 `components`，运行 `mise run inventory-dry-run` 查看生成内容，再按任务需要运行 `mise run inventory-write`，最后运行 `mise run inventory-check` 检查语义一致性。
 - 目标清单按模块 renderer 生成，不假定所有 `.conf` 都是同一种两列表格；TP-Link 和 Scrutiny 有各自字段语义。忽略规则等非目标配置不属于生成器输出。
 - 每类系统是注册表中的一个组件。新增或修改组件时，在 `registry/components.js` 与 `registry/runtime.ts` 各登记一处，巡检脚本放在 `checks/<组件 id>/`，provider 实现由 `registry/sources.ts` 绑定；执行器、生成器、校验和界面都从注册表派生，不得在别处另建按系统硬编码的表。`test/registry.test.js` 保证各处一致；不要在根入口再维护一份固定模块列表。
 - 新增或修改备份来源时，远端脚本固定写在 `sources/backups.ts`；站点差异只能新增 `registry/runtime.ts` 中该 provider 声明的字段，配格式校验，并在 `test/collector/backups.test.js` 覆盖“值只经位置参数传入、脚本正文不含参数值、非法值不启动子进程”。

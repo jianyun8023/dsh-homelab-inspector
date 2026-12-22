@@ -11,7 +11,7 @@
 目标以 inventory 的 `checks[kubernetes].targets` 为准，生成 `clusters.conf`（不入库；运行时在 workspace 中生成，
 在源码仓库运行时用 `mise run inventory-write` 生成）。集群行是
 `context<TAB>说明`；成员行是 `node ID<TAB>说明<TAB>context`，context 从唯一的
-`cluster-member` 父节点解析，父节点也必须在 k8s 巡检绑定中。
+`cluster-member` 父节点解析，父节点也必须声明 `kubernetes` 组件。
 成员的 inventory ID 必须与 Kubernetes Node 名称一致。
 
 每个成员节点分别记录 Ready、

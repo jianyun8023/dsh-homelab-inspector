@@ -99,7 +99,7 @@ function FieldControl({ field, value, model, label, onChange }) {
     return <MultiSelect
       size="xs"
       aria-label={label}
-      placeholder={!options.length ? '暂无可选项' : selected.length ? undefined : '选择目标'}
+      placeholder={!options.length ? '暂无可选项' : selected.length ? undefined : (field.placeholder || '选择')}
       data={withCurrent(options, value)}
       value={Array.isArray(value) ? value : []}
       onChange={onChange}
@@ -270,7 +270,7 @@ function SectionPanel({ section, rows, model, issueCount, onEdit }) {
 }
 
 function PageHead({ demoMode, busy, canWrite, onReload, onReset, onSave }) {
-  return <WorkspaceHead eyebrow="INVENTORY / CONFIG" title="巡检配置" sub="表单编辑站点、节点、服务、巡检绑定、可观测性 selector、保护任务与连线；保存时校验、原子写入并热重载。">
+  return <WorkspaceHead eyebrow="INVENTORY / CONFIG" title="巡检配置" sub="表单编辑站点、节点、服务、组件、可观测性 selector、保护任务与连线；巡检目标由组件推导；保存时校验、原子写入并热重载。">
     <Group gap="xs">
       <Button variant="default" size="sm" leftSection={<IconRefresh size={15} />} onClick={onReload} disabled={demoMode || busy !== null}>重新读取</Button>
       <Button variant="default" size="sm" leftSection={<IconRotate size={15} />} onClick={onReset} disabled={demoMode || busy !== null}>恢复默认</Button>

@@ -25,7 +25,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { ConfigMetadata, Inventory } from '../types.js'
-import { canonicalInventory, loadInventory, validateSnapshot, type LoadedInventory } from './inventory.js'
+import { canonicalInventory, loadInventory, validateSnapshot, withInspectionBindings, type LoadedInventory } from './inventory.js'
 import { buildPlan, checkPlan } from './inventorygen.js'
 import type { ConfigAuditEvent, ConfigSnapshotRecord } from './model.js'
 import type { Store } from './store.js'
@@ -412,6 +412,7 @@ const NODE_SHAPE: Shape = {
     name: STRING,
     site: STRING,
     address: STRING,
+    components: STRING_ARRAY,
     x: INTEGER,
     y: INTEGER,
     access: ACCESS_SHAPE,
@@ -424,17 +425,13 @@ const SERVICE_SHAPE: Shape = {
   fields: {
     id: STRING,
     name: STRING,
-    kind: STRING,
     runsOn: STRING,
+    components: STRING_ARRAY,
     endpoints: { kind: 'array', item: ENDPOINT_SHAPE }
   }
 }
 const RELATION_SHAPE: Shape = { kind: 'struct', fields: { from: STRING, to: STRING, kind: STRING, protocol: STRING } }
 const EDGE_SHAPE: Shape = { kind: 'struct', fields: { from: STRING, to: STRING, kind: STRING, label: STRING } }
-const CHECK_BINDING_SHAPE: Shape = {
-  kind: 'struct',
-  fields: { module: STRING, conf: STRING, targets: STRING_ARRAY, renderer: STRING }
-}
 const PROTECTION_OBJECT_SHAPE: Shape = {
   kind: 'struct',
   fields: { id: STRING, kind: STRING, name: STRING, reason: STRING }
@@ -489,7 +486,6 @@ const INVENTORY_SHAPE: Shape = {
     edges: { kind: 'array', item: EDGE_SHAPE },
     services: { kind: 'array', item: SERVICE_SHAPE },
     relations: { kind: 'array', item: RELATION_SHAPE },
-    checks: { kind: 'array', item: CHECK_BINDING_SHAPE },
     protectionJobs: { kind: 'array', item: PROTECTION_DEFINITION_SHAPE }
   }
 }
@@ -512,7 +508,8 @@ function decodeCanonicalInventory(canonical: string): Inventory {
     const message = error instanceof Error ? error.message : String(error)
     throw new ConfigSnapshotError('snapshot_invalid', `解析持久化 inventory JSON 失败：${message}`, error)
   }
-  return decodeShape(parsed, INVENTORY_SHAPE, 'inventory') as Inventory
+  // 巡检绑定不在 canonical 中，按组件重新推导。
+  return withInspectionBindings(decodeShape(parsed, INVENTORY_SHAPE, 'inventory') as Record<string, unknown>)
 }
 
 function decodeShape(value: unknown, shape: Shape, where: string): unknown {

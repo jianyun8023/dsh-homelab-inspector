@@ -169,6 +169,8 @@ test('参数格式不符、未知参数、来源选项注入或对象不符时�
 test('inventory 加载时拒绝无效 params，未声明参数的 provider 不接受任何参数', () => {
   const withJob = (jobId, patch) => {
     const document = structuredClone(inventory)
+    // checks 是加载时推导的只读字段，不属于文件内容。
+    delete document.checks
     const index = document.protectionJobs.findIndex(entry => entry.jobId === jobId)
     document.protectionJobs[index] = { ...document.protectionJobs[index], ...patch }
     return JSON.stringify(document)

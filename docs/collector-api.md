@@ -21,7 +21,7 @@ NestWatch 内部确认状态、`config-save`/`config-reset` 写 NestWatch 内部
 | --- | --- |
 | `homelab/engine-status` | 引擎只读诊断：状态、真实路径、inventory 摘要（含 active/degraded）、最近 run、下次计划、错误 |
 | `homelab/overview` | 节点状态、stale、当前/排队任务和未恢复异常（含 `config`） |
-| `homelab/inventory` | 版本化站点、节点、边和巡检绑定（含 `config`） |
+| `homelab/inventory` | 版本化站点、节点、边、组件与推导出的巡检绑定 `checks`（含 `config`） |
 | `homelab/graph` | 声明服务/关系与最新观测的只读合并投影（含 `config`） |
 | `homelab/target` | 单节点最新模块结果、checks 与模块原始输出 |
 | `homelab/history` | 最多 365 天的 target result，服务端按粒度分桶并返回完整性元数据 |
@@ -94,7 +94,7 @@ Typert 只把错误消息透传给 Browser 与 Agent 工具，不再有 HTTP 状
 ## 巡检事件与采集时间（JSONL v2）
 
 巡检脚本与引擎同步使用 `schemaVersion: 2`；这与 Remote 方法版本、inventory
-结构版本是独立契约。引擎拒绝旧版或混合版本事件，不按文案推断目标错误。
+结构版本（当前 3）是独立契约。引擎拒绝旧版或混合版本事件，不按文案推断目标错误。
 
 - `target_start.observedAt` 是引擎所在主机开始该目标巡检的 UTC 时间；
   `target_end.observedAt` 是该目标检查及本地结果处理结束的 UTC 时间。

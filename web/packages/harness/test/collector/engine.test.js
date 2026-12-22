@@ -50,11 +50,11 @@ test('引擎在夹具仓库上跑通 run → 投影 → 详情', async (t) => {
   assert.equal(status.state, 'ready', status.error ?? '')
   assert.equal(status.inventory.nodes, 3)
   assert.equal(status.inventory.modules, 2)
-  assert.match(status.inventory.version, /^inventory-v2-sha256-/)
+  assert.match(status.inventory.version, /^inventory-v3-sha256-/)
 
   const enqueued = await engine.run({ module: 'openwrt' })
   assert.equal(enqueued.position, 1)
-  assert.match(enqueued.configVersion, /^inventory-v2-sha256-/)
+  assert.match(enqueued.configVersion, /^inventory-v3-sha256-/)
   const run = await waitForRun(engine, enqueued.id)
   assert.equal(run.status, 'finished')
   assert.equal(run.valid, true)
@@ -89,7 +89,11 @@ test('引擎在夹具仓库上跑通 run → 投影 → 详情', async (t) => {
 
   const inventory = await engine.inventory()
   assert.equal(inventory.config.version, status.inventory.version)
-  assert.equal(inventory.checks.length, 2)
+  // 巡检绑定由夹具节点的 components 推导，按注册表顺序。
+  assert.deepEqual(inventory.checks, [
+    { module: 'openwrt', conf: 'checks/openwrt/hosts.conf', targets: ['parity-node-ok', 'parity-node-warn'] },
+    { module: 'proxmox-ve', conf: 'checks/proxmox-ve/hosts.conf', targets: ['parity-node-fail'] }
+  ])
 
   const after = await engine.engineStatus()
   assert.equal(after.lastRun.id, enqueued.id)
@@ -164,6 +168,32 @@ test('未就绪引擎返回显式错误而不是空数据', async (t) => {
   assert.equal(status.state, 'failed')
   assert.ok(status.error)
   await assert.rejects(() => engine.overview(), /采集引擎未就绪/)
+})
+
+test('workspace 中的 v2 inventory 让引擎进入 failed，错误说明版本且不改写用户文件', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-engine-legacy-'))
+  const legacy = [
+    'schemaVersion: 2',
+    'sites: [{ id: parity-a, name: 站点 A }]',
+    'nodes: [{ id: parity-node-ok, name: 稳定节点, site: parity-a, address: 192.0.2.10 }]',
+    'edges: []',
+    'checks: [{ module: openwrt, conf: checks/openwrt/hosts.conf, targets: [parity-node-ok] }]',
+    ''
+  ].join('\n')
+  fs.mkdirSync(workspaceOf(dataDir), { recursive: true })
+  fs.writeFileSync(path.join(workspaceOf(dataDir), 'inventory.yaml'), legacy)
+  const ctx = await createCollectorHost()
+  const engine = await mountEngine(ctx, engineSettings(dataDir))
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  })
+
+  const status = await engine.engineStatus()
+  assert.equal(status.state, 'failed')
+  assert.match(status.error, /inventory 的 schemaVersion 必须为 3（当前 2）；本版本不兼容旧格式/)
+  await assert.rejects(() => engine.overview(), /采集引擎未就绪/)
+  assert.equal(fs.readFileSync(path.join(workspaceOf(dataDir), 'inventory.yaml'), 'utf8'), legacy)
 })
 
 test('保护来源刷新与巡检调度解耦：关闭调度时启动仍会刷新，可显式关闭', async (t) => {
@@ -293,13 +323,23 @@ test('可视化配置：读取、校验、保存并热重载', async (t) => {
 
   const read = await engine.configRead()
   assert.equal(read.source, 'bundled')
-  assert.match(read.yaml, /schemaVersion: 2/)
+  assert.match(read.yaml, /schemaVersion: 3/)
   assert.equal(read.workspacePath, workspaceOf(dataDir))
 
-  const invalid = await engine.configValidate({ yaml: 'schemaVersion: 2\nsites: []\n' })
+  const invalid = await engine.configValidate({ yaml: 'schemaVersion: 3\nsites: []\n' })
   assert.equal(invalid.ok, false)
   assert.ok(invalid.issues.length > 0 && invalid.issues[0].message)
   assert.equal(invalid.changed, false)
+
+  // v2 文档（带 checks）校验失败，问题说明版本不兼容。
+  const legacy = await engine.configValidate({
+    yaml: `${read.yaml.replace('schemaVersion: 3', 'schemaVersion: 2').replaceAll(/, components: \[[a-z-]+\]/g, '')}
+checks:
+  - { module: openwrt, conf: checks/openwrt/hosts.conf, targets: [parity-node-ok, parity-node-warn] }
+`
+  })
+  assert.equal(legacy.ok, false)
+  assert.match(legacy.issues.map((issue) => issue.message).join('; '), /schemaVersion 必须为 3（当前 2）/)
 
   const changed = read.yaml.replace('name: 对拍站点 A', 'name: 对拍站点 A2')
   assert.notEqual(changed, read.yaml)
@@ -316,7 +356,7 @@ test('可视化配置：读取、校验、保存并热重载', async (t) => {
   assert.match(after.yaml, /对拍站点 A2/)
 
   // 无效配置不落盘：保存失败后当前配置与上次保存一致。
-  await assert.rejects(() => engine.configSave({ yaml: 'schemaVersion: 2\nsites: []\n' }), /inventory|config/)
+  await assert.rejects(() => engine.configSave({ yaml: 'schemaVersion: 3\nsites: []\n' }), /inventory|config/)
   assert.equal((await engine.configRead()).digest, saved.digest)
 
   const reset = await engine.configReset()
@@ -446,4 +486,50 @@ test('两个引擎共享同一数据库：并发读正常，run 并发写入都�
   )
   assert.equal(overviews.length, 20)
   assert.equal(overviews[0].nodes.length, 3)
+})
+
+test('Scrutiny 数据源只由声明了 scrutiny 组件的服务与遥测任务创建', async (t) => {
+  const ctx = await createCollectorHost()
+  t.after(() => ctx.fiber.dispose())
+  // 夹具没有 scrutiny 服务：存储接口显式报“未配置”，不猜测数据源。
+  const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-engine-scrutiny-none-'))
+  t.after(() => fs.rmSync(plainDir, { recursive: true, force: true }))
+  const plain = await mountEngine(ctx, engineSettings(plainDir))
+  await assert.rejects(plain.storage(), (error) => error.code === 'storage_unavailable')
+
+  // 声明 scrutiny 服务与遥测任务后，引擎按 scrutiny 组件的绑定创建客户端；
+  // 地址不可达，所以读取以上游错误失败，而不是“未配置”。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-engine-scrutiny-repo-'))
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-engine-scrutiny-data-'))
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  })
+  fs.cpSync(FIXTURE_ROOT, root, { recursive: true })
+  fs.mkdirSync(path.join(root, 'checks', 'scrutiny'))
+  fs.writeFileSync(path.join(root, 'checks', 'scrutiny', 'check.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const inventoryFile = path.join(root, 'inventory.yaml')
+  fs.writeFileSync(inventoryFile, `${fs.readFileSync(inventoryFile, 'utf8')}
+services:
+  - { id: smart, name: Scrutiny, runsOn: parity-node-ok, components: [scrutiny], endpoints: [{ protocol: http, host: "127.0.0.1", port: 9 }] }
+protectionJobs:
+  - jobId: smart-upload
+    provider: scrutiny
+    category: telemetry
+    name: Scrutiny 上传
+    source: parity-node-fail
+    target: smart
+    timezone: Asia/Shanghai
+    schedule: 15m
+    included: [{ id: "host:parity-node-fail", kind: host, name: 失败节点硬盘 }]
+    excluded: []
+`)
+  const host = await createCollectorHost()
+  t.after(() => host.fiber.dispose())
+  const engine = await mountEngine(host, { ...engineSettings(dataDir), repoRoot: root, bundledRoot: root, inventoryPath: inventoryFile })
+  const status = await engine.engineStatus()
+  assert.equal(status.state, 'ready', status.error ?? '')
+  await assert.rejects(engine.storage(), (error) => error.code !== 'storage_unavailable')
+  // 生成的实例清单来自 scrutiny 组件的绑定。
+  assert.match(fs.readFileSync(path.join(workspaceOf(dataDir), 'checks', 'scrutiny', 'instances.conf'), 'utf8'), /^smart\thttp:\/\/127\.0\.0\.1:9$/m)
 })

@@ -5,6 +5,7 @@ import { readToolRecord } from '../src/client/tool-record.js'
 import { createHomelabApi } from '../src/client/homelab-api.js'
 import { createConfigApi } from '../src/client/config-api.js'
 import { createEngineStatusLoader } from '../src/client/engine-status.js'
+import { COMPONENTS } from '../src/registry/components.js'
 import { Config, HomelabGateway } from '../lib/index.js'
 import { apply as applyTools } from '../lib/tools.js'
 import fs from 'node:fs'
@@ -84,7 +85,7 @@ test('设置页只读引擎状态，不再保存 Collector 地址', async () => 
     dataDir: '/data/nestwatch',
     databasePath: '/data/nestwatch/collector.db',
     inventoryPath: '/srv/nestwatch/inventory.yaml',
-    inventory: { version: 'inventory-v2-sha256-abc', digest: 'sha256:abc', state: 'active', nodes: 11, targets: 23, modules: 9 },
+    inventory: { version: 'inventory-v3-sha256-abc', digest: 'sha256:abc', state: 'active', nodes: 11, targets: 23, modules: 9 },
     lastRun: { id: 42, status: 'finished', startedAt: '2026-11-16T00:00:00Z', finishedAt: '2026-11-16T00:00:04Z', error: null },
     nextScheduledAt: '2026-11-16T01:00:00Z',
     error: null
@@ -153,28 +154,36 @@ test('巡检配置是独立驾驶舱页面，路由可持久化且不需要 targ
   assert.equal(values.get('nestwatch.main.route'), 'dsh-resource://nestwatch/config')
 })
 
-test('AI 草稿提示词要求只读会话输出 inventory v2 草稿，不写文件', () => {
+test('AI 草稿提示词要求只读会话输出 inventory v3 草稿，不写文件', () => {
   const prompt = inventoryDraftPrompt('  异地站新增一台 NAS  ')
-  assert.match(prompt, /inventory\.yaml v2 草稿/)
+  assert.match(prompt, /inventory\.yaml v3 草稿/)
   assert.match(prompt, /输出一个 YAML 代码块/)
   assert.match(prompt, /不要调用任何工具/)
-  assert.match(prompt, /schemaVersion: 2/)
-  assert.match(prompt, /checks\.module 只允许小写字母、数字和连字符/)
+  assert.match(prompt, /schemaVersion: 3/)
+  assert.doesNotMatch(prompt, /schemaVersion: 2/)
+  // v3 没有 checks 分区与 services[].kind，巡检目标由 components 推导。
+  assert.match(prompt, /没有 checks 分区，services 没有 kind 字段/)
+  assert.match(prompt, /nodes 与 services 用 components 列出运行的组件，巡检目标由此推导/)
+  assert.match(prompt, /protectionJobs\.source 必须是声明了对应组件的节点/)
   assert.match(prompt, /protectionJobs\.category 只能是 backup \/ sync \/ telemetry/)
-  assert.match(prompt, /scrutiny 的 targets 只能是 services/)
+  // 组件 id 列表来自注册表，挂载位置与 attach 一致。
+  assert.ok(prompt.includes(`只能使用这些组件 id：${COMPONENTS.map((entry) => entry.id).join(', ')}`))
+  assert.match(prompt, /scrutiny 只能写在 services 上，其余只能写在 nodes 上/)
+  assert.deepEqual(COMPONENTS.filter((entry) => entry.attach.includes('service')).map((entry) => entry.id), ['scrutiny'])
+  assert.ok(COMPONENTS.every((entry) => entry.id === 'scrutiny' || entry.attach.join() === 'node'))
   assert.match(prompt, /高级 YAML/)
   assert.match(prompt, /变更描述：异地站新增一台 NAS$/)
   assert.equal(inventoryDraftPrompt(undefined).endsWith('变更描述：'), true)
-  const withYaml = inventoryDraftPrompt('新增 NAS', 'schemaVersion: 2\nsites: []\n')
+  const withYaml = inventoryDraftPrompt('新增 NAS', 'schemaVersion: 3\nsites: []\n')
   assert.match(withYaml, /当前 inventory\.yaml：/)
-  assert.match(withYaml, /schemaVersion: 2/)
+  assert.match(withYaml, /schemaVersion: 3\nsites: \[\]/)
 })
 
 test('config API 解包 RemoteResult，失败与缺值都变成显式异常', async () => {
   const calls = []
   const api = { async call(endpoint, payload) {
     calls.push([endpoint, payload])
-    if (endpoint === 'homelab/config-read') return { ok: true, value: { yaml: 'schemaVersion: 2', source: 'bundled', version: 'inventory-v2-sha256-abc', digest: 'sha256:abc', inventoryPath: '/data/workspace/inventory.yaml', workspacePath: '/data/workspace' } }
+    if (endpoint === 'homelab/config-read') return { ok: true, value: { yaml: 'schemaVersion: 3', source: 'bundled', version: 'inventory-v3-sha256-abc', digest: 'sha256:abc', inventoryPath: '/data/workspace/inventory.yaml', workspacePath: '/data/workspace' } }
     if (endpoint === 'homelab/config-validate') return { ok: true, value: { ok: true, issues: [], version: 'v2', digest: 'sha256:def', changed: true, files: [{ path: 'checks/proxmox-ve/hosts.conf', content: 'lab-pve\n' }], warnings: ['配置将生成 1 个文件'] } }
     if (endpoint === 'homelab/config-save') return { ok: false, error: { message: 'invalid_config: module proxmox-ve 没有目标' } }
     if (endpoint === 'homelab/config-reset') return { ok: false, error: { message: 'config_unavailable' } }

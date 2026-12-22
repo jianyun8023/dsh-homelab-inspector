@@ -5,6 +5,9 @@
  * 四种 renderer 的行格式、摘要来自原始 inventory.yaml 字节、check 忽略注释与展示
  * 文本但校验身份/endpoint/管理地址/集群上下文、write 只替换注册目标、各类校验
  * 错误，以及 check/write/CLI 的退出码语义。
+ *
+ * inventory 为 schema v3：绑定由节点与服务的 components 推导，文件顺序按组件注册表，
+ * conf 路径与 renderer 由注册表决定；生成器与加载路径共用严格解析器。
  */
 
 import test from 'node:test'
@@ -34,25 +37,20 @@ const cliPath = path.join(packageRoot, 'scripts/inventory-gen.js')
 
 const FIXTURE_MODULES = ['openwrt', 'kubernetes', 'scrutiny', 'tplink']
 
-const BASE_INVENTORY = `schemaVersion: 2
+const BASE_INVENTORY = `schemaVersion: 3
 sites: [{id: home, name: Home}]
 nodes:
-  - {id: ssh-one, name: SSH One, site: home, address: 192.0.2.1}
-  - {id: cluster-one, name: Cluster One, site: home, address: 192.0.2.2}
-  - {id: worker-one, name: Worker One, site: home, address: 192.0.2.3}
-  - {id: ap-one, name: AP One, site: home, address: 192.0.2.4}
+  - {id: ssh-one, name: SSH One, site: home, address: 192.0.2.1, components: [openwrt]}
+  - {id: cluster-one, name: Cluster One, site: home, address: 192.0.2.2, components: [kubernetes]}
+  - {id: worker-one, name: Worker One, site: home, address: 192.0.2.3, components: [kubernetes]}
+  - {id: ap-one, name: AP One, site: home, address: 192.0.2.4, components: [tplink]}
 edges: [{from: cluster-one, to: worker-one, kind: cluster-member}]
 services:
   - id: smart-one
     name: Smart One
-    kind: telemetry
     runsOn: ssh-one
+    components: [scrutiny]
     endpoints: [{protocol: https, host: smart.example, port: 443}]
-checks:
-  - {module: openwrt, renderer: ssh_hosts_v1, conf: checks/openwrt/hosts.conf, targets: [ssh-one]}
-  - {module: kubernetes, renderer: kubectl_context_v1, conf: checks/kubernetes/clusters.conf, targets: [cluster-one, worker-one]}
-  - {module: scrutiny, renderer: scrutiny_instances_v1, conf: checks/scrutiny/instances.conf, targets: [smart-one]}
-  - {module: tplink, renderer: tplink_hosts_v1, conf: checks/tplink/hosts.conf, targets: [ap-one]}
 `
 
 /** 创建带 inventory.yaml 与模块脚本的临时仓库；返回根目录。 */
@@ -118,12 +116,13 @@ test('buildPlan 按模块 renderer 生成，摘要取自原始 inventory.yaml �
   const plan = buildPlan(root)
   const digest = digestOf(BASE_INVENTORY)
   assert.equal(plan.files.length, 4)
+  // 文件顺序按组件注册表（openwrt、scrutiny、kubernetes、tplink），与 inventory 中的声明顺序无关。
   assert.deepEqual(
     plan.files.map((file) => [file.path, file.renderer]),
     [
       ['checks/openwrt/hosts.conf', 'ssh_hosts_v1'],
-      ['checks/kubernetes/clusters.conf', 'kubectl_context_v1'],
       ['checks/scrutiny/instances.conf', 'scrutiny_instances_v1'],
+      ['checks/kubernetes/clusters.conf', 'kubectl_context_v1'],
       ['checks/tplink/hosts.conf', 'tplink_hosts_v1']
     ]
   )
@@ -162,12 +161,13 @@ function readConfFromPlan(plan, relative) {
 
 test('renderTargets 返回 conf 路径到内容的有序映射', (t) => {
   const root = fixtureRepo(t)
+  // 内存中的已加载 inventory：checks 是推导字段的内存形态。
   const inventory = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     sites: [{ id: 'home', name: 'Home', cidrs: [] }],
     nodes: [
-      { id: 'ssh-one', name: 'SSH One', site: 'home', address: '192.0.2.1', x: 0, y: 0 },
-      { id: 'ap-one', name: 'AP One', site: 'home', address: '192.0.2.4', x: 0, y: 0 }
+      { id: 'ssh-one', name: 'SSH One', site: 'home', address: '192.0.2.1', components: ['openwrt'], x: 0, y: 0 },
+      { id: 'ap-one', name: 'AP One', site: 'home', address: '192.0.2.4', components: ['tplink'], x: 0, y: 0 }
     ],
     edges: [],
     services: [],
@@ -279,131 +279,151 @@ function expectError(inventory, pattern) {
   }
 }
 
-const HEADER = `schemaVersion: 2
+const HEADER = `schemaVersion: 3
 sites: [{id: home, name: Home}]
 `
 
-test('重复目标被生成器拒绝', (t) => {
-  const root = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: openwrt, conf: checks/openwrt/hosts.conf, targets: [one, one]}]
+test('同一节点重复声明组件被拒绝（v3 中不再存在重复目标）', (t) => {
+  const root = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [openwrt, openwrt]}]
 `)
   assert.throws(() => buildPlan(root), (error) => {
+    // 严格解析的错误由生成器包装成 InventoryGenError。
     assert.ok(error instanceof InventoryGenError)
-    assert.match(error.message, /目标 one 重复/)
+    assert.match(error.message, /node one 重复声明组件 openwrt/)
     return true
   })
 })
 
-test('空目标列表被拒绝', expectError(
+test('同一组件声明在多个节点上只生成一个目标清单，行序与节点出现顺序一致', (t) => {
+  const root = fixtureRepo(t, `${HEADER}nodes:
+  - {id: two, name: Two, site: home, address: 192.0.2.2, components: [openwrt]}
+  - {id: one, name: One, site: home, address: 192.0.2.1, components: [openwrt]}
+`)
+  const plan = buildPlan(root)
+  assert.deepEqual(plan.files.map((file) => file.path), ['checks/openwrt/hosts.conf'])
+  assert.deepEqual(
+    plan.files[0].content.trimEnd().split('\n').slice(1),
+    ['two\tTwo (192.0.2.2)', 'one\tOne (192.0.2.1)']
+  )
+})
+
+test('没有节点或服务声明可巡检组件时被拒绝', expectError(
   `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: openwrt, conf: checks/openwrt/hosts.conf, targets: []}]
 `,
-  /没有目标/
+  /inventory 中没有节点或服务声明可巡检的组件/
 ))
 
 test('scrutiny 目标必须是带 HTTP(S) endpoint 的 service', expectError(
   `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
 services:
-  - {id: smart, name: Smart, kind: telemetry, runsOn: one, endpoints: [{protocol: ftp, host: smart.example, port: 21}]}
-checks: [{module: scrutiny, conf: checks/scrutiny/instances.conf, targets: [smart]}]
+  - {id: smart, name: Smart, runsOn: one, components: [scrutiny], endpoints: [{protocol: ftp, host: smart.example, port: 21}]}
 `,
-  /没有有效的 HTTP\(S\) endpoint/
+  /module scrutiny 的目标 smart 没有有效的 HTTP\(S\) endpoint/
 ))
 
-test('scrutiny 目标引用 node 被拒绝', expectError(
+test('scrutiny 组件声明在节点上被拒绝', expectError(
+  `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [scrutiny]}]
+`,
+  /组件 scrutiny 不能声明在节点上（node one）/
+))
+
+test('tplink 组件声明在服务上被拒绝', expectError(
   `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: scrutiny, conf: checks/scrutiny/instances.conf, targets: [one]}]
+services: [{id: smart, name: Smart, runsOn: one, components: [tplink]}]
 `,
-  /必须引用 service/
+  /组件 tplink 不能声明在服务上（service smart）/
 ))
 
-test('tplink 目标引用 service 被拒绝', expectError(
-  `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-services: [{id: smart, name: Smart, kind: telemetry, runsOn: one}]
-checks: [{module: tplink, conf: checks/tplink/hosts.conf, targets: [smart]}]
-`,
-  /必须引用 node/
-))
-
-test('renderer 白名单与路径校验', (t) => {
-  const mismatch = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: openwrt, renderer: tplink_hosts_v1, conf: checks/openwrt/hosts.conf, targets: [one]}]
+test('旧格式字段、未登记组件与逃出仓库的组件目录都被拒绝', (t) => {
+  // v3 没有 checks 分区：renderer、conf 路径都不能再由 inventory 指定。
+  const withChecks = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [openwrt]}]
+checks: [{module: openwrt, renderer: tplink_hosts_v1, conf: checks/openwrt/../hosts.conf, targets: [one]}]
 `)
-  assert.throws(() => buildPlan(mismatch), /renderer "tplink_hosts_v1" 与白名单 renderer "ssh_hosts_v1" 不一致/)
+  assert.throws(() => buildPlan(withChecks), (error) => {
+    assert.ok(error instanceof InventoryGenError)
+    assert.match(error.message, /inventory 含未知字段 "checks"/)
+    return true
+  })
 
-  const unknownModule = fixtureRepo(
+  const unknownComponent = fixtureRepo(
     t,
-    `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: unknownmod, conf: checks/unknownmod/hosts.conf, targets: [one]}]
+    `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [unknownmod]}]
 `,
     { 'checks/unknownmod/check.sh': '#!/bin/sh\nexit 0\n' }
   )
-  assert.throws(() => buildPlan(unknownModule), /module unknownmod 不是已登记的巡检组件/)
+  assert.throws(() => buildPlan(unknownComponent), /node one 声明了未登记的组件 unknownmod/)
 
-  const traversal = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: openwrt, conf: checks/openwrt/../hosts.conf, targets: [one]}]
+  // conf 路径固定为 checks/<组件>/<文件名>；组件目录若是指向仓库外的符号链接，加载阶段即拒绝。
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'nestwatch-inventorygen-outside-'))
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(outside, 'check.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const escaped = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [openwrt]}]
 `)
-  assert.throws(() => buildPlan(traversal), /配置路径必须位于 checks\/openwrt\/ 下/)
-
-  const duplicateConf = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks:
-  - {module: openwrt, conf: checks/openwrt/hosts.conf, targets: [one]}
-  - {module: openwrt, conf: checks/openwrt/hosts.conf, targets: [one]}
-`)
-  assert.throws(() => buildPlan(duplicateConf), /重复的 module|配置路径/)
+  fs.rmSync(path.join(escaped, 'checks/openwrt'), { recursive: true, force: true })
+  fs.symlinkSync(outside, path.join(escaped, 'checks/openwrt'), 'dir')
+  assert.throws(() => buildPlan(escaped), /路径逃出仓库：checks\/openwrt\/check\.sh/)
+  assert.equal(fs.existsSync(path.join(outside, 'hosts.conf')), false)
 })
 
 test('access 身份与 kubernetes 集群父节点校验', (t) => {
   const emptyAccess = fixtureRepo(t, `${HEADER}nodes:
-  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1, access: {kind: kubectl_context, value: ""}}
-checks: [{module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [cluster]}]
+  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1, components: [kubernetes], access: {kind: kubectl_context, value: ""}}
 `)
   assert.throws(() => buildPlan(emptyAccess), /access 值为空/)
 
   const wrongKind = fixtureRepo(t, `${HEADER}nodes:
-  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1, access: {kind: ssh_alias, value: one}}
-checks: [{module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [cluster]}]
+  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1, components: [kubernetes], access: {kind: ssh_alias, value: one}}
 `)
   assert.throws(() => buildPlan(wrongKind), /access kind "ssh_alias"，期望 "kubectl_context"/)
 
+  // 集群父节点没有声明 kubernetes 时，成员没有已绑定的父节点。
   const unbound = fixtureRepo(t, `${HEADER}nodes:
   - {id: cluster, name: Cluster, site: home, address: 192.0.2.1}
-  - {id: worker, name: Worker, site: home, address: 192.0.2.2}
+  - {id: worker, name: Worker, site: home, address: 192.0.2.2, components: [kubernetes]}
 edges: [{from: cluster, to: worker, kind: cluster-member}]
-checks: [{module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [worker]}]
 `)
   assert.throws(() => buildPlan(unbound), /kubernetes 成员 worker 必须有一个已绑定的集群父节点/)
 
   const multiple = fixtureRepo(t, `${HEADER}nodes:
-  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1}
-  - {id: other, name: Other, site: home, address: 192.0.2.2}
-  - {id: worker, name: Worker, site: home, address: 192.0.2.3}
+  - {id: cluster, name: Cluster, site: home, address: 192.0.2.1, components: [kubernetes]}
+  - {id: other, name: Other, site: home, address: 192.0.2.2, components: [kubernetes]}
+  - {id: worker, name: Worker, site: home, address: 192.0.2.3, components: [kubernetes]}
 edges:
   - {from: cluster, to: worker, kind: cluster-member}
   - {from: other, to: worker, kind: cluster-member}
-checks: [{module: kubernetes, conf: checks/kubernetes/clusters.conf, targets: [cluster, other, worker]}]
 `)
   assert.throws(() => buildPlan(multiple), /必须有一个已绑定的集群父节点/)
 })
 
 test('tplink 管理地址为空时拒绝', expectError(
-  `${HEADER}nodes: [{id: ap, name: AP, site: home, address: "  "}]
-checks: [{module: tplink, conf: checks/tplink/hosts.conf, targets: [ap]}]
+  `${HEADER}nodes: [{id: ap, name: AP, site: home, address: "  ", components: [tplink]}]
 `,
   /管理地址为空/
 ))
 
 test('缺失的模块目录被 inventory 校验拒绝', (t) => {
   // Go 的 validate 也先校验 checks/<module>/check.sh，因此缺目录会在加载阶段失败。
-  const root = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
-checks: [{module: adguard-home, conf: checks/adguard-home/servers.conf, targets: [one]}]
+  const root = fixtureRepo(t, `${HEADER}nodes: [{id: one, name: One, site: home, address: 192.0.2.1, components: [adguard-home]}]
 `)
-  assert.throws(() => buildPlan(root), /路径不存在/)
+  assert.throws(() => buildPlan(root), /路径不存在：checks\/adguard-home\/check\.sh/)
 })
 
-test('inventory 无效时生成失败', (t) => {
-  const root = fixtureRepo(t, 'schemaVersion: 1\nsites: []\nnodes: []\nchecks: []\n')
-  assert.throws(() => buildPlan(root), /inventory\.yaml 格式无效|格式无效/)
+test('inventory 无效时生成失败，旧版本文档提示 schemaVersion 必须为 3', (t) => {
+  const empty = fixtureRepo(t, 'schemaVersion: 3\nsites: []\nnodes: []\n')
+  assert.throws(() => buildPlan(empty), /inventory\.yaml 格式无效/)
+
+  const legacy = fixtureRepo(t, `schemaVersion: 2
+sites: [{id: home, name: Home}]
+nodes: [{id: one, name: One, site: home, address: 192.0.2.1}]
+checks: [{module: openwrt, conf: checks/openwrt/hosts.conf, targets: [one]}]
+`)
+  assert.throws(() => buildPlan(legacy), (error) => {
+    assert.ok(error instanceof InventoryGenError)
+    assert.match(error.message, /inventory 的 schemaVersion 必须为 3（当前 2）；本版本不兼容旧格式/)
+    return true
+  })
+  // 生成失败不写任何目标清单。
+  assert.equal(fs.existsSync(path.join(legacy, 'checks/openwrt/hosts.conf')), false)
 })
 
 /* -------------------------------------------------------------------------- */

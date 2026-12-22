@@ -1,6 +1,6 @@
 # 组件模型设计
 
-状态：已确认，分步实施中。
+状态：第 1–3 步已实施；第 4 步（界面按组件展示）与第 5 步（切换）待做。
 
 ## 背景
 
@@ -136,11 +136,13 @@ protectionJobs:
 
 规则：
 
-- `components` 是有序列表，第一个是主组件，决定图标和名称；没有组件的节点（如普通 VM）显示为通用设备。组件 id 必须存在于注册表，且挂载位置必须符合 `attach`。
-- 删除 `checks[]`。巡检目标由组件推导：组件有 `inspection` 时，目标为声明了它的节点和服务，按 inventory 中的出现顺序；模块执行顺序按注册表固定顺序，不再随 inventory 变化。conf 路径固定为 `checks/<component>/` 下 renderer 对应的文件名。
-- `services[].kind` 由主组件的类别取代并删除。
-- `protectionJobs[].source` 必须是节点或服务 id，并且它声明了该 provider 所属的组件。
-- k8s 成员节点仍通过 `cluster-member` 边找到集群父节点；父节点与成员都要声明 `kubernetes`，现有生成器的约束不变。
+- `components` 是有序列表，第一个是主组件，决定图标和名称；没有组件的节点（如普通 VM）显示为通用设备。组件 id 必须存在于注册表，挂载位置必须符合 `attach`（`scrutiny` 只能在服务上，其余只能在节点上），同一资源不能重复声明。
+- 删除 `checks[]`。巡检目标由组件推导：组件有 `inspection` 时，目标为声明了它的节点和服务（先节点后服务，按出现顺序）；执行顺序按注册表顺序，不随 inventory 变化。conf 路径为 `checks/<组件>/<inspection.conf>`。推导结果以只读字段 `checks` 随 inventory 投影返回，不进入 canonical 与版本摘要。至少要有一个可巡检组件被声明。
+- `services[].kind` 删除，服务的类型由组件表达。
+- `protectionJobs[].source` 必须是节点，且声明了 provider 规则要求的组件（默认是 provider 所属组件；`scrutiny-backup` 要求 `kubernetes`；`scrutiny` 遥测的 source 可以是任意节点，target 必须是声明了 `scrutiny` 的服务）。source 节点不能用 `access` 覆盖身份，因为保护来源直接把 source 当作 SSH alias 或 kubectl context。
+- `scrutiny` 遥测必须显式登记覆盖对象：硬盘 id 或 `host:<host_id>`；不再按主机名猜测 fnOS 硬盘。`host:` 对象匹配到至少一块硬盘即视为有数据。
+- kubernetes 成员节点仍通过 `cluster-member` 边找到集群父节点；父节点与成员都要声明 `kubernetes`，现有生成器的约束不变。
+- 根入口 `lib/check-modules.sh` 调用插件的 `inventory-gen.js --modules`，与引擎使用同一套解析、校验与推导，不再维护单独的 shell 解析器。
 
 v2 不再受支持，转换方式见上文“不兼容与切换”。驾驶舱配置页的“巡检绑定”分区改为在节点和服务上编辑 `components`；AI 草稿的 persona 同步改为 v3。
 

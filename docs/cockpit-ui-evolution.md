@@ -159,7 +159,7 @@ NESTWATCH_TABLE_V1\t{"key":"clients","label":"下联设备",
 
 ## 7. 类型化详情与操作（贯穿各档）
 
-- 节点类型 = 主模块（checks 绑定的第一个模块）→ 详情模板映射：
+- 节点类型 = 主组件（`components` 的第一个）→ 详情模板映射：
   openwrt（WAN/延迟/WireGuard/插件）、tplink（下联客户端表）、
   pve（VM 表）、dsm/fnos（存储）、k8s、ups 等。
 - 操作按钮本期只做**链接型**：Open PVE（`https://<address>:8006`）、

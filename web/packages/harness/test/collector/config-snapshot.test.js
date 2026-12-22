@@ -3,8 +3,9 @@
  * 审计事件顺序与 retired 状态迁移。
  *
  * fixture inventory 与 golden canonical 沿用 Go 侧 `internal/config/snapshot_test.go`
- * 的结构与编码规则，地址换成 RFC 5737 文档网段；golden version/digest 为该
- * canonical 字节的 sha256，用于证明 canonical/digest 的生成规则不变。
+ * 的编码规则，改写为 inventory schema v3（节点声明 components，没有 checks 分区），地址
+ * 换成 RFC 5737 文档网段；golden version/digest 为该 canonical 字节的 sha256，用于证明
+ * canonical/digest 的生成规则不变。巡检绑定由组件推导，不进入快照的 canonical。
  */
 
 import test from 'node:test'
@@ -26,7 +27,7 @@ import { canonicalInventory, loadInventory } from '../../lib/collector/inventory
 
 /** 对应 Go `internal/config/snapshot_test.go` 的 fixtureInventory（地址已换成文档网段）。 */
 const FIXTURE_INVENTORY = `
-schemaVersion: 2
+schemaVersion: 3
 sites:
   - id: home
     name: Home
@@ -36,6 +37,7 @@ nodes:
     name: Target
     site: home
     address: 192.0.2.1
+    components: [openwrt]
     x: 1
     y: 2
     observability:
@@ -48,22 +50,18 @@ nodes:
 edges: []
 services: []
 relations: []
-checks:
-  - module: openwrt
-    conf: checks/openwrt/hosts.conf
-    targets: [target]
 protectionJobs: []
 `
 
-/** 同一 fixture 的 canonical JSON 与版本（结构对应 snapshot_test.go:84 的 Go 断言值）。 */
+/** 同一 fixture 的 canonical JSON 与版本；与 inventory.test.js 的 fixture golden 相同。 */
 const GOLDEN_CANONICAL =
-  '{"checks":[{"conf":"checks/openwrt/hosts.conf","module":"openwrt","targets":["target"]}],' +
-  '"edges":[],"nodes":[{"address":"192.0.2.1","id":"target","name":"Target","observability":' +
-  '{"loki":{"selectors":[]},"prometheus":{"selectors":[{"instance":"target","job":"node"}]}},' +
-  '"site":"home","x":1,"y":2}],"schemaVersion":2,"sites":[{"cidrs":["192.0.2.0/24",' +
+  '{"edges":[],"nodes":[{"address":"192.0.2.1","components":["openwrt"],"id":"target","name":"Target",' +
+  '"observability":{"loki":{"selectors":[]},"prometheus":{"selectors":[{"instance":"target","job":"node"}]}},' +
+  '"site":"home","x":1,"y":2}],"schemaVersion":3,"sites":[{"cidrs":["192.0.2.0/24",' +
   '"198.51.100.0/24"],"id":"home","name":"Home"}]}'
-const GOLDEN_VERSION = 'inventory-v2-sha256-b4cec7a3ab85ce60b6dfc74c415e79eb3da68f7445aa23c60de66f4f5c7930a8'
+const GOLDEN_VERSION = 'inventory-v3-sha256-792c202a397442416d71870755b663f9107ac7852268d126dd28c71c15c10f28'
 const GOLDEN_DIGEST = `sha256:${GOLDEN_VERSION.split('sha256-')[1]}`
+const FIXTURE_BINDINGS = [{ module: 'openwrt', conf: 'checks/openwrt/hosts.conf', targets: ['target'] }]
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nestwatch-config-snapshot-'))
@@ -84,13 +82,14 @@ function writeFiles(root, files) {
   }
 }
 
-/** 与 Go newInventoryFixture 一致的最小可加载仓库。 */
-function repoFixture(t, inventoryText = FIXTURE_INVENTORY) {
+/** 与 Go newInventoryFixture 一致的最小可加载仓库；`files` 追加其它组件的脚本与目标清单。 */
+function repoFixture(t, inventoryText = FIXTURE_INVENTORY, files = {}) {
   const root = tempDir(t)
   writeFiles(root, {
     'inventory.yaml': inventoryText,
     'checks/openwrt/hosts.conf': 'target\tTarget\n',
-    'checks/openwrt/check.sh': { body: '#!/bin/sh\nexit 0\n', mode: 0o755 }
+    'checks/openwrt/check.sh': { body: '#!/bin/sh\nexit 0\n', mode: 0o755 },
+    ...files
   })
   return root
 }
@@ -157,7 +156,7 @@ test('首次加载发布 active 快照、写库并记录审计事件', (t) => {
   // canonical 与 golden 字面量一致，digest/version 为其 sha256。
   assert.equal(current.metadata.version, GOLDEN_VERSION)
   assert.equal(current.metadata.digest, GOLDEN_DIGEST)
-  assert.equal(current.metadata.schemaVersion, 2)
+  assert.equal(current.metadata.schemaVersion, 3)
   assert.equal(current.metadata.state, STATE_ACTIVE)
   assert.equal(current.metadata.loadedAt, stamp(now))
   assert.deepEqual(current.metadata.source, { kind: 'inventory-file', path: 'inventory.yaml', revision: null })
@@ -179,7 +178,7 @@ test('首次加载发布 active 快照、写库并记录审计事件', (t) => {
   assert.deepEqual(store.activeConfigSnapshot(), {
     version: GOLDEN_VERSION,
     digest: GOLDEN_DIGEST,
-    schemaVersion: 2,
+    schemaVersion: 3,
     state: STATE_ACTIVE,
     inventoryJson: GOLDEN_CANONICAL,
     loadedAt: stamp(now),
@@ -203,7 +202,7 @@ test('首次加载发布 active 快照、写库并记录审计事件', (t) => {
   for (const event of events) {
     assert.equal(event.occurredAt, stamp(now))
     assert.equal(event.digest, GOLDEN_DIGEST)
-    assert.equal(event.schemaVersion, 2)
+    assert.equal(event.schemaVersion, 3)
     assert.equal(event.sourceRevision, null)
     assert.equal(event.errorCode, null)
     assert.equal(event.errorMessage, null)
@@ -320,7 +319,7 @@ test('reload 失败保留 last-known-good 并记录 degraded，修复后重新�
   assert.equal(rejected.result, 'rejected')
   assert.equal(rejected.errorCode, 'source_invalid')
   assert.equal(rejected.digest, initial.metadata.digest)
-  assert.equal(rejected.schemaVersion, 2)
+  assert.equal(rejected.schemaVersion, 3)
 
   // 修复源后 reload 重新发布同一版本并清除 degraded。
   fs.writeFileSync(path.join(root, 'checks/openwrt/hosts.conf'), 'target\tTarget\n')
@@ -350,8 +349,13 @@ test('源无效时启动从库恢复 last-known-good 并标记 degraded', (t) =>
   const wantVersion = first.current().metadata.version
   store.close()
 
-  // 源被改坏，重启后只能用库内 LKG。
-  fs.writeFileSync(path.join(root, 'inventory.yaml'), 'schemaVersion: 999\n')
+  // 源被换回 v2 写法（顶层 checks），重启后只能用库内 LKG，且错误说明版本不兼容。
+  fs.writeFileSync(
+    path.join(root, 'inventory.yaml'),
+    FIXTURE_INVENTORY.replace('schemaVersion: 3', 'schemaVersion: 2')
+      .replace('    components: [openwrt]\n', '')
+      .replace('protectionJobs: []', 'checks:\n  - { module: openwrt, conf: checks/openwrt/hosts.conf, targets: [target] }\nprotectionJobs: []')
+  )
   const restartedStore = Store.open(file)
   try {
     const restarted = new SnapshotManager(root, restartedStore, () => now)
@@ -360,8 +364,11 @@ test('源无效时启动从库恢复 last-known-good 并标记 degraded', (t) =>
     assert.equal(current.metadata.digest, GOLDEN_DIGEST)
     assert.equal(current.metadata.state, STATE_DEGRADED)
     assert.equal(current.metadata.error.code, 'source_invalid')
+    assert.match(current.metadata.error.message, /schemaVersion 必须为 3（当前 2）/)
     assert.ok(!current.metadata.error.message.includes(root))
     assert.equal(current.inventory.nodes[0].id, 'target')
+    // 快照 canonical 不含巡检绑定，恢复时按组件重新推导。
+    assert.deepEqual(current.inventory.checks, FIXTURE_BINDINGS)
     assert.equal(restarted.currentSnapshot().ok, false)
     assert.equal(restarted.currentInventorySnapshot().ok, false)
 
@@ -376,7 +383,7 @@ test('源无效时启动从库恢复 last-known-good 并标记 degraded', (t) =>
     assert.equal(recovery.result, 'recovered')
     assert.equal(recovery.errorCode, 'source_invalid')
     assert.equal(recovery.digest, GOLDEN_DIGEST)
-    assert.equal(recovery.schemaVersion, 2)
+    assert.equal(recovery.schemaVersion, 3)
 
     const record = restartedStore.activeConfigSnapshot()
     assert.equal(record.version, wantVersion)
@@ -429,7 +436,7 @@ test('从库恢复拒绝未知字段、摘要不匹配与来源不匹配的快�
   const unknownLoaded = loadInventory(unknownRoot)
   fs.writeFileSync(path.join(unknownRoot, 'inventory.yaml'), 'schemaVersion: 999\n')
   const unknownRecord = snapshotRecord(unknownLoaded, now, {
-    inventoryJson: unknownLoaded.canonical.replace('{"checks":', '{"unexpected":true,"checks":')
+    inventoryJson: unknownLoaded.canonical.replace('{"edges":', '{"unexpected":true,"edges":')
   })
   const unknownStore = prepare(unknownRecord)
   try {
@@ -445,6 +452,36 @@ test('从库恢复拒绝未知字段、摘要不匹配与来源不匹配的快�
     )
   } finally {
     unknownStore.close()
+  }
+
+  // v2 形状的快照：canonical 带 checks 分区按未知字段拒绝；schemaVersion 2 按版本拒绝。
+  const legacyCases = [
+    [
+      unknownLoaded.canonical.replace(
+        '{"edges":',
+        '{"checks":[{"conf":"checks/openwrt/hosts.conf","module":"openwrt","targets":["target"]}],"edges":'
+      ),
+      /含未知字段 "checks"/
+    ],
+    [unknownLoaded.canonical.replace('"schemaVersion":3', '"schemaVersion":2'), /schemaVersion 必须为 3（当前 2）/]
+  ]
+  for (const [inventoryJson, pattern] of legacyCases) {
+    assert.notEqual(inventoryJson, unknownLoaded.canonical)
+    const legacyStore = prepare(snapshotRecord(unknownLoaded, now, { inventoryJson }))
+    try {
+      assert.throws(
+        () => new SnapshotManager(unknownRoot, legacyStore, () => now),
+        (error) => {
+          assert.ok(error instanceof ConfigSnapshotError)
+          assert.equal(error.code, 'config_unavailable')
+          assert.match(error.message, /校验 last-known-good 快照失败/)
+          assert.match(error.message, pattern)
+          return true
+        }
+      )
+    } finally {
+      legacyStore.close()
+    }
   }
 
   // 摘要不匹配：inventory 内容被篡改，但 digest/version 仍是旧的。
@@ -592,7 +629,12 @@ test('快照接受备份来源 params 并原样保留，未知参数字段仍被
   const params = {
     directory: '/vol1/1000/backups', prefix: 'lab-nas-nvme0', device: 'nvme0n1'
   }
-  const job = (extra = {}) => FIXTURE_INVENTORY.replace('protectionJobs: []', `protectionJobs:
+  // fnos-image 的 source 必须是声明了 fnos 组件的节点，因此目标节点同时声明 fnos 并提供其脚本与目标清单。
+  const fnosFiles = {
+    'checks/fnos/hosts.conf': 'target\tTarget\n',
+    'checks/fnos/check.sh': { body: '#!/bin/sh\nexit 0\n', mode: 0o755 }
+  }
+  const job = (extra = {}) => FIXTURE_INVENTORY.replace('components: [openwrt]', 'components: [openwrt, fnos]').replace('protectionJobs: []', `protectionJobs:
   - jobId: nas-system-image
     provider: fnos-image
     category: backup
@@ -609,13 +651,20 @@ test('快照接受备份来源 params 并原样保留，未知参数字段仍被
   const store = Store.open(':memory:')
   t.after(() => store.close())
   const now = new Date('2026-08-30T09:00:00Z')
-  const manager = new SnapshotManager(repoFixture(t, job()), store, () => now)
+  const manager = new SnapshotManager(repoFixture(t, job(), fnosFiles), store, () => now)
   const current = manager.current()
   assert.equal(current.metadata.state, STATE_ACTIVE)
+  assert.deepEqual(current.inventory.checks.map((binding) => binding.module), ['openwrt', 'fnos'])
   assert.deepEqual(current.inventory.protectionJobs[0].params, params)
   assert.match(canonicalInventory(current.inventory), /"params":\{"device":"nvme0n1","directory":"\/vol1\/1000\/backups","prefix":"lab-nas-nvme0"\}/)
   assert.throws(
-    () => new SnapshotManager(repoFixture(t, job({ extra: 'x' })), Store.open(':memory:'), () => now),
+    () => new SnapshotManager(repoFixture(t, job({ extra: 'x' }), fnosFiles), Store.open(':memory:'), () => now),
     /未知字段 "extra"/
+  )
+  // source 没有声明 fnos 时，同一任务在加载阶段被拒绝。
+  const withoutFnos = job().replace('components: [openwrt, fnos]', 'components: [openwrt]')
+  assert.throws(
+    () => new SnapshotManager(repoFixture(t, withoutFnos), Store.open(':memory:'), () => now),
+    /protection job nas-system-image 的 source target 没有声明组件 fnos/
   )
 })

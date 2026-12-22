@@ -997,16 +997,28 @@ function scrutinyClient(disks) {
   }
 }
 
-test('Scrutiny：collectorDate、设备状态与 RPO 判定', async () => {
-  const definition = job({
+/** Scrutiny 遥测任务：source 是上传主机，target 是 Scrutiny 服务；覆盖对象必须显式登记。 */
+function scrutinyJob(included, overrides = {}) {
+  return job({
     jobId: 'nas-scrutiny',
     provider: 'scrutiny',
     category: 'telemetry',
     source: 'lab-nas',
     target: 'smart',
     schedule: '15m',
-    rpoSeconds: 1800
+    included,
+    ...overrides
   })
+}
+
+test('Scrutiny：collectorDate、设备状态与 RPO 判定', async () => {
+  const definition = scrutinyJob(
+    [
+      { id: 'disk-1', kind: 'disk', name: 'nvme0' },
+      { id: 'disk-2', kind: 'disk', name: 'sda' }
+    ],
+    { rpoSeconds: 1800 }
+  )
   const client = scrutinyClient([
     {
       id: 'disk-1',
@@ -1033,6 +1045,8 @@ test('Scrutiny：collectorDate、设备状态与 RPO 判定', async () => {
   assert.equal(execution.error, 'device status 1')
   assert.equal(execution.finishedAt, '2026-08-28T03:45:00Z')
   assert.equal(execution.durationSeconds, 0)
+  // 按硬盘 id 登记的对象被结果直接覆盖，不追加缺口项。
+  assert.equal(execution.items.length, 2)
   const items = new Map(execution.items.map((item) => [item.objectId, item]))
   assert.equal(items.get('disk-1').status, 'ok')
   assert.equal(items.get('disk-1').finishedAt, '2026-08-28T03:45:00Z')
@@ -1043,15 +1057,7 @@ test('Scrutiny：collectorDate、设备状态与 RPO 判定', async () => {
 })
 
 test('Scrutiny：超过 RPO 为 fail，缺失 collectorDate 为 unknown', async () => {
-  const definition = job({
-    jobId: 'nas-scrutiny',
-    provider: 'scrutiny',
-    category: 'telemetry',
-    source: 'lab-nas',
-    target: 'smart',
-    schedule: '15m',
-    rpoSeconds: 1800
-  })
+  const definition = scrutinyJob([{ id: 'host:fnOS', kind: 'host', name: 'fnOS 主机硬盘' }], { rpoSeconds: 1800 })
   const client = scrutinyClient([
     {
       id: 'stale-disk',
@@ -1072,6 +1078,7 @@ test('Scrutiny：超过 RPO 为 fail，缺失 collectorDate 为 unknown', async 
   ])
   const observation = await new ScrutinySource(client).collect(definition, NOW)
   const execution = observation.execution
+  assert.equal(execution.items.length, 2)
   const items = new Map(execution.items.map((item) => [item.objectId, item]))
   assert.equal(items.get('stale-disk').status, 'fail')
   assert.equal(items.get('stale-disk').error, 'Scrutiny collector data is beyond the RPO')
@@ -1082,15 +1089,7 @@ test('Scrutiny：超过 RPO 为 fail，缺失 collectorDate 为 unknown', async 
 })
 
 test('Scrutiny：登记对象未返回是覆盖缺口（unknown），没有匹配对象时整体 unknown', async () => {
-  const definition = job({
-    jobId: 'nas-scrutiny',
-    provider: 'scrutiny',
-    category: 'telemetry',
-    source: 'lab-nas',
-    target: 'smart',
-    schedule: '15m',
-    included: [{ id: 'registered-disk', kind: 'disk', name: '登记磁盘' }]
-  })
+  const definition = scrutinyJob([{ id: 'registered-disk', kind: 'disk', name: '登记磁盘' }])
   const missing = await new ScrutinySource(scrutinyClient([])).collect(definition, NOW)
   assert.equal(missing.execution.status, 'warn')
   assert.equal(missing.execution.condition, 'partial')
@@ -1104,51 +1103,83 @@ test('Scrutiny：登记对象未返回是覆盖缺口（unknown），没有匹�
   // warn/partial 的覆盖缺口保留在对象项上；execution.error 只由 fail/unknown 聚合填充。
   assert.equal(missing.execution.error, null)
 
-  const empty = await new ScrutinySource(scrutinyClient([])).collect(
-    job({
-      jobId: 'nas-scrutiny',
-      provider: 'scrutiny',
-      category: 'telemetry',
-      source: 'lab-nas',
-      target: 'smart',
-      schedule: '15m'
-    }),
-    NOW
-  )
+  const empty = await new ScrutinySource(scrutinyClient([])).collect(scrutinyJob([]), NOW)
   assert.equal(empty.execution.status, 'unknown')
   assert.equal(empty.execution.condition, 'unknown')
-  assert.equal(empty.execution.error, 'Scrutiny returned no registered fnOS objects')
+  assert.equal(empty.execution.error, 'Scrutiny returned no registered objects')
+})
+
+test('Scrutiny：只匹配显式登记的硬盘 id 或 host:<id>，不按主机名猜测', async () => {
+  const disks = [
+    { id: 'nas-nvme0', source: 'smart', hostId: 'fnOS', deviceName: 'nvme0', deviceStatus: 0, collectedAt: '2026-08-28T03:45:00Z' },
+    { id: 'nas-sda', source: 'smart', hostId: 'lab-fnos-2', deviceName: 'sda', deviceStatus: 0, collectedAt: '2026-08-28T03:45:00Z' },
+    { id: 'dsm-sata1', source: 'smart', hostId: 'lab-dsm', deviceName: 'sata1', deviceStatus: 0, collectedAt: '2026-08-28T03:45:00Z' }
+  ]
+  // 没有登记对象时，主机名含 fnos 的硬盘也不会被当成覆盖对象。
+  const unregistered = await new ScrutinySource(scrutinyClient(disks)).collect(scrutinyJob([]), NOW)
+  assert.deepEqual(unregistered.execution.items, [])
+  assert.equal(unregistered.execution.status, 'unknown')
+  assert.equal(unregistered.execution.error, 'Scrutiny returned no registered objects')
+
+  // host:<host_id> 只选中该主机（大小写不敏感），其它主机的硬盘即使名称相近也不进入结果。
+  const byHost = await new ScrutinySource(scrutinyClient(disks)).collect(
+    scrutinyJob([{ id: 'host:LAB-DSM', kind: 'host', name: 'DSM 主机硬盘' }]),
+    NOW
+  )
+  assert.deepEqual(byHost.execution.items.map((item) => item.objectId), ['dsm-sata1'])
+  assert.equal(byHost.execution.status, 'ok')
+
+  // 硬盘 id 只选中该硬盘；同主机的其它硬盘不会被顺带覆盖。
+  const byDisk = await new ScrutinySource(scrutinyClient(disks)).collect(
+    scrutinyJob([{ id: 'nas-sda', kind: 'disk', name: 'sda' }]),
+    NOW
+  )
+  assert.deepEqual(byDisk.execution.items.map((item) => item.objectId), ['nas-sda'])
+  assert.equal(byDisk.execution.status, 'ok')
 })
 
 test('Scrutiny：host: 映射匹配与未配置/上游失败都显式上报', async () => {
-  const definition = job({
-    jobId: 'nas-scrutiny',
-    provider: 'scrutiny',
-    category: 'telemetry',
-    source: 'lab-nas',
-    target: 'smart',
-    schedule: '15m',
-    included: [{ id: 'host:fnos-a', kind: 'host', name: 'fnOS A' }]
-  })
-  const matched = await new ScrutinySource(
-    scrutinyClient([
-      {
-        id: 'disk-x',
-        source: 'smart',
-        hostId: 'FNOS-A',
-        deviceName: 'nvme0',
-        deviceStatus: 0,
-        collectedAt: '2026-08-28T03:45:00Z'
-      }
-    ])
-  ).collect(definition, NOW)
-  // host: 前缀可匹配磁盘；但登记项本身没有同名对象结果，Go 同样会追加 unknown 覆盖缺口项。
-  assert.equal(matched.execution.items.length, 2)
-  const matchedItems = new Map(matched.execution.items.map((item) => [item.objectId, item]))
-  assert.equal(matchedItems.get('disk-x').status, 'ok')
-  assert.equal(matchedItems.get('host:fnos-a').status, 'unknown')
-  assert.equal(matched.execution.status, 'warn')
-  assert.equal(matched.execution.condition, 'partial')
+  const definition = scrutinyJob([{ id: 'host:fnos-a', kind: 'host', name: 'fnOS A' }])
+  const diskA = {
+    id: 'disk-x',
+    source: 'smart',
+    hostId: 'FNOS-A',
+    deviceName: 'nvme0',
+    deviceStatus: 0,
+    collectedAt: '2026-08-28T03:45:00Z'
+  }
+  const matched = await new ScrutinySource(scrutinyClient([diskA])).collect(definition, NOW)
+  // host: 对象匹配到至少一块硬盘即算覆盖，只输出硬盘项，不再追加 host: 缺口项。
+  assert.deepEqual(matched.execution.items.map((item) => item.objectId), ['disk-x'])
+  assert.equal(matched.execution.items[0].status, 'ok')
+  assert.equal(matched.execution.status, 'ok')
+  assert.equal(matched.execution.condition, 'observed')
+  assert.equal(matched.execution.error, null)
+
+  // 反例：没有匹配到任何硬盘的 host: 对象仍是 unknown 覆盖缺口。
+  const partial = await new ScrutinySource(scrutinyClient([diskA])).collect(
+    scrutinyJob([
+      { id: 'host:fnos-a', kind: 'host', name: 'fnOS A' },
+      { id: 'host:fnos-b', kind: 'host', name: 'fnOS B' }
+    ]),
+    NOW
+  )
+  const partialItems = new Map(partial.execution.items.map((item) => [item.objectId, item]))
+  assert.deepEqual([...partialItems.keys()], ['disk-x', 'host:fnos-b'])
+  assert.equal(partialItems.get('disk-x').status, 'ok')
+  assert.equal(partialItems.get('host:fnos-b').status, 'unknown')
+  assert.equal(partialItems.get('host:fnos-b').objectType, 'host')
+  assert.equal(partialItems.get('host:fnos-b').error, 'Scrutiny did not return this registered object')
+  assert.equal(partial.execution.status, 'warn')
+  assert.equal(partial.execution.condition, 'partial')
+
+  // 只有一个未匹配的 host: 对象时，缺口项是唯一结果，整体为 warn/partial 而不是 ok。
+  const unmatched = await new ScrutinySource(scrutinyClient([diskA])).collect(
+    scrutinyJob([{ id: 'host:fnos-b', kind: 'host', name: 'fnOS B' }]),
+    NOW
+  )
+  assert.deepEqual(unmatched.execution.items.map((item) => [item.objectId, item.status]), [['host:fnos-b', 'unknown']])
+  assert.equal(unmatched.execution.status, 'warn')
 
   await assert.rejects(
     new ScrutinySource(null).collect(definition, NOW),
