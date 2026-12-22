@@ -70,7 +70,7 @@ make kubernetes-check     # 等价于全部巡检
 | pods | 全部命名空间 Pod 状态 | CrashLoop/ImagePull 等 FAIL，其他异常 WARN |
 | restarts | 24h 内发生重启的 Pod | 有即 WARN |
 | pvc | PVC 绑定状态 | 未 Bound 为 WARN |
-| events | Warning 事件（默认只保留 1h） | 有即 WARN 并列出前 5 条 |
+| events | API 当前保留的 Warning 事件对象，列出前 5 条 | 超过 EVENT_WARN_COUNT 时 WARN，查询失败时 FAIL |
 
 k3s 专属项（readyz/etcd/addons）按 server 版本自动识别，普通 k8s 集群自动跳过。
 
@@ -79,4 +79,4 @@ k3s 专属项（readyz/etcd/addons）按 server 版本自动识别，普通 k8s 
 `node_cpu_seconds_total`、`node_memory_MemAvailable_bytes`、`kube_node_info`、
 `kube_node_status_condition` 和 `scrutiny_device_status`；巡检 message 不作为结构化指标使用。
 
-可用环境变量：`KUBE_TIMEOUT`（kubectl 请求超时，默认 10s）。
+可用环境变量：`KUBE_TIMEOUT`（kubectl 请求超时，默认 10s）、`EVENT_WARN_COUNT`（默认 5，取值 0 到 999999999，设为 0 即有事件就告警）。事件的保留时间由集群决定。

@@ -16,7 +16,7 @@ CLUSTERS_FILE="$SCRIPT_DIR/clusters.conf"
 
 # ---- 阈值(可用环境变量覆盖) ----
 KUBE_TIMEOUT="${KUBE_TIMEOUT:-10s}"       # 每次 kubectl 请求超时
-EVENT_WARN_COUNT="${EVENT_WARN_COUNT:-5}" # Warning 事件数超过该值告警(事件默认只保留 1h)
+EVENT_WARN_COUNT="${EVENT_WARN_COUNT:-5}" # 当前 Warning 事件对象数超过该值告警
 
 if [ -t 1 ]; then
   C_RED=$'\033[31m'; C_YEL=$'\033[33m'; C_GRN=$'\033[32m'; C_DIM=$'\033[2m'; C_RST=$'\033[0m'
@@ -189,17 +189,21 @@ check_cluster() {
       || mark 0 "pvc" "$(printf '%s\n' "$pvc" | grep -c .) 个全部 Bound"
   fi
 
-  # Warning 事件(默认只保留 1h, 存在即说明最近有异常)
-  local events ecount
-  events="$(kc get events -A --field-selector type=Warning --no-headers 2>/dev/null)"
-  ecount="$(printf '%s\n' "$events" | grep -c . || true)"
-  if [ "$ecount" -gt 0 ]; then
-    mark 1 "events" "最近 1h 有 $ecount 条 Warning:"
-    printf '%s\n' "$events" | head -5 | while IFS= read -r line; do
-      printf '%b\n' "    ${C_DIM}${line}${C_RST}"
-    done
+  # 统计 API 当前保留的事件对象，不把同一对象的重复次数累加。
+  local events ecount level=0
+  if ! [[ "$EVENT_WARN_COUNT" =~ ^[0-9]{1,9}$ ]]; then
+    mark 2 "events" "EVENT_WARN_COUNT 必须为 0 到 999999999 的整数" "events" "collector_error"
+  elif ! events="$(kc get events -A --field-selector type=Warning --no-headers 2>/dev/null)"; then
+    mark 2 "events" "无法查询 Warning 事件" "events" "collector_error"
   else
-    mark 0 "events" "最近 1h 无 Warning"
+    ecount="$(printf '%s\n' "$events" | grep -c . || true)"
+    if [ "$ecount" -gt "$EVENT_WARN_COUNT" ]; then level=1; fi
+    mark "$level" "events" "当前有 $ecount 条 Warning，告警阈值 $EVENT_WARN_COUNT"
+    if [ "$ecount" -gt 0 ]; then
+      printf '%s\n' "$events" | head -5 | while IFS= read -r line; do
+        printf '    %s%s%s\n' "${C_DIM}" "$line" "${C_RST}"
+      done
+    fi
   fi
 }
 

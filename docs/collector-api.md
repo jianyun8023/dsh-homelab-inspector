@@ -36,7 +36,7 @@ NestWatch 内部确认状态、`config-save`/`config-reset` 写 NestWatch 内部
 | `homelab/protection-job` | 单个保护任务的当前状态、执行详情、恢复验证和审计事件 |
 | `homelab/protection-history` | 单个保护任务的 24h/7d/30d 执行历史 |
 | `homelab/protection-execution` | 单次保护执行及对象级结果、证据和原始来源 |
-| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、version/digest 与路径 |
+| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、version/digest、路径和保护任务表单描述 `providerForms` |
 | `homelab/config-validate` | 不落盘校验配置，返回 issues、changed 与生成的 conf 预览 |
 | `homelab/config-save` | 校验并原子保存配置、重生成 conf、热重载快照 |
 | `homelab/config-reset` | 恢复插件自带的默认 inventory |

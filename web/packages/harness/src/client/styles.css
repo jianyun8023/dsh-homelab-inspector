@@ -1352,6 +1352,16 @@
 .nw-config-pair { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .nw-config-pair > .mantine-TextInput-root, .nw-config-pair > .mantine-NumberInput-root, .nw-config-pair > .mantine-Select-root, .nw-config-pair > .mantine-MultiSelect-root { flex: 1 1 120px; min-width: 0; }
 .nw-config-pair > .mantine-ActionIcon-root { flex: none; }
+.nw-config-job { border-top: 1px solid var(--nw-row-divider); overflow-wrap: anywhere; }
+.nw-config-job > summary { cursor: pointer; padding: 12px 16px; color: var(--nw-text-strong); font-size: 13px; }
+.nw-config-job > summary span { display: inline-block; max-width: 100%; margin-left: 10px; color: var(--nw-muted); font-size: 12px; }
+.nw-config-job[open] > summary { background: var(--nw-subtle-bg); }
+.nw-config-job-body { display: grid; gap: 12px; padding: 12px 16px; color: var(--nw-muted); font-size: 12px; }
+.nw-config-job-body > * { min-width: 0; }
+.nw-config-job-body > button { justify-self: end; }
+.nw-config-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.nw-config-fields > div { display: grid; gap: 4px; min-width: 0; }
+.nw-provider-fields { padding: 12px; background: var(--nw-inset-bg); border-radius: 8px; }
 .nw-config-nested-rows { display: grid; gap: 6px; padding-top: 6px; }
 .nw-config-yaml { padding: 12px 14px; border: 1px solid var(--nw-row-divider); background: var(--nw-surface-soft); }
 .nw-config-yaml-input textarea { font-family: var(--nw-font-mono); font-size: 11.5px; line-height: 1.65; white-space: pre; overflow-wrap: normal; overflow-x: auto; }

@@ -1,7 +1,8 @@
 import type { ProtectionDefinition, ProtectionExecution, ProtectionItem, ProtectionObservation, ProtectionStatus } from '../model.js'
 import { providerParams, type ProviderParams } from '../protection-params.js'
 import { scheduleTimes, scheduleWeekday } from '../projection/schedule.js'
-import { sshArgs, type CommandRunner, type ProtectionSource } from './protection.js'
+import type { ProtectionSource } from './protection.js'
+import { sshArgs, type CommandRunner } from './protection-command.js'
 
 // 远端脚本固定在插件内。站点参数经 `protection-params.ts` 校验后只通过 `set --` 以位置参数
 // 传入，不拼进脚本正文。设备只返回统计字段，不带脚本内容、账户配置或文件列表。

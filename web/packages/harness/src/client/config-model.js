@@ -84,13 +84,13 @@ export const CONFIG_SECTIONS = [
     id: 'protectionJobs',
     label: '保护任务',
     singular: '保护任务',
-    hint: '覆盖对象（included/excluded）与保留策略仍用高级 YAML 维护，这里不改动已有字段。',
+    hint: '选择 Provider 后填写来源、参数与覆盖对象。保留策略可在高级 YAML 中维护。',
     fields: [
       { key: 'jobId', label: 'Job ID', kind: 'text', placeholder: 'pve-main-pbs' },
       { key: 'category', label: '分类', kind: 'select', optionSource: 'categories' },
-      { key: 'provider', label: 'Provider', kind: 'text', placeholder: 'proxmox-pbs' },
+      { key: 'provider', label: 'Provider', kind: 'select' },
       { key: 'name', label: '名称', kind: 'text', placeholder: '主站 PVE → PBS' },
-      { key: 'source', label: '来源', kind: 'text', placeholder: 'lab-pve' },
+      { key: 'source', label: '来源', kind: 'select' },
       { key: 'target', label: '目标', kind: 'text', placeholder: 'pbs' },
       { key: 'timezone', label: '时区', kind: 'text', placeholder: 'Asia/Shanghai' },
       { key: 'schedule', label: '计划', kind: 'text', placeholder: '02:00' },
@@ -314,6 +314,42 @@ export function optionValues(model, source) {
 /* -------------------------------------------------------------------------- */
 /* 校验结果                                                                   */
 /* -------------------------------------------------------------------------- */
+
+export function protectionFields(model, forms, form) {
+  return sectionById('protectionJobs').fields.map(field => {
+    if (field.key === 'provider') return { ...field, options: forms.map(item => item.id) }
+    if (field.key === 'source') {
+      const nodes = model.nodes.filter(node => node && node.access == null &&
+        (!form?.sourceComponent || node.components?.includes?.(form.sourceComponent)))
+      return { ...field, options: idsOf(nodes) }
+    }
+    if (field.key === 'target' && form?.targetComponent) {
+      const services = model.services.filter(service => service?.components?.includes?.(form.targetComponent))
+      return { ...field, kind: 'select', options: idsOf(services) }
+    }
+    return field
+  })
+}
+
+// 切换来源时只移除不再支持的专属参数，未在表单显示的保留策略等字段原样保留。
+export function switchProvider(job, form) {
+  const next = { ...job, provider: form.id }
+  const keep = new Set(form.params.map(field => field.key))
+  const params = Object.entries(job.params ?? {}).filter(([key]) => keep.has(key))
+  if (params.length) next.params = Object.fromEntries(params)
+  else delete next.params
+  return next
+}
+
+export const COVERAGE_FIELDS = ['included', 'excluded'].map(key => ({
+  key,
+  label: key === 'included' ? '覆盖对象' : '排除对象',
+  singular: key === 'included' ? '覆盖对象' : '排除对象',
+  createRow: () => ({ id: '', kind: '', name: '' }),
+  fields: ['ID', '类型', '名称', '说明'].map((label, i) => ({
+    key: ['id', 'kind', 'name', 'reason'][i], label, kind: 'text', placeholder: label
+  }))
+}))
 
 /** 只有「校验通过且相对当前生效配置有变更」才允许保存。 */
 export function canSave(validation) {

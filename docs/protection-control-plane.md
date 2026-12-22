@@ -24,6 +24,9 @@ workspace 清单（`<dataDir>/workspace/inventory.yaml`）登记的任务采集�
 `protectionJobs` 不会自动并入已有清单，需要在配置页自行登记。
 
 - `src/collector/sources/protection.ts` 负责刷新、超时、错误观测和连续快照去重。
+- `src/registry/sources.ts` 绑定各个来源。Proxmox、Argo CD、Reflector、Scrutiny 遥测分别在
+  `src/collector/sources/` 下的 `proxmox-pbs.ts`、`argocd.ts`、`reflector.ts` 和 `scrutiny-telemetry.ts`。
+  共享时间处理、执行证据和命令入口分别在 `protection-time.ts`、`protection-evidence.ts` 和 `protection-command.ts`。
 - `src/collector/sources/backups.ts` 通过宿主的 subprocess 执行插件内固定的 SSH 和 kubectl
   只读命令。站点差异只经下文的 `params` 与 `included[].id` 提供，以位置参数传入，不拼进
   远端脚本正文。

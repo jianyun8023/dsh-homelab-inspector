@@ -325,6 +325,10 @@ test('可视化配置：读取、校验、保存并热重载', async (t) => {
   assert.equal(read.source, 'bundled')
   assert.match(read.yaml, /schemaVersion: 3/)
   assert.equal(read.workspacePath, workspaceOf(dataDir))
+  const form = read.providerForms.find(item => item.id === 'dsm-cloud')
+  assert.deepEqual(form, { id: 'dsm-cloud', sourceComponent: 'dsm', targetComponent: null,
+    minObjects: 1, maxObjects: null, params: [{ key: 'database', label: '数据库路径', kind: 'text' }] })
+  assert.doesNotMatch(JSON.stringify(read.providerForms), /credentials|helpers|NESTWATCH_/)
 
   const invalid = await engine.configValidate({ yaml: 'schemaVersion: 3\nsites: []\n' })
   assert.equal(invalid.ok, false)

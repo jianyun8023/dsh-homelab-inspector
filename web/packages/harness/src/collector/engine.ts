@@ -82,7 +82,10 @@ import { protectionSources } from '../registry/sources.js'
 import { RunQueue, QueueError } from './runner.js'
 import { executeScript } from './executor.js'
 import { ObservabilityClient, ObservabilityError, observabilityStatus } from './sources/observability.js'
-import { createCommandRunner, ProtectionCollector, readReflectorMetadata } from './sources/protection.js'
+import { providerForms } from '../registry/runtime.js'
+import { ProtectionCollector } from './sources/protection.js'
+import { createCommandRunner } from './sources/protection-command.js'
+import { readReflectorMetadata } from './sources/reflector.js'
 import { ScrutinyClient, ScrutinyError, scrutinyStatus } from './sources/scrutiny.js'
 import { Store } from './store.js'
 
@@ -397,6 +400,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   async configRead(): Promise<ConfigReadResult> {
     const snapshot = this.snapshot()
     return {
+      providerForms: providerForms(),
       yaml: readConfigText(this.settings),
       source: configSource(this.settings),
       version: snapshot.metadata.version,

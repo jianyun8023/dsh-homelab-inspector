@@ -5,6 +5,7 @@
  * 硬编码的表。这里只有声明性数据和纯校验函数，不导入采集实现，inventory 校验可以直接
  * 使用而不牵连子进程或网络代码。采集实现与 provider 的绑定见 `sources.ts`。
  */
+import type { ProviderForm } from '../types.js'
 import { COMPONENTS } from './components.js'
 import { scheduleTimes, scheduleWeekday } from '../collector/projection/schedule.js'
 import type { ProtectionParams } from '../collector/model.js'
@@ -247,4 +248,30 @@ export function providerSourceComponent(provider: string): string | null {
 export function providerRule(provider: string): ProviderRule | null {
   const owner = providerOwners.get(provider)
   return owner === undefined ? null : RUNTIMES[owner].providers[provider]
+}
+
+// 同一参数在不同来源共用名称，控件类型跟随运行时校验器。校验始终由 providerParams 执行。
+const PARAM_LABELS: Record<keyof ProtectionParams, string> = {
+  storageName: '存储名称', taskName: '任务名称', directory: '备份目录', prefix: '文件前缀',
+  device: '设备名', targetDir: '目标目录', folders: '文件夹路径（逗号分隔）', scheduleTask: '计划任务编号',
+  database: '数据库路径', remote: '远端路径', script: '脚本路径', rcloneConfig: 'rclone 配置路径', namespace: '命名空间'
+}
+
+export function providerForms(): ProviderForm[] {
+  return PROVIDERS.map(id => {
+    const rule = providerRule(id)!
+    const keys = Object.keys(rule.params) as (keyof ProtectionParams)[]
+    return {
+      id,
+      sourceComponent: providerSourceComponent(id),
+      targetComponent: rule.targetComponent ?? null,
+      minObjects: rule.objects.min,
+      maxObjects: rule.objects.max ?? null,
+      params: keys.map(key => ({
+        key,
+        label: PARAM_LABELS[key],
+        kind: rule.params[key] === CHECKS.paths ? 'list' : rule.params[key] === CHECKS.positive ? 'number' : 'text'
+      }))
+    }
+  })
 }

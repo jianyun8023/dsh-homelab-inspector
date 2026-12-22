@@ -24,21 +24,14 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createCollectorHost } from '../../scripts/fixtures/collector-host.js'
 import { Store } from '../../lib/collector/store.js'
-import {
-  KubernetesSource,
-  ProtectionCollector,
-  ProtectionRefreshError,
-  ProtectionRefreshInProgressError,
-  ProxmoxSource,
-  ScrutinySource,
-  createCommandRunner,
-  createUnixHttpClient,
-  fetchReflectorMetadata,
-  nextAt,
-  previousAt,
-  readReflectorMetadata,
-  scheduleTimes
-} from '../../lib/collector/sources/protection.js'
+import { ProtectionCollector, ProtectionRefreshError, ProtectionRefreshInProgressError } from '../../lib/collector/sources/protection.js'
+import { createCommandRunner } from '../../lib/collector/sources/protection-command.js'
+import { nextAt, previousAt } from '../../lib/collector/sources/protection-time.js'
+import { scheduleTimes } from '../../lib/collector/projection/schedule.js'
+import { ProxmoxSource } from '../../lib/collector/sources/proxmox-pbs.js'
+import { ArgoCDSource } from '../../lib/collector/sources/argocd.js'
+import { ReflectorSource, createUnixHttpClient, fetchReflectorMetadata, readReflectorMetadata } from '../../lib/collector/sources/reflector.js'
+import { ScrutinySource } from '../../lib/collector/sources/scrutiny-telemetry.js'
 
 const ctx = await createCollectorHost()
 test.after(() => ctx.fiber.dispose())
@@ -624,7 +617,7 @@ test('Argo CD：Synced/Healthy 仍为 warn，Degraded 为 fail，且不伪造完
     },
     calls
   )
-  const observation = await new KubernetesSource(run).collect(definition, NOW)
+  const observation = await new ArgoCDSource(run).collect(definition, NOW)
   const execution = observation.execution
   assert.equal(execution.status, 'fail')
   assert.equal(execution.condition, 'failed')
@@ -655,7 +648,7 @@ test('Argo CD：空列表与命令失败都显式表达，不返回正常', asyn
     category: 'sync',
     source: 'k3s'
   })
-  const empty = await new KubernetesSource(argoRunner({ metadata: { resourceVersion: 'rv-1' }, items: [] })).collect(
+  const empty = await new ArgoCDSource(argoRunner({ metadata: { resourceVersion: 'rv-1' }, items: [] })).collect(
     definition,
     NOW
   )
@@ -664,13 +657,13 @@ test('Argo CD：空列表与命令失败都显式表达，不返回正常', asyn
   assert.equal(empty.execution.condition, 'unknown')
   assert.equal(empty.execution.error, 'Argo CD returned no Application objects')
   await assert.rejects(
-    new KubernetesSource(async () => {
+    new ArgoCDSource(async () => {
       throw new Error('kubectl: command not found')
     }).collect(definition, NOW),
     /read Argo CD applications: kubectl: command not found/
   )
   await assert.rejects(
-    new KubernetesSource(argoRunner('{bad json')).collect(definition, NOW),
+    new ArgoCDSource(argoRunner('{bad json')).collect(definition, NOW),
     /decode Argo CD applications/
   )
 })
@@ -724,7 +717,7 @@ test('Reflector：受管对象保留证据缺口为 warn/partial，不写入无�
       ]
     }
   }
-  const observation = await new KubernetesSource(undefined, metadata).collect(definition, NOW)
+  const observation = await new ReflectorSource(metadata).collect(definition, NOW)
   const execution = observation.execution
   assert.equal(execution.status, 'warn')
   assert.equal(execution.condition, 'partial')
@@ -750,7 +743,7 @@ test('Reflector：没有受管对象时为 unknown', async () => {
     source: 'k3s',
     schedule: 'event-driven'
   })
-  const observation = await new KubernetesSource(undefined, async () => ({
+  const observation = await new ReflectorSource(async () => ({
     kind: 'PartialObjectMetadataList',
     metadata: { resourceVersion: 'rv-1' },
     items: []
@@ -1221,7 +1214,7 @@ test('Collector：Argo 快照落库，Healthy 仍为 warn 而不是正常', asyn
   const collector = new ProtectionCollector(
     store,
     inventory(definition),
-    { argocd: new KubernetesSource(run) },
+    { argocd: new ArgoCDSource(run) },
     () => NOW
   )
   await collector.refresh()

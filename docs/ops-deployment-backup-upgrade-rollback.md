@@ -57,7 +57,7 @@ mise run build
 mise exec -- node web/packages/harness/scripts/pack-bundle.js
 ```
 
-产物为 `web/dist/homelab-harness-<version>.tgz`（当前 0.4.0），包含 `lib/`、`resources/`（示例清单、
+产物为 `web/dist/homelab-harness-<version>.tgz`，包含 `lib/`、`resources/`（示例清单、
 `check.sh`、`lib/`、`checks/`）、`scripts/tplink-collector.js` 与 `cordis.bundle.yml`。包内只有示例
 清单，不含任何 `.conf`。安装到生产前先通过第 5.1 节的门禁，并保留上一版 tgz 用于回滚。
 
