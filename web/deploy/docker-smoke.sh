@@ -18,7 +18,7 @@ cd "$repo"
 node_version="$(awk -F'"' '/^node =/{print $2}' mise.toml)"
 grep -q "^FROM node:${node_version}-" web/deploy/harness.Dockerfile
 
-compose=(docker compose -p homelab-harness-smoke -f web/docker-compose.yml -f web/docker-compose.build.yml)
+compose=(docker compose -p dsh-homelab-inspector-smoke -f web/docker-compose.yml -f web/docker-compose.build.yml)
 smoke_bind_addr="${DOCKER_SMOKE_BIND_ADDR:-127.0.0.1}"
 # 允许与已在运行的实例错开端口（例如本机已有 3080 上的生产栈）。
 smoke_port="${DOCKER_SMOKE_PORT:-3080}"

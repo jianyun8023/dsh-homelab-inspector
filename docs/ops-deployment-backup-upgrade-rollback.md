@@ -27,7 +27,7 @@ Shell、文件编辑、重启、恢复或配置写入能力，也不替代生产
 ```text
 浏览器 https://harness.example.com
   -> lab-proxy（示例 192.0.2.80）：Nginx TLS + WebSocket 反代
-  -> 部署主机（NESTWATCH_DEPLOY_HOST）:3080：homelab-harness（宿主 + 插件内采集引擎）
+  -> 部署主机（NESTWATCH_DEPLOY_HOST）:3080：Compose 项目 dsh-homelab-inspector（宿主 + 插件内采集引擎）
   -> inventory 白名单内的 SSH/kubectl/HTTP 采集
 ```
 
@@ -114,7 +114,7 @@ cd "$NESTWATCH_DEPLOY_DIR"
 BACKUP_DIR=/secure/backup/nestwatch/$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$BACKUP_DIR"
 docker compose ps
-docker volume ls --filter label=com.docker.compose.project=homelab-harness
+docker volume ls --filter label=com.docker.compose.project=dsh-homelab-inspector
 
 # 2) 先保存不含秘密的版本元数据（来自设置页“刷新状态”的引擎状态，或容器内只读查询）
 docker compose exec -T harness node -e '
@@ -127,10 +127,10 @@ db.close()
 
 # 3) 停止写入后复制数据库和 Harness 数据卷（单服务，先停 harness）
 docker compose stop harness
-docker run --rm -v homelab-harness_collector-data:/data:ro \
+docker run --rm -v dsh-homelab-inspector_collector-data:/data:ro \
   -v "$BACKUP_DIR":/backup alpine \
   tar -C /data -czf /backup/collector-data.tar.gz .
-docker run --rm -v homelab-harness_harness-data:/data:ro \
+docker run --rm -v dsh-homelab-inspector_harness-data:/data:ro \
   -v "$BACKUP_DIR":/backup alpine \
   tar -C /data -czf /backup/harness-data.tar.gz .
 

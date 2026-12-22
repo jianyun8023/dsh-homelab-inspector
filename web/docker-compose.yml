@@ -1,4 +1,6 @@
-name: homelab-harness
+# 项目名决定数据卷名（dsh-homelab-inspector_collector-data 等）。与 NestWatch 旧部署的
+# homelab-harness 区分开：新版本不能读取旧库，切换时使用新卷，旧卷保留用于回滚。
+name: dsh-homelab-inspector
 # 采集引擎随 Harness 插件启动，生产只有一个应用服务：
 #   harness        → NestWatch 宿主（Typert Remote + 插件内采集引擎）
 #   volume-init    → 一次性把持久卷 chown 给 harness 用户（只读根下的唯一例外）

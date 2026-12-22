@@ -206,7 +206,7 @@ SSH 目录与 kubeconfig 通过 `.env` 挂载，数据继续使用 Compose 命�
 增补 `.env` 中缺失的键（不覆盖已有值），然后 `docker compose up -d` 重建容器，
 不再执行 verify 门禁或 GHCR 登录/拉取。需要完整验证门禁时单独执行 `mise run verify`。
 目标主机 `NESTWATCH_DEPLOY_HOST` 与运行目录 `NESTWATCH_DEPLOY_DIR` 都必须显式设置，没有默认值，例如
-`NESTWATCH_DEPLOY_HOST=deploy-host NESTWATCH_DEPLOY_DIR=/path/to/homelab-harness mise run deploy`。
+`NESTWATCH_DEPLOY_HOST=deploy-host NESTWATCH_DEPLOY_DIR=/path/to/dsh-homelab-inspector mise run deploy`。Compose 项目名为 `dsh-homelab-inspector`，数据卷是 `dsh-homelab-inspector_collector-data` 与 `dsh-homelab-inspector_harness-data`，与 NestWatch 旧部署（`homelab-harness_*`）互不影响。
 
 部署前备份、镜像版本核对、恢复检查、失败回滚和 LKG 保留清单见
 [部署、备份、升级与回滚 Runbook](../docs/ops-deployment-backup-upgrade-rollback.md)；其中明确区分
