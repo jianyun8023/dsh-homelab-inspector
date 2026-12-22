@@ -1,0 +1,10 @@
+- id: hmr
+  disabled: true
+
+- id: client-hmr
+  disabled: true
+
+- id: web
+  config:
+    searchProvider: deepseek-official
+    fetchProvider: http

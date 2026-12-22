@@ -1,0 +1,59 @@
+[tools]
+node = "24.24.0"
+pnpm = "11.7.0"
+
+[tasks.install]
+description = "安装锁定依赖"
+run = "pnpm --dir web install --frozen-lockfile"
+
+[tasks.dev]
+description = "启动 Harness Web 开发环境（采集引擎随插件启动，会执行采集任务）"
+run = "pnpm --dir web dev"
+
+[tasks.build]
+description = "构建 Harness workspace（TypeScript、Typert、Browser Bundle 与采集引擎产物）"
+run = "pnpm --dir web build"
+
+[tasks.test]
+description = "运行 Harness 单元/边界测试、JSONL 契约与根巡检入口测试"
+run = "pnpm --dir web test && bash tests/check-entrypoints.sh"
+
+[tasks.inventory-dry-run]
+description = "预览 inventory 生成的模块目标清单（不写文件，依赖 lib/collector 构建产物）"
+run = "node web/packages/harness/scripts/inventory-gen.js --dry-run"
+
+[tasks.inventory-check]
+description = "检查现有模块目标清单与 inventory 的语义一致性（依赖 lib/collector 构建产物）"
+run = "node web/packages/harness/scripts/inventory-gen.js --check"
+
+[tasks.inventory-write]
+description = "显式生成并原子替换模块目标清单（依赖 lib/collector 构建产物）"
+run = "node web/packages/harness/scripts/inventory-gen.js --write"
+
+[tasks.test-ui]
+description = "运行 Cockpit 桌面与手机浏览器验收"
+run = "pnpm --dir web test:ui"
+
+[tasks.test-topology]
+description = "验证当前 inventory 与极端拓扑的桌面、手机布线效果（不采集设备）"
+run = "node web/packages/harness/scripts/topology-acceptance.js"
+
+[tasks.docker-smoke]
+description = "构建并冒烟验证 Compose（Harness 单服务 + 引擎状态）"
+run = "web/deploy/docker-smoke.sh"
+
+[tasks.scan-site-data]
+description = "扫描待入库文件中的私网地址、私钥与私有黑名单（NESTWATCH_SITE_DENYLIST）命中"
+run = "scripts/scan-site-data.sh"
+
+[tasks.verify]
+description = "部署前完整门禁：静态检查、构建、单元测试、浏览器验收"
+run = "bash -n check.sh && for f in checks/*/check.sh lib/*.sh web/deploy/*.sh scripts/*.sh; do bash -n \"$f\"; done && scripts/scan-site-data.sh && mise run build && mise run test && mise run test-ui"
+
+[tasks.verify-ci]
+description = "CI 门禁：静态检查、构建、单元测试（不含本机浏览器验收）"
+run = "bash -n check.sh && for f in checks/*/check.sh lib/*.sh web/deploy/*.sh scripts/*.sh; do bash -n \"$f\"; done && scripts/scan-site-data.sh && mise run build && mise run test"
+
+[tasks.deploy]
+description = "同步 Compose 与环境变量到 NESTWATCH_DEPLOY_HOST 并启动（不拉镜像，不跑 verify 门禁）"
+run = "web/deploy/deploy-remote.sh"

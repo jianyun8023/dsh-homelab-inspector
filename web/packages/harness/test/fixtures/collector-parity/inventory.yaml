@@ -1,0 +1,49 @@
+# Go Collector / TS 引擎对拍夹具（Phase 0）。
+#
+# 该 inventory 只服务于 scripts/collector-oracle.js 与 scripts/collector-parity.js：
+# - 2 个站点、3 个节点，覆盖 ok / warn / fail 三种节点投影；
+# - 2 个模块：openwrt 走稳定 ok/warn 路径，pve 走 fail + target.error 路径；
+# - 1 个 scrutiny protectionJob：Go Collector 启动时要求存在 scrutiny 绑定
+#   （cmd/collector 的 resolveScrutinyBinding），因此必须保留。
+#
+# 模块名必须来自 internal/inventorygen 的 renderer allowlist，且 conf 必须能通过
+# inventorygen.Check。这里选两个 ssh_hosts_v1 模块（openwrt、pve），conf 第一列
+# 与 inventory targets 一致；pve 的显示列写成 URL，使同一份 hosts.conf 也能被
+# internal/scrutiny.New 当作实例清单解析（只用于来源初始化，不产生真实网络依赖）。
+schemaVersion: 2
+
+sites:
+  - id: parity-a
+    name: 对拍站点 A
+    cidrs: [10.42.0.0/24]
+  - id: parity-b
+    name: 对拍站点 B
+    cidrs: [10.43.0.0/24]
+
+nodes:
+  - { id: parity-node-ok, name: 稳定节点, site: parity-a, address: 10.42.0.10, x: 100, y: 100 }
+  - { id: parity-node-warn, name: 告警节点, site: parity-a, address: 10.42.0.11, x: 220, y: 100 }
+  - { id: parity-node-fail, name: 失败节点, site: parity-b, address: 10.43.0.20, x: 100, y: 220 }
+
+edges: []
+
+checks:
+  - module: openwrt
+    conf: checks/openwrt/hosts.conf
+    targets: [parity-node-ok, parity-node-warn]
+  - module: pve
+    conf: checks/pve/hosts.conf
+    targets: [parity-node-fail]
+
+protectionJobs:
+  - jobId: parity-scrutiny
+    provider: scrutiny
+    category: telemetry
+    name: 对拍 Scrutiny 上传
+    source: parity-node-fail
+    target: parity-node-fail
+    timezone: Asia/Shanghai
+    schedule: 15m
+    rpoSeconds: 1800
+    included: []
+    excluded: []

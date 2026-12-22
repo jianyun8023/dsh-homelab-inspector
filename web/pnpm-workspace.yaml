@@ -1,0 +1,15 @@
+packages:
+  - packages/*
+injectWorkspacePackages: true
+confirmModulesPurge: false
+allowBuilds:
+  '@deepseek-ai/dsh-subprocess-local': true
+  node-pty: true
+  '@google/genai': false
+  koffi: false
+  protobufjs: false
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@deepseek-ai/*'
+  - '@types/react'
+  - '@types/react-dom'

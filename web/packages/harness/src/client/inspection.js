@@ -1,0 +1,44 @@
+// 设备与服务都可以是巡检目标，只有设备才有节点详情。
+export function eventList(overview, inventory, filter) {
+  const nodes = new Map(overview?.nodes.map((node) => [node.id, node]))
+  const services = new Map(inventory?.services?.map((service) => [service.id, service]))
+  const events = overview?.anomalies || []
+  const pending = events.filter((event) => !event.acknowledged).length
+  const counts = { all: events.length, pending, deferred: events.length - pending }
+  const rank = { fail: 2, warn: 1 }
+  const items = events.filter((event) => filter === 'all' || event.acknowledged === (filter === 'deferred'))
+    .sort((a, b) => Number(a.acknowledged) - Number(b.acknowledged)
+      || rank[b.lastStatus] - rank[a.lastStatus] || Date.parse(b.openedAt) - Date.parse(a.openedAt))
+    .map((event) => {
+      const node = nodes.get(event.target)
+      const service = services.get(event.target)
+      const bound = node?.modules.includes(event.module) || Boolean(service && inventory.checks.some(
+        (binding) => binding.module === event.module && binding.targets.includes(event.target)))
+      return { event, node, name: node?.name || service?.name || event.target, service, bound }
+    })
+  return { counts, items }
+}
+
+// 保留采集顺序，只把选中的模块或检查项提到最前面。
+export function focusFirst(items, matches) {
+  const index = items.findIndex(matches)
+  return index <= 0 ? items : [items[index], ...items.slice(0, index), ...items.slice(index + 1)]
+}
+
+// history 按时间分页，窗口内可能有其他任务。仅汇总这次请求实际返回的记录。
+export function runResults(run, history) {
+  const results = history.results.filter((item) => item.runId === run.id &&
+    (!run.module || run.module === item.module) && (!run.target || run.target === item.target))
+  const counts = { ok: 0, warn: 0, fail: 0, error: 0 }
+  for (const result of results) counts[result.error ? 'error' : result.status]++
+  return { results, counts, truncated: history.truncated || !history.complete }
+}
+
+// 目标级采集错误不会关闭原来的异常；检查项消失也不能据此断言恢复。
+export function checkEvidence(result, checkId) {
+  if (!result) return { status: 'unknown', label: '未找到对应记录' }
+  if (result.error) return { status: 'error', label: '采集出错', message: result.error }
+  if (checkId === 'target.error') return { status: 'ok', label: '采集成功' }
+  const check = result.checks?.find((item) => item.checkId === checkId)
+  return check || { status: 'unknown', label: '未返回该检查项' }
+}

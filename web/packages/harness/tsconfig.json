@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "lib": [
+      "ES2024",
+      "DOM"
+    ],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmitOnError": true,
+    "outDir": "lib",
+    "rootDir": "src",
+    "paths": {
+      "@deepseek-ai/dsh-typert-protocol": [
+        "./src/typert-protocol-meta.d.ts"
+      ]
+    },
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2024",
+    "tsBuildInfoFile": "node_modules/.cache/harness-host.tsbuildinfo",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/index.ts",
+    "src/typert-protocol-meta.d.ts",
+    "src/types.ts",
+    "src/client-entry.ts",
+    "src/diagnosis.js",
+    "src/tools.ts",
+    "src/anthropic-web-search.ts",
+    "src/collector/**/*.ts"
+  ]
+}

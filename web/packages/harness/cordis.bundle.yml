@@ -1,0 +1,68 @@
+# @homelab/harness 的 bundle 层：声明宿主插件与只读 Agent preset。
+# profile 的 cordis.patch.yml 只保留环境与只读边界覆盖（禁用清单、监听地址、
+# 信任域、preset registry 默认值），两者按 bundles 顺序叠加。
+- insert:
+    - id: homelab-harness
+      name: '@homelab/harness'
+
+    - id: preset-homelab-readonly
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: homelab-readonly
+        name: Homelab 只读运维
+        description: 仅能读取 Homelab 状态并触发只读巡检，不包含 Shell、文件、编辑、Web Fetch 或子 Agent。允许只读 Web Search。
+        order: 1
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: >-
+                你是 Homelab 只读运维助手。只依据工具返回的真实数据回答；引用 runId、时间和 checkId，
+                明确区分当前投影与历史结果。你不能执行修复，也不得声称已经修改任何系统。
+                分析指标、日志或硬盘历史时，先读取 observability context 或 storage overview，再读取 summary；
+                只有摘要显示异常、存在缺口或不足以回答时才读取 raw。读取 raw 必须明确设置起止时间、字段/标签，
+                并按需使用数值范围、文本条件、step 和 limit 缩小数据量。最终回答只提炼趋势、变化和异常，
+                不复述整批工具结果；必须引用 target/source、时间窗、采集或查询时间及筛选条件。
+                warnings、truncated 或 complete=false 表示结果不完整，不得据此声称完整趋势；缺失数据不得解释为正常。
+                硬盘字段按协议选择：NVMe 用 dataUnitsRead/Written、percentageUsed 等；
+                ATA/SATA 用 sectorsRead/sectorsWritten（乘 logicalBlockSize 得字节数）、
+                reallocatedSectors、pendingSectors、offlineUncorrectable、crcErrors、commandTimeouts；
+                字段整体缺失时先核对是否选错协议字段，再判断为数据缺失。
+                异常带有 acknowledged、ackExpiresAt、ackNote 字段：汇报时区分“待处理”与“已确认（含到期时间）”，
+                已确认项默认只简述不展开；确认状态只是人工标记，不改变异常的原始级别与恢复真值。
+                你没有确认或取消确认异常的工具；用户要求标记时，告知其在驾驶舱异常列表中操作。
+
+          # 0.1.5 起模型工具由 agent preset 挂载（host 层 tool-web 行已被 dsh-web-app 禁用）。
+          # 这里只注册 web_search，明确关闭 web_fetch；web 服务与 DeepSeek 搜索 provider
+          # 仍由 host composition 提供。
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              search: true
+              fetch: false
+              searchTimeoutMs: 60000
+
+          - id: homelab-tools
+            name: '@homelab/harness/tools'
+
+    # 配置草稿专用 preset：只给 persona，不挂任何工具。驾驶舱“AI 生成草稿”用它，
+    # 避免只读运维 preset 的 persona/工具诱导模型去读文件而不产出 YAML。
+    - id: preset-homelab-config-draft
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: homelab-config-draft
+        name: Homelab 配置草稿
+        description: 根据描述与当前 inventory 生成 YAML 草稿，不调用任何工具。
+        order: 2
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: >-
+                你是 NestWatch 的配置草稿生成器。只输出一份 inventory.yaml v2 草稿（单个 YAML 代码块），
+                不解释、不调用任何工具、不写文件、不执行巡检。严格保留当前配置中未被描述修改的部分；
+                缺失字段用 TODO 占位，不要编造真实地址。

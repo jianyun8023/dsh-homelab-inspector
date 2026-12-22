@@ -1,0 +1,59 @@
+name: homelab-harness
+# 采集引擎随 Harness 插件启动，生产只有一个应用服务：
+#   harness        → NestWatch 宿主（Typert Remote + 插件内采集引擎）
+#   volume-init    → 一次性把持久卷 chown 给 harness 用户（只读根下的唯一例外）
+services:
+  volume-init:
+    image: ${HARNESS_IMAGE:?HARNESS_IMAGE must be set to a digest or sha tag}
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [/bin/sh, -c]
+    # harness-data 挂 /data（DSH_HOME：配置、凭据、profiles），
+    # collector-data 挂 /data/nestwatch（历史 SQLite DB，升级时直接复用）。
+    command: ["chown -R 10002:10001 /data && chown -R 10002:10001 /data/nestwatch"]
+    volumes:
+      - harness-data:/data
+      - collector-data:/data/nestwatch
+
+  harness:
+    image: ${HARNESS_IMAGE:?HARNESS_IMAGE must be set to a digest or sha tag}
+    restart: unless-stopped
+    user: "10002:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      volume-init: { condition: service_completed_successfully }
+    ports: ["${BIND_ADDR:-127.0.0.1}:${HARNESS_PORT:-3080}:3080"]
+    environment:
+      HOME: /home/harness
+      KUBECONFIG: /home/harness/.kube/config
+      # 历史 DB 位于 collector-data 卷（挂到 /data/nestwatch），升级不重建。
+      NESTWATCH_DATA_DIR: /data/nestwatch
+      NESTWATCH_TPLINK_PASSWORD: ${NESTWATCH_TPLINK_PASSWORD:-}
+      NESTWATCH_PROMETHEUS_URL: ${NESTWATCH_PROMETHEUS_URL:-}
+      NESTWATCH_PROMETHEUS_BEARER_TOKEN: ${NESTWATCH_PROMETHEUS_BEARER_TOKEN:-}
+      NESTWATCH_LOKI_URL: ${NESTWATCH_LOKI_URL:-}
+      NESTWATCH_LOKI_BEARER_TOKEN: ${NESTWATCH_LOKI_BEARER_TOKEN:-}
+      NESTWATCH_LOKI_TENANT_ID: ${NESTWATCH_LOKI_TENANT_ID:-}
+      NESTWATCH_GRAFANA_URL: ${NESTWATCH_GRAFANA_URL:-}
+      NESTWATCH_TRUSTED_HOSTS: ${NESTWATCH_TRUSTED_HOSTS:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # 只读根 + tmpfs 下，原生插件缓存会以 mmap 失败（failed to map segment）；
+      # 镜像内预编译二进制固定，直接从包内加载即可。
+      NARB_DISABLE_NATIVE_CACHE: "1"
+    volumes:
+      - harness-data:/data
+      - collector-data:/data/nestwatch
+      # 凭据只读挂载给宿主进程：引擎执行 inventory 白名单脚本时使用，模型工具不可达。
+      # SSH_DIR 内的私钥必须对 10002:10001 可读且为 0600，否则 ssh 会拒绝使用。
+      - ${SSH_DIR:?SSH_DIR must point to the Harness SSH directory}:/home/harness/.ssh:ro
+      - ${KUBECONFIG_FILE:?KUBECONFIG_FILE must point to a kubeconfig file}:/home/harness/.kube/config:ro
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+
+volumes:
+  harness-data:
+  collector-data:

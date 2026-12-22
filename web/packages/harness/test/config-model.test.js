@@ -1,0 +1,250 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  CONFIG_SECTIONS,
+  SCHEMA_VERSION,
+  appendAt,
+  appendSelectorLabel,
+  canSave,
+  createEmptyModel,
+  fieldInputValue,
+  formatList,
+  formatSelector,
+  generatedFileCount,
+  issueSection,
+  issuesBySection,
+  modelFromYaml,
+  nestedFields,
+  normalizeModel,
+  optionValues,
+  parseList,
+  removeAt,
+  removeSelectorLabel,
+  saveDisabledReason,
+  sectionById,
+  sectionLabel,
+  selectorEntries,
+  tableFields,
+  updateAt,
+  updateField,
+  updateSelectorLabel,
+  updateSelectorValue,
+  validationSummary,
+  yamlFromModel
+} from '../src/client/config-model.js'
+
+// 覆盖 inventory v2 的全部可编辑分区，包含多标签 selector、服务端点与保护任务扩展字段。
+const SAMPLE = `schemaVersion: 2
+sites:
+  - id: main
+    name: 主站
+    cidrs: [192.0.2.0/24, 203.0.113.0/24]
+nodes:
+  - id: lab-switch
+    name: 主站交换机
+    site: main
+    address: 192.0.2.254
+    x: 120
+    y: 120
+  - id: lab-pve
+    name: 主站 PVE
+    site: main
+    address: 192.0.2.2
+    x: 120
+    y: 260
+    observability:
+      prometheus:
+        selectors:
+          - { job: pve-exporter, id: node/pve }
+      loki:
+        selectors: [{ host: lab-pve }]
+edges:
+  - { from: lab-switch, to: lab-pve, kind: lan, label: 10GbE }
+services:
+  - id: smart
+    name: Scrutiny
+    kind: telemetry
+    runsOn: lab-pve
+    endpoints:
+      - { protocol: https, host: smart.example.com, port: 443 }
+relations:
+  - { from: lab-pve, to: smart, kind: hosts, protocol: kubernetes }
+checks:
+  - { module: pve, conf: checks/pve/hosts.conf, targets: [lab-pve] }
+protectionJobs:
+  - jobId: pve-main-pbs
+    provider: proxmox-pbs
+    category: backup
+    name: 主站 PVE → PBS
+    source: lab-pve
+    target: pbs
+    timezone: Asia/Shanghai
+    schedule: "02:00"
+    rpoSeconds: 86400
+    included:
+      - { id: "100", kind: ct, name: CT 100 PostgreSQL }
+`
+
+const model = () => modelFromYaml(SAMPLE)
+
+test('YAML ↔ 模型往返保留全部 v2 分区与保护任务扩展字段', () => {
+  const parsed = model()
+  assert.equal(parsed.schemaVersion, 2)
+  assert.equal(parsed.sites[0].cidrs.length, 2)
+  assert.deepEqual(parsed.nodes[1].observability.prometheus.selectors[0], { job: 'pve-exporter', id: 'node/pve' })
+  assert.equal(parsed.services[0].endpoints[0].port, 443)
+  assert.equal(parsed.protectionJobs[0].included[0].name, 'CT 100 PostgreSQL')
+  assert.deepEqual(modelFromYaml(yamlFromModel(parsed)), parsed)
+})
+
+test('解析失败与结构非法都显式报错，不返回半成品模型', () => {
+  assert.throws(() => modelFromYaml('nodes: [1'), /YAML 解析失败/)
+  assert.throws(() => modelFromYaml('- 1\n- 2'), /inventory 必须是 YAML 映射/)
+  assert.throws(() => modelFromYaml(''), /inventory 必须是 YAML 映射/)
+})
+
+test('normalizeModel 补齐缺失分区、默认 schemaVersion 并保留未知分区', () => {
+  const normalized = normalizeModel({ sites: [{ id: 'a', name: 'A' }], extra: { keep: true } })
+  assert.equal(normalized.schemaVersion, SCHEMA_VERSION)
+  for (const section of ['sites', 'nodes', 'edges', 'services', 'relations', 'checks', 'protectionJobs']) {
+    assert.ok(Array.isArray(normalized[section]), `${section} 应为数组`)
+  }
+  assert.deepEqual(normalized.extra, { keep: true })
+  assert.deepEqual(createEmptyModel().checks, [])
+})
+
+test('分区 schema 的表格字段都能由 createRow 提供，嵌套字段单独渲染', () => {
+  for (const section of CONFIG_SECTIONS) {
+    const row = section.createRow()
+    for (const field of tableFields(section)) assert.ok(field.key in row, `${section.id}.${field.key} 应有默认值`)
+    assert.ok(section.label && section.singular, `${section.id} 需要中文标签`)
+  }
+  assert.deepEqual(nestedFields(sectionById('nodes')).map((field) => field.key), ['observability'])
+  assert.deepEqual(nestedFields(sectionById('services')).map((field) => field.key), ['endpoints'])
+  assert.equal(sectionById('missing'), null)
+  assert.equal(sectionLabel('protectionJobs'), '保护任务')
+  assert.equal(sectionLabel('unknown'), '全局')
+})
+
+test('表单字段写入是不可变的，并支持嵌套 selector 路径', () => {
+  const before = model()
+  const renamed = updateField(before, 'nodes', 0, 'name', '主站核心交换机')
+  assert.equal(renamed.nodes[0].name, '主站核心交换机')
+  assert.equal(before.nodes[0].name, '主站交换机')
+  assert.notEqual(renamed.nodes, before.nodes)
+  assert.equal(renamed.sites, before.sites, '未触及的分区保持同一引用')
+  const relabeled = updateAt(before, ['nodes', 1, 'observability', 'prometheus', 'selectors', 0, 'job'], 'node-exporter')
+  assert.equal(relabeled.nodes[1].observability.prometheus.selectors[0].job, 'node-exporter')
+  assert.equal(before.nodes[1].observability.prometheus.selectors[0].job, 'pve-exporter')
+})
+
+test('增删行覆盖分区与嵌套数组', () => {
+  const before = model()
+  const withSite = appendAt(before, ['sites'], { id: 'edge', name: '异地站', cidrs: [] })
+  assert.equal(withSite.sites.length, 2)
+  assert.equal(before.sites.length, 1)
+  const withoutCheck = removeAt(before, ['checks'], 0)
+  assert.deepEqual(withoutCheck.checks, [])
+  const withEndpoint = appendAt(before, ['services', 0, 'endpoints'], { protocol: 'http', host: 'smart.local', port: 80 })
+  assert.equal(withEndpoint.services[0].endpoints.length, 2)
+  assert.equal(before.services[0].endpoints.length, 1)
+  const removedEndpoint = removeAt(withEndpoint, ['services', 0, 'endpoints'], 0)
+  assert.deepEqual(removedEndpoint.services[0].endpoints.map((endpoint) => endpoint.port), [80])
+})
+
+test('selector 按标签键值对增删改，保持多标签与顺序', () => {
+  const selectors = [{ job: 'pve-exporter', id: 'node/pve' }]
+  assert.deepEqual(selectorEntries(selectors[0]), [['job', 'pve-exporter'], ['id', 'node/pve']])
+  assert.equal(formatSelector(selectors[0]), 'job=pve-exporter, id=node/pve')
+  assert.deepEqual(selectorEntries(null), [])
+  const relabeled = updateSelectorLabel(selectors, 0, 0, 'export_job')
+  assert.deepEqual(Object.keys(relabeled[0]), ['export_job', 'id'])
+  const revalued = updateSelectorValue(selectors, 0, 1, 'node/edge-pve')
+  assert.equal(revalued[0].id, 'node/edge-pve')
+  assert.equal(selectors[0].id, 'node/pve', '原数组不被修改')
+  const appended = appendSelectorLabel(selectors, 0)
+  assert.deepEqual(Object.keys(appended[0]), ['job', 'id', ''])
+  assert.deepEqual(removeSelectorLabel(selectors, 0, 0), [{ id: 'node/pve' }])
+})
+
+test('列表字段与控件输入按字段类型转换', () => {
+  assert.deepEqual(parseList(' a, b ,, c '), ['a', 'b', 'c'])
+  assert.deepEqual(parseList(''), [])
+  assert.equal(formatList(['a', 'b']), 'a, b')
+  assert.equal(formatList(undefined), '')
+  const listField = { key: 'cidrs', kind: 'list' }
+  const numberField = { key: 'x', kind: 'number' }
+  const textField = { key: 'name', kind: 'text' }
+  assert.deepEqual(fieldInputValue(listField, '192.0.2.0/24, 198.51.100.0/24'), ['192.0.2.0/24', '198.51.100.0/24'])
+  assert.equal(fieldInputValue(numberField, ''), undefined)
+  assert.equal(fieldInputValue(numberField, '12'), 12)
+  assert.equal(fieldInputValue(numberField, 12), 12)
+  assert.equal(fieldInputValue(textField, '主站'), '主站')
+})
+
+test('下拉选项来自模型本身，缺 id 的行不进入候选', () => {
+  const current = model()
+  current.services.push({ id: 'no-id-service' }, { name: '缺 id 的服务' })
+  assert.deepEqual(optionValues(current, 'sites'), ['main'])
+  assert.deepEqual(optionValues(current, 'nodes'), ['lab-switch', 'lab-pve'])
+  assert.deepEqual(optionValues(current, 'targets'), ['lab-switch', 'lab-pve', 'smart', 'no-id-service'])
+  assert.deepEqual(optionValues(current, 'categories'), ['backup', 'sync', 'telemetry'])
+  assert.deepEqual(optionValues(current, 'unknown'), [])
+  assert.deepEqual(optionValues(null, 'nodes'), [])
+})
+
+test('只有 ok 且 changed 才允许保存，并给出禁用原因', () => {
+  assert.equal(canSave(null), false)
+  assert.equal(canSave({ ok: false, changed: true }), false)
+  assert.equal(canSave({ ok: true, changed: false }), false)
+  assert.equal(canSave({ ok: true, changed: true }), true)
+  assert.equal(saveDisabledReason(null), '等待校验结果')
+  assert.equal(saveDisabledReason({ ok: false, changed: false }), '校验未通过，不能保存')
+  assert.equal(saveDisabledReason({ ok: true, changed: false }), '与当前生效配置一致，没有需要保存的变更')
+  assert.equal(saveDisabledReason({ ok: true, changed: true }), null)
+  assert.equal(saveDisabledReason({ ok: true, changed: true }, true), 'DEMO 模式不支持修改配置')
+})
+
+test('校验摘要展示 issues 数、生成文件数与 warnings 无关的保存状态', () => {
+  assert.deepEqual(validationSummary(null), { tone: 'gray', label: '尚未校验', detail: '' })
+  const failed = validationSummary({ ok: false, issues: [{ path: '', message: 'x' }, { path: '', message: 'y' }], files: [], warnings: [], changed: false })
+  assert.equal(failed.tone, 'red')
+  assert.equal(failed.label, '校验未通过')
+  assert.match(failed.detail, /2 个问题/)
+  const unchanged = validationSummary({ ok: true, issues: [], files: [{ path: 'a' }], warnings: [], changed: false })
+  assert.equal(unchanged.label, '与当前生效配置一致')
+  const ready = validationSummary({ ok: true, issues: [], files: [{ path: 'a' }, { path: 'b' }], warnings: ['w'], changed: true })
+  assert.equal(ready.tone, 'green')
+  assert.equal(ready.label, '校验通过，可保存')
+  assert.match(ready.detail, /2 个目标清单文件/)
+  assert.equal(generatedFileCount({ files: [{ path: 'a' }] }), 1)
+  assert.equal(generatedFileCount(null), 0)
+})
+
+test('服务端 issue 消息映射到表单分区，无法归类时为全局', () => {
+  const cases = [
+    ['node lab-pve 引用了未知 site main', 'nodes'],
+    ['node lab-pve 的 prometheus selector 含非法标签 "bad-label"', 'nodes'],
+    ['重复的 site：main', 'sites'],
+    ['site 的 id 与 name 必填', 'sites'],
+    ['service smart 的 endpoint 无效', 'services'],
+    ['service smart 引用了未知 node k3s', 'services'],
+    ['edge 引用了未知 node home-x', 'edges'],
+    ['relation 引用了未知资源 smart', 'relations'],
+    ['module openwrt 没有目标', 'checks'],
+    ['目标清单存在空目标', 'checks'],
+    ['protection job pve-main-pbs 定义不完整', 'protectionJobs'],
+    ['inventory.yaml 格式无效', null]
+  ]
+  for (const [message, expected] of cases) assert.equal(issueSection({ path: '', message }), expected, message)
+  assert.equal(issueSection({ path: 'nodes[0].site', message: '任意消息' }), 'nodes')
+  assert.equal(issueSection({ path: '', message: '' }), null)
+  assert.equal(issueSection(null), null)
+  const grouped = issuesBySection([
+    { path: '', message: '重复的 site：main' },
+    { path: '', message: 'site 的 id 与 name 必填' },
+    { path: '', message: 'inventory.yaml 格式无效' }
+  ])
+  assert.equal(grouped.sites.length, 2)
+  assert.equal(grouped.nodes, undefined)
+})

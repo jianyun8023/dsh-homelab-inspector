@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "rows": {
+    "runs": [
+      {
+        "id": 1,
+        "source": "manual",
+        "requestedModule": null,
+        "requestedTarget": null,
+        "status": "finished",
+        "queuedAt": "2026-12-04T15:30:23.702781Z",
+        "configVersion": "inventory-v2-sha256-e93c37983db38516dc66b8600e9f31d2cd2cdf9e2bc022bb77d40c9fc87010dd",
+        "startedAt": "2026-12-04T15:30:23.703169Z",
+        "finishedAt": "2026-12-04T15:30:25.048985Z",
+        "error": null,
+        "valid": true
+      }
+    ],
+    "moduleResults": [
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "status": "warn",
+        "error": null,
+        "exitCode": 1,
+        "observedAt": "2026-12-04T15:30:24.045664Z",
+        "rawOutput": "{\"schemaVersion\":2,\"type\":\"module_start\",\"module\":\"openwrt\"}\n{\"schemaVersion\":2,\"type\":\"target_start\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-ok\",\"observedAt\":\"2026-12-04T15:30:24.000000001Z\"}\n{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-ok\",\"checkId\":\"openwrt.parity-node-ok.probe\",\"status\":\"ok\",\"label\":\"probe\",\"message\":\"rtt=1ms\"}\n{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-ok\",\"checkId\":\"openwrt.parity-node-ok.disk\",\"status\":\"ok\",\"label\":\"disk\",\"message\":\"used=20%\"}\n{\"schemaVersion\":2,\"type\":\"target_end\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-ok\",\"observedAt\":\"2026-12-04T15:30:24.000000001Z\",\"status\":\"ok\",\"error\":null}\n{\"schemaVersion\":2,\"type\":\"target_start\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-warn\",\"observedAt\":\"2026-12-04T15:30:24.000000001Z\"}\n{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-warn\",\"checkId\":\"openwrt.parity-node-warn.probe\",\"status\":\"ok\",\"label\":\"probe\",\"message\":\"rtt=2ms\"}\n{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-warn\",\"checkId\":\"openwrt.parity-node-warn.disk\",\"status\":\"warn\",\"label\":\"disk\",\"message\":\"used=85%\"}\n{\"schemaVersion\":2,\"type\":\"target_end\",\"module\":\"openwrt\",\"collectorTarget\":\"parity-node-warn\",\"observedAt\":\"2026-12-04T15:30:24.000000001Z\",\"status\":\"warn\",\"error\":null}\n{\"schemaVersion\":2,\"type\":\"module_end\",\"module\":\"openwrt\",\"status\":\"warn\",\"exitCode\":1,\"error\":null}\n",
+        "valid": true
+      },
+      {
+        "runId": 1,
+        "module": "pve",
+        "status": "fail",
+        "error": null,
+        "exitCode": 2,
+        "observedAt": "2026-12-04T15:30:25.047339Z",
+        "rawOutput": "{\"schemaVersion\":2,\"type\":\"module_start\",\"module\":\"pve\"}\n{\"schemaVersion\":2,\"type\":\"target_start\",\"module\":\"pve\",\"collectorTarget\":\"parity-node-fail\",\"observedAt\":\"2026-12-04T15:30:25.000000001Z\"}\n{\"schemaVersion\":2,\"type\":\"check\",\"module\":\"pve\",\"collectorTarget\":\"parity-node-fail\",\"checkId\":\"pve.parity-node-fail.ssh\",\"status\":\"fail\",\"label\":\"ssh\",\"message\":\"无法连接或采集失败\"}\n{\"schemaVersion\":2,\"type\":\"target_end\",\"module\":\"pve\",\"collectorTarget\":\"parity-node-fail\",\"observedAt\":\"2026-12-04T15:30:25.000000001Z\",\"status\":\"fail\",\"error\":\"ssh_unreachable\"}\n{\"schemaVersion\":2,\"type\":\"module_end\",\"module\":\"pve\",\"status\":\"fail\",\"exitCode\":2,\"error\":null}\n",
+        "valid": true
+      }
+    ],
+    "targetResults": [
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-ok",
+        "status": "ok",
+        "error": null,
+        "observedAt": "2026-12-04T15:30:24.000000001Z"
+      },
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-warn",
+        "status": "warn",
+        "error": null,
+        "observedAt": "2026-12-04T15:30:24.000000001Z"
+      },
+      {
+        "runId": 1,
+        "module": "pve",
+        "target": "parity-node-fail",
+        "status": "fail",
+        "error": "ssh_unreachable",
+        "observedAt": "2026-12-04T15:30:25.000000001Z"
+      }
+    ],
+    "checkResults": [
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-ok",
+        "checkId": "openwrt.parity-node-ok.disk",
+        "status": "ok",
+        "label": "disk",
+        "message": "used=20%"
+      },
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-ok",
+        "checkId": "openwrt.parity-node-ok.probe",
+        "status": "ok",
+        "label": "probe",
+        "message": "rtt=1ms"
+      },
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-warn",
+        "checkId": "openwrt.parity-node-warn.disk",
+        "status": "warn",
+        "label": "disk",
+        "message": "used=85%"
+      },
+      {
+        "runId": 1,
+        "module": "openwrt",
+        "target": "parity-node-warn",
+        "checkId": "openwrt.parity-node-warn.probe",
+        "status": "ok",
+        "label": "probe",
+        "message": "rtt=2ms"
+      },
+      {
+        "runId": 1,
+        "module": "pve",
+        "target": "parity-node-fail",
+        "checkId": "pve.parity-node-fail.ssh",
+        "status": "fail",
+        "label": "ssh",
+        "message": "无法连接或采集失败"
+      }
+    ],
+    "anomalyOccurrences": [
+      {
+        "id": 1,
+        "module": "openwrt",
+        "target": "parity-node-warn",
+        "checkId": "openwrt.parity-node-warn.disk",
+        "openedAt": "2026-12-04T15:30:24.000000001Z",
+        "closedAt": null,
+        "lastStatus": "warn",
+        "lastRunId": 1,
+        "acknowledgedAt": null,
+        "ackExpiresAt": null,
+        "ackNote": null
+      },
+      {
+        "id": 2,
+        "module": "pve",
+        "target": "parity-node-fail",
+        "checkId": "target.error",
+        "openedAt": "2026-12-04T15:30:25.000000001Z",
+        "closedAt": null,
+        "lastStatus": "fail",
+        "lastRunId": 1,
+        "acknowledgedAt": null,
+        "ackExpiresAt": null,
+        "ackNote": null
+      }
+    ]
+  }
+}

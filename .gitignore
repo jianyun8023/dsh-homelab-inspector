@@ -1,0 +1,48 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# 临时与日志
+*.log
+*.tmp
+.cache/
+
+# 环境与本机覆盖配置(密钥/私有清单不入库)
+.env
+.env.*
+*.local.conf
+.mise.local.toml
+node_modules/
+.pnpm-store/
+web/.data/
+web/packages/harness/lib/
+web/packages/harness/resources/
+web/packages/harness/.generated/
+web/packages/harness/.dsh*/
+*.db
+*.db-shm
+*.db-wal
+
+# Python 缓存（旧采集器残留）
+__pycache__/
+
+# Git worktrees（本地实验分支，不入库）
+.worktrees/
+
+# Go build adapter cache (sandbox redirect)
+.gocache/
+
+# 构建产物：bundle tarball
+web/dist/
+
+# 站点配置不入库：真实 inventory、由它生成的目标清单与手写忽略规则只放在本机或私有配置库
+/inventory.yaml
+checks/*/*.conf

@@ -1,0 +1,405 @@
+# 示例 inventory：虚构的两站点 Homelab，只用于测试、演示和首次安装模板。
+# 地址使用 RFC 5737 文档网段，域名使用 example.com；真实站点清单不入库。
+# 本地巡检：复制为仓库根的 inventory.yaml（已被 .gitignore 忽略），再运行 mise run inventory-write。
+schemaVersion: 2
+sites:
+  - id: main
+    name: 主站
+    cidrs: [192.0.2.0/24]
+  - id: edge
+    name: 异地站
+    cidrs: [198.51.100.0/24, 203.0.113.0/24]
+
+nodes:
+  - { id: lab-router, name: 主站 OpenWrt, site: main, address: 192.0.2.1, x: 120, y: 120 }
+  - { id: lab-ap, name: 主站无线 AP, site: main, address: 192.0.2.3, x: 120, y: 190 }
+  - id: lab-pve
+    name: 主站 PVE
+    site: main
+    address: 192.0.2.10
+    x: 120
+    y: 260
+    observability:
+      prometheus:
+        selectors:
+          - { job: pve-exporter, id: node/lab-pve }
+          - { job: nut-exporter, instance: "192.0.2.10:3493" }
+          - { job: scrutiny-external-api, host_id: lab-pve }
+      loki:
+        selectors: [{ host: lab-pve }]
+  - id: lab-nas
+    name: fnOS NAS
+    site: main
+    address: 192.0.2.20
+    x: 40
+    y: 420
+    observability:
+      prometheus:
+        selectors:
+          - { job: node-exporter, instance: lab-nas }
+          - { job: scrutiny-external-api, host_id: fnOS }
+      loki:
+        selectors: [{ hostname: lab-nas }]
+  - id: lab-dsm
+    name: 主站 DSM
+    site: main
+    address: 192.0.2.21
+    x: 160
+    y: 420
+    observability:
+      prometheus:
+        selectors: [{ job: scrutiny-external-api, host_id: lab-dsm }]
+      loki:
+        selectors: [{ host: lab-dsm }]
+  - id: lab-dns
+    name: AdGuard Home
+    site: main
+    address: 192.0.2.53
+    x: 280
+    y: 420
+    observability:
+      loki:
+        selectors: [{ host: lab-dns }]
+  - id: lab-proxy
+    name: Nginx Gateway
+    site: main
+    address: 192.0.2.80
+    x: 280
+    y: 260
+    observability:
+      loki:
+        selectors: [{ host: lab-proxy }]
+  - { id: lab-desktop, name: 开发桌面（VM 104）, site: main, address: 192.0.2.40, x: 200, y: 500 }
+  - { id: lab-hass, name: 主站 Home Assistant, site: main, address: 192.0.2.30, x: 40, y: 560 }
+  - { id: edge-router, name: 异地 OpenWrt, site: edge, address: 198.51.100.1, x: 600, y: 120 }
+  - id: edge-pve
+    name: 异地 PVE
+    site: edge
+    address: 198.51.100.10
+    x: 600
+    y: 320
+    observability:
+      prometheus:
+        selectors: [{ job: scrutiny-external-api, host_id: edge-pve }]
+  - { id: edge-hass, name: 异地 Home Assistant, site: edge, address: 198.51.100.30, x: 980, y: 420 }
+  - { id: k3s-gw, name: K3s 网关, site: edge, address: 203.0.113.1, x: 740, y: 280 }
+  - id: k3s
+    name: K3s 集群
+    site: edge
+    address: 203.0.113.0/24
+    x: 740
+    y: 400
+    observability:
+      prometheus:
+        selectors:
+          - { job: node-exporter, instance: "203.0.113.11:9100" }
+          - { job: node-exporter, instance: "203.0.113.12:9100" }
+          - { job: node-exporter, instance: "203.0.113.13:9100" }
+          - { job: kube-state-metrics }
+          - { job: scrutiny-external-api, host_id: k3s-node-1 }
+          - { job: scrutiny-external-api, host_id: k3s-node-2 }
+          - { job: scrutiny-external-api, host_id: k3s-node-3 }
+      loki:
+        selectors: [{ cluster: k3s }]
+  - id: k3s-node-1
+    name: K3s 控制节点 1（VM 202）
+    site: edge
+    address: 203.0.113.11
+    x: 620
+    y: 520
+    observability:
+      prometheus:
+        selectors:
+          - { job: node-exporter, instance: "203.0.113.11:9100" }
+          - { job: kube-state-metrics, node: k3s-node-1 }
+          - { job: scrutiny-external-api, host_id: k3s-node-1 }
+  - id: k3s-node-2
+    name: K3s 控制节点 2
+    site: edge
+    address: 203.0.113.12
+    x: 760
+    y: 520
+    observability:
+      prometheus:
+        selectors:
+          - { job: node-exporter, instance: "203.0.113.12:9100" }
+          - { job: kube-state-metrics, node: k3s-node-2 }
+          - { job: scrutiny-external-api, host_id: k3s-node-2 }
+      loki:
+        selectors: [{ hostname: k3s-node-2 }]
+  - id: k3s-node-3
+    name: K3s 存储节点
+    site: edge
+    address: 203.0.113.13
+    x: 900
+    y: 520
+    observability:
+      prometheus:
+        selectors:
+          - { job: node-exporter, instance: "203.0.113.13:9100" }
+          - { job: kube-state-metrics, node: k3s-node-3 }
+          - { job: scrutiny-external-api, host_id: k3s-node-3 }
+
+edges:
+  - { from: lab-router, to: edge-router, kind: wireguard }
+  - { from: lab-router, to: lab-ap, kind: lan, label: 2.5GbE }
+  - { from: lab-ap, to: lab-hass, kind: lan }
+  - { from: lab-ap, to: lab-pve, kind: lan, label: 10GbE }
+  - { from: lab-pve, to: lab-nas, kind: virtual }
+  - { from: lab-pve, to: lab-dsm, kind: virtual }
+  - { from: lab-pve, to: lab-dns, kind: virtual }
+  - { from: lab-pve, to: lab-proxy, kind: virtual }
+  - { from: lab-pve, to: lab-desktop, kind: virtual }
+  - { from: edge-router, to: edge-pve, kind: lan }
+  - { from: edge-router, to: edge-hass, kind: lan }
+  - { from: edge-router, to: k3s-gw, kind: lan }
+  - { from: edge-pve, to: k3s-gw, kind: host, label: "VM 201" }
+  - { from: edge-pve, to: k3s-node-1, kind: host, label: "VM 202" }
+  - { from: k3s-gw, to: k3s, kind: lan }
+  # 集群成员是独立的物理机或 VM，不是网关的虚拟来宾。
+  - { from: k3s, to: k3s-node-1, kind: cluster-member }
+  - { from: k3s, to: k3s-node-2, kind: cluster-member }
+  - { from: k3s, to: k3s-node-3, kind: cluster-member }
+  - { from: k3s-gw, to: k3s-node-2, kind: ingress, label: "DNAT 80/443" }
+  - { from: k3s, to: k3s-node-3, kind: storage, label: "NFS PVC" }
+  - { from: lab-dns, to: lab-router, kind: dns, label: "上游 DNS :5335" }
+
+services:
+  - id: smart
+    name: Scrutiny
+    kind: telemetry
+    runsOn: k3s
+    endpoints:
+      - { protocol: https, host: smart.example.com, port: 443 }
+
+relations:
+  - { from: k3s, to: smart, kind: hosts, protocol: kubernetes }
+
+checks:
+  - { module: openwrt, conf: checks/openwrt/hosts.conf, targets: [lab-router, edge-router, k3s-gw] }
+  - { module: pve, conf: checks/pve/hosts.conf, targets: [lab-pve, edge-pve] }
+  - { module: fnos, conf: checks/fnos/hosts.conf, targets: [lab-nas] }
+  - { module: dsm, conf: checks/dsm/hosts.conf, targets: [lab-dsm] }
+  - { module: scrutiny, conf: checks/scrutiny/instances.conf, targets: [smart] }
+  - { module: k8s, conf: checks/k8s/clusters.conf, targets: [k3s, k3s-node-1, k3s-node-2, k3s-node-3] }
+  - { module: dns, conf: checks/dns/servers.conf, targets: [lab-dns] }
+  - { module: gateway, conf: checks/gateway/hosts.conf, targets: [lab-proxy] }
+  - { module: hass, conf: checks/hass/hosts.conf, targets: [lab-hass, edge-hass] }
+  - { module: ups, conf: checks/ups/ups.conf, targets: [lab-pve] }
+  - { module: tplink, conf: checks/tplink/hosts.conf, targets: [lab-ap] }
+
+# 保护范围是声明性清单，不等同于最近一次执行成功；只有真实来源返回带时间和
+# 对象结果的证据后才会投影为 OK。params 只接受各 provider 登记的字段并严格校验。
+protectionJobs:
+  - jobId: pve-main-pbs
+    provider: proxmox-pbs
+    category: backup
+    name: 主站 PVE → PBS
+    source: lab-pve
+    target: pbs
+    timezone: Asia/Shanghai
+    schedule: "02:00"
+    rpoSeconds: 86400
+    retention: { daily: 1, weekly: 1, monthly: 4 }
+    included:
+      - { id: "100", kind: ct, name: CT 100 PostgreSQL }
+      - { id: "105", kind: ct, name: CT 105 DNS }
+      - { id: "101", kind: vm, name: VM 101 DSM system disk }
+      - { id: "104", kind: vm, name: VM 104 开发桌面 }
+      - { id: "110", kind: vm, name: VM 110 fnOS system disk }
+    excluded:
+      - { id: dsm-101-passthrough, kind: passthrough-disk, name: VM 101 DSM 直通数据盘, reason: PBS 不含直通盘，Hyper Backup 仅覆盖已选目录 }
+      - { id: database-logical, kind: database-logical, name: PostgreSQL 逻辑备份, reason: PVE 快照不等于数据库逻辑备份，逻辑备份未接入 }
+  - jobId: pve-edge-pbs
+    provider: proxmox-pbs
+    category: backup
+    name: 异地 PVE → PBS
+    source: edge-pve
+    target: pbs
+    timezone: Asia/Shanghai
+    schedule: "2,22:30"
+    rpoSeconds: 43200
+    retention: { keepLast: 3, daily: 1, weekly: 1, monthly: 1, yearly: 2 }
+    included:
+      - { id: "201", kind: vm, name: VM 201 }
+      - { id: "202", kind: vm, name: VM 202 }
+    excluded: []
+  - jobId: nas-system-image
+    provider: fnos-image
+    category: backup
+    name: fnOS 系统盘镜像
+    source: lab-nas
+    target: 本地镜像
+    timezone: Asia/Shanghai
+    schedule: manual / 无计划
+    params: { directory: /vol1/1000/backups, prefix: lab-nas-nvme0, device: nvme0n1 }
+    included:
+      - { id: p1, kind: partition, name: p1 EFI }
+      - { id: p2, kind: partition, name: p2 TRIMRECOVER }
+      - { id: p3, kind: partition, name: p3 SYSTEM }
+    excluded:
+      - { id: nas-data, kind: passthrough-disk, name: 直通数据盘, reason: 系统盘镜像不包含直通数据盘 }
+      - { id: nas-cloud-copy, kind: remote-copy, name: 网盘副本, reason: 尚未核实云端副本 }
+  - jobId: nas-photos
+    provider: fnos-remote
+    category: backup
+    name: 相册 → 云盘
+    source: lab-nas
+    target: 云盘
+    timezone: Asia/Shanghai
+    schedule: "每周三 03:01"
+    rpoSeconds: 604800
+    params: { storageName: 云盘, taskName: 相册备份 }
+    included:
+      - { id: "100001", kind: album, name: 相册 }
+    excluded: []
+  - jobId: hass-main
+    provider: ha-backups
+    category: backup
+    name: 主站 Home Assistant
+    source: lab-hass
+    target: nas
+    timezone: Asia/Shanghai
+    schedule: "每日自动（浮动）"
+    rpoSeconds: 93600
+    included:
+      - { id: "nas", kind: location, name: 主站 NAS }
+    excluded: []
+  - jobId: hass-edge
+    provider: ha-backups
+    category: backup
+    name: 异地 Home Assistant
+    source: edge-hass
+    target: 本机 + nas_edge
+    timezone: Asia/Shanghai
+    schedule: "每日自动（浮动）"
+    rpoSeconds: 93600
+    included:
+      - { id: ".local", kind: location, name: 本机 }
+      - { id: "nas_edge", kind: location, name: 异地 NAS }
+    excluded: []
+  - jobId: router-main
+    provider: openwrt-rclone
+    category: backup
+    name: 主站 OpenWrt
+    source: lab-router
+    target: WebDAV /openwrt-main
+    timezone: Asia/Shanghai
+    schedule: "01:00"
+    rpoSeconds: 86400
+    params: { remote: "webdav:openwrt-main", script: /etc/config/backups.sh, rcloneConfig: /etc/config/rclone.conf }
+    included:
+      - { id: "sysupgrade", kind: archive, name: 系统配置包 }
+    excluded: []
+  - jobId: router-edge
+    provider: openwrt-rclone
+    category: backup
+    name: 异地 OpenWrt
+    source: edge-router
+    target: WebDAV /openwrt-edge
+    timezone: Asia/Shanghai
+    schedule: "01:00"
+    rpoSeconds: 86400
+    params: { remote: "webdav:openwrt-edge", script: /etc/config/backups.sh, rcloneConfig: /etc/config/rclone.conf }
+    included:
+      - { id: "sysupgrade", kind: archive, name: 系统配置包 }
+    excluded: []
+  - jobId: dsm-hyper
+    provider: dsm-hyper
+    category: backup
+    name: 主站 DSM → 异地 Vault
+    source: lab-dsm
+    target: Hyper Backup Vault · lab-dsm.hbk
+    timezone: Asia/Shanghai
+    schedule: "03:00"
+    rpoSeconds: 86400
+    params: { targetDir: lab-dsm.hbk, folders: [/photo, /docker, /homes], scheduleTask: 8 }
+    included:
+      - { id: "2", kind: task, name: Hyper Backup · photo / docker / homes }
+    excluded: []
+  - jobId: dsm-docker
+    provider: dsm-rsync
+    category: backup
+    name: 主站 DSM Docker 副本
+    source: lab-dsm
+    target: 本机 volume1
+    timezone: Asia/Shanghai
+    schedule: "02:43"
+    rpoSeconds: 86400
+    params: { taskName: bak docker }
+    included:
+      - { id: "7", kind: task, name: bak docker }
+    excluded: []
+  - jobId: dsm-cloud
+    provider: dsm-cloud
+    category: sync
+    name: 主站 DSM Cloud Sync
+    source: lab-dsm
+    target: 云端连接
+    timezone: Asia/Shanghai
+    schedule: "持续同步"
+    params: { database: /volume1/@cloudsync/db/config.sqlite }
+    included:
+      - { id: "1", kind: session, name: 同步会话 1 }
+      - { id: "2", kind: session, name: 同步会话 2 }
+    excluded: []
+  - jobId: k3s-etcd
+    provider: k3s-etcd
+    category: backup
+    name: K3s etcd 快照
+    source: k3s
+    target: 控制节点本地
+    timezone: Asia/Shanghai
+    schedule: "00:00,12:00"
+    rpoSeconds: 46800
+    included:
+      - { id: "k3s-node-1", kind: node, name: k3s-node-1 }
+      - { id: "k3s-node-2", kind: node, name: k3s-node-2 }
+    excluded: []
+  - jobId: scrutiny-backup
+    provider: scrutiny-backup
+    category: backup
+    name: Scrutiny 定时备份
+    source: k3s
+    target: scrutiny-backup PVC
+    timezone: Asia/Shanghai
+    schedule: "03:15"
+    rpoSeconds: 86400
+    params: { namespace: scrutiny }
+    included:
+      - { id: "scrutiny-backup", kind: cronjob, name: Scrutiny 备份任务 }
+    excluded: []
+  - jobId: argocd-gitops
+    provider: argocd
+    category: sync
+    name: Argo CD GitOps
+    source: k3s
+    target: k3s
+    timezone: Asia/Shanghai
+    schedule: 1800s + Webhook
+    rpoSeconds: 3600
+    included: []
+    excluded:
+      - { id: k3s-pvc-data, kind: pvc, name: K3s PVC 数据, reason: Argo CD 配置同步不是业务数据备份，PVC 数据恢复验证未登记 }
+  - jobId: reflector-sync
+    provider: reflector
+    category: sync
+    name: Reflector Secret / ConfigMap 同步
+    source: k3s
+    target: 跨命名空间
+    timezone: Asia/Shanghai
+    schedule: event-driven
+    rpoSeconds: 3600
+    included: []
+    excluded: []
+  - jobId: nas-scrutiny
+    provider: scrutiny
+    category: telemetry
+    name: fnOS Scrutiny 上传
+    source: lab-nas
+    target: smart
+    timezone: Asia/Shanghai
+    schedule: 15m
+    rpoSeconds: 1800
+    included: []
+    excluded: []
