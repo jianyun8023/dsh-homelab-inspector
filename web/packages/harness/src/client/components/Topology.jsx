@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { IconChevronRight, IconFocus2, IconInfoCircle, IconMapPin, IconMinus, IconPlus, IconSearch, IconServer, IconX } from '@tabler/icons-react'
+import { IconChevronRight, IconTag, IconFocus2, IconInfoCircle, IconMapPin, IconMinus, IconPlus, IconSearch, IconServer, IconX } from '@tabler/icons-react'
 import { DeviceIcon } from './DeviceIcon.jsx'
 import { DEVICE_STATUS, matchesDevice, freshnessLabel } from '../devices.js'
 import { ReactFlow, ReactFlowProvider, EdgeLabelRenderer, Handle, Position, useReactFlow, useViewport } from '@xyflow/react'
@@ -23,7 +23,7 @@ function nodeAriaLabel(data) {
 
 function StatusChip({ status, stale = '' }) {
   const label = DEVICE_STATUS[status] || '未知'
-  return <span className="nw-rf-status"><span className={`nw-rf-chip ${status}`}><i className="nw-rf-dot" />{label}</span>{stale && <span className="nw-rf-chip stale">{stale}</span>}</span>
+  return <span className="nw-rf-status"><span className={`nw-rf-chip ${status}`}><i className="nw-rf-dot" /><span>{label}</span></span>{stale && <span className="nw-rf-chip stale">{stale}</span>}</span>
 }
 
 function NodeHealth({ data }) {
@@ -63,6 +63,7 @@ function ChassisNode({ data }) {
     <div className={`tchassis-host status-${st}`}>
       <DeviceIcon components={data.components} size={24} />
       <div className="tnode-copy"><strong className="tnode-name">{data.name}</strong><span className="tnode-addr">{data.address || ''}</span></div>
+      {data.guestCount > 1 && <span className="tchassis-count">{data.guestCount} 台虚拟设备</span>}
       <NodeHealth data={data} />
     </div>
     <div className="tchassis-divider" />
@@ -84,8 +85,8 @@ function GuestNode({ data }) {
 
 function SiteGroupNode({ data }) {
   return <div className="tsite-rf"><div className="tsite-chip">
-    <IconMapPin size={23} />{data.label}<span>{data.memberCount} 台</span>
-    <i className={`tsite-dot ${data.worst}`} />
+    <IconMapPin size={26} /><strong>{data.label}</strong><span>{data.memberCount} 台</span>
+    <span className={`nw-rf-chip ${data.worst}`}><i className="nw-rf-dot" />{data.worst === 'stale' ? '数据待核对' : DEVICE_STATUS[data.worst]}</span>
   </div></div>
 }
 
@@ -95,7 +96,6 @@ function TopologyEdge({ id, data }) {
   const labelX = route?.labelX || 0
   const labelY = route?.labelY || 0
   const isRouted = Boolean(route?.path)
-  const isWg = data.kind === 'wireguard'
   const cls = `tedge edge-${data.kind}`
   if (!isRouted) return <g className={`${cls} is-route-pending`} data-route-state="pending" />
   return <>
@@ -105,10 +105,11 @@ function TopologyEdge({ id, data }) {
       <path className="line" d={path} />
       <path className="flow" d={path} />
       {route.labelLeader && <path className="label-leader" d={route.labelLeader} />}
-      {isWg && <circle className="packet" r="4"><animateMotion dur="6s" repeatCount="indefinite" path={path} /></circle>}
+      {[route.points[0], route.points.at(-1)].map(({ x, y }, i) =>
+        <circle key={i} className="tedge-port" cx={x} cy={y} r="5" />)}
     </g>
     {data.label && <EdgeLabelRenderer>
-      <div className="tlabel" data-edge-id={id} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+      <div className={`tlabel edge-${data.kind}`} data-edge-id={id} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
         <span>{data.label}</span>
       </div>
     </EdgeLabelRenderer>}
@@ -192,8 +193,8 @@ function ConnectionPanel({ device, devices, inventory, onJump, onClose, onSelect
     <div className="nw-peer-list">
       {links.length === 0 && <span>没有登记直接连接</span>}
       {links.map(({ peer, outgoing, kind, label }, i) => <button type="button" key={i} onClick={() => onJump(peer.id)}>
-        <span>{outgoing ? '→' : '←'} {kind}{label && ` · ${label}`}</span>
-        <strong>{peer.name}</strong>
+        <span><b aria-label={outgoing ? '连向' : '来自'}>{outgoing ? '→' : '←'}</b> {kind}{label && ` · ${label}`}</span>
+        <strong>{peer.name}</strong><IconChevronRight size={15} />
       </button>)}
     </div>
   </section>
@@ -215,24 +216,28 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
   const [pinned, setPinned] = React.useState(initialSelection)
   const [site, setSite] = React.useState()
   const [panel, setPanel] = React.useState(null)
-  const [narrow, setNarrow] = React.useState(false)
+  const [showLabels, setShowLabels] = React.useState(true)
+  const [layout, setLayout] = React.useState('wide')
   const rootRef = React.useRef(null)
   const canvasRef = React.useRef(null)
   const rf = useReactFlow()
-  const model = React.useMemo(() => inventoryToFlowModel(inventory, overview, graph), [inventory, overview, graph])
+  // 布线只依赖清单与布局。纵排放不下长标签或并行链路时，保留多列布局。
+  const preferPortrait = layout === 'portrait'
+  const { routes, portrait, routingError } = React.useMemo(() => {
+    for (const portrait of preferPortrait ? [true, false] : [false]) {
+      try {
+        return { routes: routeTopology(inventoryToFlowModel(inventory, null, null, portrait)), portrait }
+      } catch {
+        if (!portrait) return { routes: {}, portrait: false, routingError: true }
+      }
+    }
+  }, [inventory, preferPortrait])
+  const model = React.useMemo(() => inventoryToFlowModel(inventory, overview, graph, portrait), [inventory, overview, graph, portrait])
   const devices = React.useMemo(() => new Map(model.nodes.filter((n) => n.type !== 'siteGroup').map((n) => [n.id, n.data])), [model])
   const groups = model.nodes.filter((node) => node.type === 'siteGroup')
   const selected = devices.has(pinned) ? pinned : null
-  const siteId = site === '' || groups.some((node) => node.id === site) ? site : narrow ? groups[0]?.id : ''
+  const siteId = site === '' || groups.some((node) => node.id === site) ? site : layout !== 'wide' ? groups[0]?.id : ''
   const showServices = Boolean(graph?.services?.length || graph?.relations?.length)
-  // 只有清单决定卡片尺寸和路径。状态轮询、悬停和选择都不重新布线。
-  const { routes, routingError } = React.useMemo(() => {
-    try {
-      return { routes: routeTopology(inventoryToFlowModel(inventory)), routingError: false }
-    } catch {
-      return { routes: {}, routingError: true }
-    }
-  }, [inventory])
   const renderEdges = React.useMemo(() => model.edges.map((edge) => ({
     ...edge,
     data: { ...edge.data, route: routes[edge.id] },
@@ -263,15 +268,15 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
     // 首次定位和 DSH 侧栏伸缩都以画布为准，避免窄屏先缩到全网再跳回站点。
     const canvas = canvasRef.current
     const update = () => {
-      const compact = canvas.clientWidth < 900
-      if (compact !== narrow) setNarrow(compact)
+      const mode = canvas.clientWidth < 560 ? 'portrait' : canvas.clientWidth < 900 ? 'narrow' : 'wide'
+      if (mode !== layout) setLayout(mode)
       else if (rf.viewportInitialized) fit()
     }
     update()
     const resize = new ResizeObserver(update)
     resize.observe(canvas)
     return () => resize.disconnect()
-  }, [fit, narrow, rf.viewportInitialized])
+  }, [fit, layout, rf.viewportInitialized])
   const select = React.useCallback((id) => {
     setPanel(null)
     setFocusedId(null)
@@ -333,7 +338,7 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
   const handleMouseEnter = React.useCallback((_event, node) => { if (node.type !== 'siteGroup') setFocusedId(node.id) }, [])
   const handleMouseLeave = React.useCallback(() => setFocusedId(null), [])
 
-  return <div ref={rootRef} className={`nw-topology ${focusInfo ? 'is-focusing' : ''} ${className}`} data-node-count={devices.size} data-edge-count={model.edges.length}
+  return <div ref={rootRef} className={`nw-topology ${focusInfo ? 'is-focusing' : ''} ${className}`} data-labels={showLabels} data-node-count={devices.size} data-edge-count={model.edges.length}
     onKeyDown={(event) => { if (event.key === 'Escape') select(null) }}>
     <div className="nw-topo-bar">
       <div className="nw-topo-sites" role="group" aria-label="定位站点">
@@ -386,6 +391,10 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
       <span><i className="ln" />登记链路</span>
       {model.edges.some((edge) => edge.data.kind === 'wireguard') && <span><i className="ln edge-wireguard" />WireGuard</span>}
       {model.hostGuests.size > 0 && <span><i className="ln edge-virtual" />虚拟设备</span>}
+      {model.edges.some((edge) => edge.data.label) && <button type="button" className="nw-toggle-labels" aria-pressed={showLabels}
+        onClick={() => setShowLabels(!showLabels)} aria-label="链路标签" title={showLabels ? '隐藏链路标签' : '显示链路标签'}>
+        <IconTag size={16} /><span>链路标签</span>
+      </button>}
       <ZoomBar onReset={resetView} />
     </div>
   </div>

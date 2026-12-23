@@ -41,7 +41,7 @@ export async function verifyInventoryTopology(browser, evidenceDir, checks) {
       await page.addScriptTag({ content: bundle.outputFiles[0].text })
       const topology = page.locator('.nw-topology')
       const count = sample.inventory.edges.filter((edge) => edge.kind !== 'virtual').length
-      const labelCount = sample.inventory.edges.filter((edge) => edge.kind !== 'virtual' && edge.label).length
+      const labelCount = sample.inventory.edges.filter((edge) => edge.kind !== 'virtual' && (edge.label || edge.kind === 'wireguard')).length
       await page.waitForFunction((count) => document.querySelector('.nw-topology-error') || document.querySelectorAll('.react-flow__edge path.line').length === count, count)
       if (sample.expectError) {
         await topology.getByRole('alert').waitFor({ state: 'visible' })

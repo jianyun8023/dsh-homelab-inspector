@@ -67,7 +67,7 @@ export function resolveCollisions(items, minGap = NODE_GAP) {
   return new Map(sorted.map((it) => [it.id, { x: it.x, y: it.resolvedY }]))
 }
 
-export function inventoryToFlowModel(inventory, overview, graph) {
+export function inventoryToFlowModel(inventory, overview, graph, portrait = false) {
   if (!inventory) return { nodes: [], edges: [], hostGuests: new Map(), guestOf: new Map() }
 
   const rawNodes = inventory.nodes || []
@@ -143,6 +143,18 @@ export function inventoryToFlowModel(inventory, overview, graph) {
   for (const site of sites) {
     const members = topItems.filter((item) => nodeMap.get(item.id)?.site === site.id)
     if (!members.length) continue
+    // 手机竖屏的小站点沿中心线纵排，保留清单的上下顺序和机箱内部结构。
+    if (portrait && members.length <= 4) {
+      const width = Math.max(...members.map((item) => item.w))
+      let y = Math.min(...members.map((item) => item.y))
+      for (const item of members.sort((a, b) => a.y - b.y || a.x - b.x)) {
+        item.x = nextSiteX + (width - item.w) / 2
+        item.y = y
+        y += item.h + 80
+      }
+      nextSiteX += width + 80 + ROUTING_COLUMN_GAP
+      continue
+    }
     const columns = []
     for (const item of members.sort((a, b) => a.x - b.x)) {
       let column = columns.at(-1)
@@ -152,8 +164,9 @@ export function inventoryToFlowModel(inventory, overview, graph) {
       }
       column.items.push(item)
     }
-    const wide = columns.length > MAX_COLS
-    while (columns.length > MAX_COLS) {
+    const maxColumns = portrait ? 2 : MAX_COLS
+    const wide = columns.length > maxColumns
+    while (columns.length > maxColumns) {
       // 折叠后每列不超过四张设备卡，防止过度纵向堆叠。
       let shortest = 5
       let merge = -1
@@ -237,7 +250,7 @@ export function inventoryToFlowModel(inventory, overview, graph) {
       id: hostId,
       type: 'chassis',
       position: posOf(hostId),
-      data: { ...host, chassisW: cd.w, chassisH: cd.h },
+      data: { ...host, chassisW: cd.w, chassisH: cd.h, guestCount: cd.guests.length },
       style: { width: cd.w, height: cd.h },
       zIndex: 0
     })
@@ -282,7 +295,9 @@ export function inventoryToFlowModel(inventory, overview, graph) {
     const occurrence = (occurrences.get(kindKey) || 0) + 1
     occurrences.set(kindKey, occurrence)
     const id = `e-${e.from}-${e.to}${pairCounts.get(pair) > 1 ? `-${e.kind}-${occurrence}` : ''}`
-    return { id, source: e.from, target: e.to, ...edgeHandles(fromN, toN), type: 'topology', data: { kind: e.kind, label: e.label, worst }, zIndex: 5 }
+    const label = e.label || (e.kind === 'wireguard' ? LINK_KINDS.wireguard : '')
+    const labelNearSource = portrait && fromN?.site !== toN?.site
+    return { id, source: e.from, target: e.to, ...edgeHandles(fromN, toN), type: 'topology', data: { kind: e.kind, label, labelNearSource, worst }, zIndex: 5 }
   })
 
   return { nodes: flowNodes, edges: flowEdges, hostGuests, guestOf }

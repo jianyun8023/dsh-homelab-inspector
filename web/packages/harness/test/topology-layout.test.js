@@ -142,6 +142,31 @@ test('全网宽度压缩稀疏短列，站点框不相交，保留宽机箱的�
   assert.ok(new Set(nodes.filter((node) => node.data.site === 'b' && node.type === 'device').map((node) => node.position.x)).size <= 3)
 })
 
+test('手机小站点按清单纵排，机箱与设备居中，跨站隧道保留自定义标签', () => {
+  const inventory = {
+    sites: [{ id: 'a' }, { id: 'b' }],
+    nodes: [
+      { id: 'router', site: 'a', x: 400, y: 10 },
+      { id: 'dns', site: 'a', x: 0, y: 0 },
+      { id: 'host', site: 'a', x: 400, y: 50 },
+      { id: 'g1', site: 'a' }, { id: 'g2', site: 'a' },
+      { id: 'peer', site: 'b', x: 700, y: 10 }
+    ],
+    edges: [
+      { from: 'host', to: 'g1', kind: 'virtual' }, { from: 'host', to: 'g2', kind: 'virtual' },
+      { from: 'router', to: 'peer', kind: 'wireguard' },
+      { from: 'peer', to: 'router', kind: 'wireguard', label: '备用隧道' }
+    ]
+  }
+  const { nodes, edges } = inventoryToFlowModel(inventory, null, null, true)
+  const [dns, router, host] = ['dns', 'router', 'host'].map((id) => rect(nodes.find((n) => n.id === id)))
+  assert.equal(dns.x, router.x)
+  assert.equal(router.x + router.w / 2, host.x + host.w / 2)
+  assert.ok(dns.y + dns.h < router.y && router.y + router.h < host.y)
+  assert.equal(nodes.find((n) => n.id === 'host').data.guestCount, 2)
+  assert.deepEqual(edges.map((edge) => edge.data.label), ['WireGuard', '备用隧道'])
+})
+
 test('清单只提供模块图标，缺失观测仍是未知，旧图不能盖住新概览', () => {
   const inventory = {
     sites: [{ id: 'a', name: '主站' }],

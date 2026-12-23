@@ -331,6 +331,20 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await expect(selectedSite).toHaveAttribute('aria-pressed', 'true')
       if (mobile) await page.waitForTimeout(350)
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-topology.png`) })
+      const toggle = topology.getByRole('button', { name: '链路标签' })
+      const tunnel = topology.locator('.tlabel.edge-wireguard')
+      await expect(tunnel).toHaveText('WireGuard')
+      await expect(tunnel).toBeInViewport({ ratio: 1 })
+      await expect(topology.locator('.tedge-port')).toHaveCount(2 * Number(await topology.getAttribute('data-edge-count')))
+      const flowViewport = topology.locator('.react-flow__viewport')
+      const transform = await flowViewport.getAttribute('style')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      await expect(topology.locator('.tlabel:visible')).toHaveCount(0)
+      await toggle.press('Space')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      await expect(tunnel).toBeVisible()
+      await expect(flowViewport).toHaveAttribute('style', transform)
       await topology.getByRole('button', { name: '图例' }).click()
       await expect(topology.locator('.nw-topo-popover')).toContainText('配置容量')
       await topology.getByRole('button', { name: '关闭面板' }).click()
@@ -356,7 +370,9 @@ async function nativePanels(browser, viewport, scenario = 'default') {
         const map = document.querySelector('.nw-flow-canvas')?.getBoundingClientRect()
         const node = document.querySelector('.react-flow__node[data-id="demo-pve-edge"]')?.getBoundingClientRect()
         const router = document.querySelector('.react-flow__node[data-id="demo-router-edge"]')?.getBoundingClientRect()
-        return node && map && router && router.top >= map.top && node.bottom <= map.bottom &&
+        const guests = document.querySelectorAll('.react-flow__node:is([data-id="demo-k3s"], [data-id="demo-hass"])')
+        return guests.length === 2 && [...guests].every((guest) => getComputedStyle(guest).opacity === '1') &&
+          node && map && router && router.top >= map.top && node.bottom <= map.bottom &&
           Math.abs(node.left + node.width / 2 - map.left - map.width / 2) < 3
       })
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-topology-focus.png`) })
