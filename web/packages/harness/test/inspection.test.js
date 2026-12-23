@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { analysisPrompt } from '../src/client/panel-routes.js'
 import { deviceList, DEVICE_FILTERS } from '../src/client/devices.js'
 import { demoFixture } from '../src/client/demo-fixture.js'
-import { eventList, focusFirst, checkEvidence, runResults } from '../src/client/inspection.js'
+import { eventList, focusFirst, checkEvidence, runResults, haCoreUpdateUrl } from '../src/client/inspection.js'
 import { createProjectionStore } from '../src/client/projection-store.js'
 
 const { overview, inventory } = demoFixture
@@ -21,6 +21,24 @@ test('待处理与暂不处理分开计数，确认不改变健康状态，服�
   assert.equal(eventList(overview, { ...inventory, checks: [] }, 'deferred').items.find(({ service }) => service).bound, false)
   assert.ok(eventList(overview, null, 'all').items.some((item) => !item.bound && item.name === 'smart-demo'))
   assert.deepEqual(eventList(null, null, 'all').items, [])
+})
+
+test('HA Core 升级入口仅匹配本设备已绑定的更新警告，拒绝其它检查和不可信地址', () => {
+  const { node, event } = eventList(overview, inventory, 'pending').items.find(({ event }) => event.module === 'home-assistant')
+  const url = (address) => haCoreUpdateUrl({ ...node, address }, event.module, event.checkId, event.lastStatus)
+  assert.equal(url(node.address), 'http://198.51.100.3:8123/config/updates')
+  assert.equal(url('https://ha.example.com/'), 'https://ha.example.com/config/updates')
+  assert.equal(url('ha.example.com:8888'), 'http://ha.example.com:8888/config/updates')
+  assert.equal(url('https://[2001:db8::1]:8443'), 'https://[2001:db8::1]:8443/config/updates')
+  for (const address of ['', 'javascript:alert(1)', 'https://user@ha.example.com', 'ha.example.com:99999',
+    'ha.example.com/?token=x', 'ha.example.com/path', '192.0.2.0/24']) assert.equal(url(address), null)
+  assert.equal(haCoreUpdateUrl({ ...node, modules: [] }, event.module, event.checkId, 'warn'), null)
+  assert.equal(haCoreUpdateUrl({ ...node, id: 'other' }, event.module, event.checkId, 'warn'), null)
+  assert.equal(haCoreUpdateUrl(node, event.module, event.checkId, 'ok'), null)
+  assert.equal(haCoreUpdateUrl(node, 'other', event.checkId, 'warn'), null)
+  for (const key of ['ha core', 'supervisor update', 'ha core update extra']) {
+    assert.equal(haCoreUpdateUrl(node, event.module, `home-assistant.${node.id}.${key}`, 'warn'), null)
+  }
 })
 
 test('从多模块异常进入详情只把目标模块和检查项置顶，保留原始顺序', () => {

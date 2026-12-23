@@ -71,7 +71,10 @@ const latest = (node) => [{
   status: node.status,
   error: null,
   observedAt,
-  checks: node.modules[0] === 'adguard-home' ? dnsDemoChecks : [
+  checks: node.modules[0] === 'adguard-home' ? dnsDemoChecks : node.modules[0] === 'home-assistant' ? [
+    { checkId: `home-assistant.${node.id}.ha core`, status: 'ok', label: 'ha core', message: '2026.8.1 (boot 开启)' },
+    { checkId: `home-assistant.${node.id}.ha core update`, status: 'warn', label: 'ha core', message: '有可用更新' }
+  ] : [
     { checkId: `${node.modules[0]}.reachability`, status: 'ok', label: '连接检查', message: '只读采集完成' },
     { checkId: `${node.modules[0]}.capacity`, status: node.status, label: '容量检查', message: node.status === 'warn' ? '达到告警阈值' : '处于采集阈值内' },
     ...(node.modules[0] === 'openwrt' ? openwrtDemoChecks : [])
@@ -261,7 +264,7 @@ export const demoFixture = {
         acknowledged: true, ackExpiresAt: null, ackNote: index ? null : '等待更换电池'
       })),
       { id: 91, module: 'proxmox-ve', target: 'demo-pve-main', checkId: 'proxmox-ve.capacity', openedAt: '2026-08-24T12:21:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null },
-      { id: 92, module: 'home-assistant', target: 'demo-hass', checkId: 'home-assistant.capacity', openedAt: '2026-08-24T11:54:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null }
+      { id: 92, module: 'home-assistant', target: 'demo-hass', checkId: 'home-assistant.demo-hass.ha core update', openedAt: '2026-08-24T11:54:00.000Z', closedAt: null, lastStatus: 'warn', lastRunId: 7001, acknowledged: false, ackExpiresAt: null, ackNote: null }
     ]
   },
   details: Object.fromEntries(nodes.map((node) => [node.id, {

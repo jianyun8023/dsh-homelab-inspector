@@ -1336,6 +1336,7 @@
   .nw-cockpit .nw-events-panel .nw-event { padding: 0 10px; }
   .nw-cockpit .nw-event-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 0 0 12px; }
   .nw-event-actions .mantine-Button-root { min-height: 33px; }
+  .nw-cockpit .nw-event-actions:has(.nw-ha-update) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nw-event-filter { gap: 8px; padding-inline: 10px; flex-wrap: wrap; }
   .nw-event-evidence, .nw-event-note { margin-left: 4px; }
   .nw-cockpit .nw-run-status { margin: 0 10px 8px; padding: 10px 12px; }

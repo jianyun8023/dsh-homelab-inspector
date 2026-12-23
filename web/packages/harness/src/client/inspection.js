@@ -19,6 +19,21 @@ export function eventList(overview, inventory, filter) {
   return { counts, items }
 }
 
+// 更新页只认该设备的 Core 更新检查，不能靠 “ha core” 标签区分开机设置和版本更新。
+export function haCoreUpdateUrl(node, module, checkId, status) {
+  if (module !== 'home-assistant' || status !== 'warn' || !node?.modules.includes(module) ||
+    checkId !== `${module}.${node.id}.ha core update`) return null
+
+  // 裸主机使用 HA 默认端口，显式的 HTTP(S) 地址保留其协议和端口。
+  const address = node.address.trim()
+  const match = /^(https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[a-f0-9:]+\])(:\d{1,5})?\/?$/i.exec(address)
+  if (!match) return null
+  const [, scheme, host, port] = match
+  try {
+    return new URL(`${scheme || 'http://'}${host}${port || (scheme ? '' : ':8123')}/config/updates`).href
+  } catch { return null }
+}
+
 // 保留采集顺序，只把选中的模块或检查项提到最前面。
 export function focusFirst(items, matches) {
   const index = items.findIndex(matches)
