@@ -265,6 +265,10 @@
 .nw-topology .react-flow__node-siteGroup { pointer-events: none !important; }
 .nw-topology .react-flow__handle { width: 6px; height: 6px; opacity: 0; pointer-events: none; }
 .nw-topology .react-flow__node { transition: opacity .18s ease; }
+/* 宿主会给 SVG 限制最大宽度。让绝对定位的连线层占满视口，避免其宽度收缩到 0。
+   缩放和平移后，路径可超出 SVG 本身，由外层画布统一裁切。 */
+.nw-topology .react-flow__edges { inset: 0; pointer-events: none; }
+.nw-topology .react-flow__edges > svg { inset: 0; width: 100%; height: 100%; overflow: visible; }
 .nw-topology .react-flow__edge { transition: opacity .18s ease; }
 .nw-topology.is-focusing .react-flow__node.nw-dimmed { opacity: .32; }
 .nw-topology.is-focusing .react-flow__node.nw-site-dimmed { opacity: .6; }

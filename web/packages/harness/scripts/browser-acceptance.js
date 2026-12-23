@@ -8,7 +8,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { verifyInventoryTopology, assertNoSharedEdgeSegments, assertEdgesAvoidNodes, assertEdgeLabelsLayered, assertEdgeLabelsAvoidOtherEdges } from './topology-acceptance.js'
+import { verifyInventoryTopology, assertEdgePaint, assertNoSharedEdgeSegments, assertEdgesAvoidNodes, assertEdgeLabelsLayered, assertEdgeLabelsAvoidOtherEdges } from './topology-acceptance.js'
 import { assertVisibleChart, verifyStorage } from './storage-acceptance.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -379,6 +379,7 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await toggle.click()
       await expect(toggle).toHaveAttribute('aria-pressed', 'false')
       await expect(topology.locator('.tlabel:visible')).toHaveCount(0)
+      await assertEdgePaint(topology)
       await toggle.press('Space')
       await expect(toggle).toHaveAttribute('aria-pressed', 'true')
       await expect(tunnel).toBeVisible()
@@ -616,6 +617,7 @@ async function engineLive(browser) {
         return rect.left >= canvas.left && rect.right <= canvas.right && rect.top >= canvas.top && rect.bottom <= canvas.bottom
       })
     })
+    await assertEdgePaint(map)
     await page.screenshot({ path: path.join(evidenceDir, 'native-inventory-topology.png') })
     await map.getByRole('button', { name: '服务关系' }).click()
     await expect(map.locator('.nw-resource-graph')).toContainText('Scrutiny')

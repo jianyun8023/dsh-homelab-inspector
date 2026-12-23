@@ -151,7 +151,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 完全退出应用后，用应用自带的 CLI 安装或升级，再重新打开应用：
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.4.4.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.4.5.tgz
 ```
 
 也可以在应用的 设置 → 插件 → 添加插件 中选择 tarball。CLI 安装时会读取 profile 中的所有插件；
@@ -161,7 +161,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 ### DSH Web
 
 ```sh
-dsh plugin --profile web add web/dist/homelab-harness-0.4.4.tgz
+dsh plugin --profile web add web/dist/homelab-harness-0.4.5.tgz
 ```
 
 也可以在 Web 界面的 设置 → 插件 → 添加插件 中选择 tarball。登录按上文的 token 流程。非 localhost 的

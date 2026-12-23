@@ -39,6 +39,8 @@ export async function verifyInventoryTopology(browser, evidenceDir, checks) {
       await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>')
       await page.evaluate((inventory) => { window.topologyInventory = inventory }, sample.inventory)
       await page.addScriptTag({ content: bundle.outputFiles[0].text })
+      // 移动端宿主会限制正文中媒体的宽度，React Flow 的绝对定位连线层不能被压扁。
+      await page.addStyleTag({ content: '.nw-cockpit :is(img, video, canvas, svg) { max-width: 100% }' })
       const topology = page.locator('.nw-topology')
       const count = sample.inventory.edges.filter((edge) => edge.kind !== 'virtual').length
       const labelCount = sample.inventory.edges.filter((edge) => edge.kind !== 'virtual' && (edge.label || edge.kind === 'wireguard')).length
@@ -65,6 +67,7 @@ export async function verifyInventoryTopology(browser, evidenceDir, checks) {
       }
       await page.getByRole('button', { name: '复位视图' }).click()
       await page.screenshot({ path: path.join(evidenceDir, `${sample.id}-topology-${viewport.width < 760 ? 'mobile' : 'desktop'}.png`) })
+      if (sample.id === 'inventory') await assertEdgePaint(topology)
       for (const check of checks) if (check !== assertEdgeLabelsLayered || labelCount) await check(topology)
       await assertLabelsAvoidCardsAndLabels(topology)
       const paths = await topology.locator('path.line').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')))
@@ -89,6 +92,20 @@ export async function verifyInventoryTopology(browser, evidenceDir, checks) {
     }
   }
   if (failures.length) throw new Error(failures.join('\n'))
+}
+
+// 水平线或垂直线本身可能没有高度或宽度，检查其 SVG 画布，再单独隐藏线条比对绘制结果。
+export async function assertEdgePaint(topology) {
+  const collapsed = await topology.locator('.react-flow__edge path.line').evaluateAll((lines) =>
+    lines.filter((line) => {
+      const rect = line.ownerSVGElement.getBoundingClientRect()
+      return !rect.width || !rect.height
+    }).length)
+  if (collapsed) throw new Error(`拓扑有 ${collapsed} 条连线的 SVG 画布尺寸为零`)
+  const canvas = topology.locator('.nw-flow-canvas')
+  const visible = await canvas.screenshot({ animations: 'disabled' })
+  const hidden = await canvas.screenshot({ animations: 'disabled', style: '.tedge path.line { visibility: hidden !important }' })
+  if (visible.equals(hidden)) throw new Error('隐藏拓扑连线前后画面相同，路径未绘制')
 }
 
 export async function assertNoSharedEdgeSegments(topology) {
