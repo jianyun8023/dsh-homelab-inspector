@@ -325,6 +325,10 @@ test('可视化配置：读取、校验、保存并热重载', async (t) => {
   assert.equal(read.source, 'bundled')
   assert.match(read.yaml, /schemaVersion: 3/)
   assert.equal(read.workspacePath, workspaceOf(dataDir))
+  const form = read.providerForms.find(item => item.id === 'dsm-cloud')
+  assert.deepEqual(form, { id: 'dsm-cloud', sourceComponent: 'dsm', targetComponent: null,
+    minObjects: 1, maxObjects: null, params: [{ key: 'database', label: '数据库路径', kind: 'text' }] })
+  assert.doesNotMatch(JSON.stringify(read.providerForms), /credentials|helpers|NESTWATCH_/)
 
   const invalid = await engine.configValidate({ yaml: 'schemaVersion: 3\nsites: []\n' })
   assert.equal(invalid.ok, false)
@@ -530,6 +534,91 @@ protectionJobs:
   const status = await engine.engineStatus()
   assert.equal(status.state, 'ready', status.error ?? '')
   await assert.rejects(engine.storage(), (error) => error.code !== 'storage_unavailable')
+  // 同一个服务换地址后，存储查询、保护来源与重置均需读取新绑定。
+  const { yaml } = await engine.configRead()
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url.port)
+    throw new Error('offline fixture')
+  })
+  await engine.configSave({ yaml: yaml.replace('port: 9', 'port: 8081') })
+  await assert.rejects(engine.storage())
+  await engine.protection({ refresh: true })
+  assert.deepEqual(requests, ['8081', '8081'])
+  await engine.configReset()
+  await assert.rejects(engine.storage())
+  await engine.protection({ refresh: true })
+  assert.deepEqual(requests, ['8081', '8081', '9', '9'])
   // 生成的实例清单来自 scrutiny 组件的绑定。
   assert.match(fs.readFileSync(path.join(workspaceOf(dataDir), 'checks', 'scrutiny', 'instances.conf'), 'utf8'), /^smart\thttp:\/\/127\.0\.0\.1:9$/m)
+})
+
+test('保存后排队任务按旧快照读取目标，后续任务使用新清单，临时目录回收', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-queue-snapshot-'))
+  const ctx = await createCollectorHost()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  // 暂缓消费队列，让保存严格发生在入队与脚本启动之间。
+  const start = RunQueue.prototype.start
+  let queue
+  t.mock.method(RunQueue.prototype, 'start', function () { queue = this })
+  const engine = await mountEngine(ctx, engineSettings(dir))
+  const { yaml, version } = await engine.configRead()
+  const old = await engine.run({ module: 'openwrt' })
+  const saved = await engine.configSave({ yaml: yaml.replace('parity-node-warn', 'new-router') })
+  const next = await engine.run({ module: 'openwrt' })
+  assert.notEqual(saved.version, version)
+  start.call(queue)
+  for (const [entry, expected] of [[old, version], [next, saved.version]]) {
+    const run = await waitForRun(engine, entry.id)
+    assert.equal(run.configVersion, expected)
+    assert.equal(run.status, 'finished', run.error)
+    assert.equal(run.valid, true)
+  }
+  const db = new DatabaseSync(path.join(dir, 'collector.db'), { readOnly: true })
+  try {
+    const targets = id => db.prepare('SELECT target FROM target_results WHERE run_id=? ORDER BY target').all(id).map(row => row.target)
+    assert.deepEqual(targets(old.id), ['parity-node-ok', 'parity-node-warn'])
+    assert.deepEqual(targets(next.id), ['new-router', 'parity-node-ok'])
+  } finally {
+    db.close()
+  }
+  assert.equal(fs.readdirSync(workspaceOf(dir)).some(name => name.startsWith('.run-')), false)
+})
+
+test('重启时损坏的配置保留原文，快照降级只读，恢复同一版本后重新允许巡检', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-recovery-'))
+  const first = await createCollectorHost()
+  const original = await mountEngine(first, engineSettings(dir))
+  const { yaml, version, inventoryPath } = await original.configRead()
+  await first.fiber.dispose()
+  const invalid = 'schemaVersion: 3\nnodes: ['
+  fs.writeFileSync(inventoryPath, invalid)
+  const second = await createCollectorHost()
+  t.after(async () => {
+    await second.fiber.dispose()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const refresh = t.mock.method(ProtectionCollector.prototype, 'refresh', async () => {})
+  const engine = await mountEngine(second, { ...engineSettings(dir), disableScheduler: false, disableProtectionRefresh: false })
+  const status = await engine.engineStatus()
+  assert.equal(status.state, 'ready', status.error)
+  assert.equal(status.inventory.state, 'degraded')
+  assert.ok(status.error)
+  assert.equal(status.lastRun, null)
+  assert.equal((await engine.overview()).config.version, version)
+  assert.equal((await engine.configRead()).yaml, invalid)
+  await assert.rejects(engine.run(), { code: 'config_degraded' })
+  await engine.protection({ refresh: true })
+  assert.equal(refresh.mock.callCount(), 0)
+  assert.equal((await engine.configValidate({ yaml })).changed, true)
+  await engine.configSave({ yaml })
+  assert.equal((await engine.engineStatus()).inventory.state, 'active')
+  assert.equal((await engine.engineStatus()).error, null)
+  await engine.protection({ refresh: true })
+  assert.equal(refresh.mock.callCount(), 1)
+  const run = await engine.run({ module: 'openwrt' })
+  assert.equal((await waitForRun(engine, run.id)).status, 'finished')
 })

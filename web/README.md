@@ -105,9 +105,15 @@ provider 由所在 profile 决定，插件 bundle 不覆盖。此前由 `@homela
 插件承载 MiniMax 参数的方案已于 2026-09-19 移除。
 
 NestWatch 自 0.3.0 起使用 DSH 原生主区工作台，通过 `sidebar.panellist` 与 `main` 注册。
-左侧「巢巡」与插件等入口同级，默认展示设备列表；异常、站点、拓扑、硬盘、备份与同步、
-DNS 和巡检历史通过紧凑导航切换。设备状态计数可直接筛选列表；节点详情在主区内打开，
-宽屏左侧保留设备索引供连续切换，窄屏使用单栏并可返回设备列表。
+左侧「巢巡」与插件等入口同级，默认展示设备列表。工作台有设备、巡检、拓扑、硬盘、备份与同步、DNS 和巡检配置七个独立入口。
+窄屏下，备份与同步、DNS 和巡检配置收在「更多」中。
+
+- 「设备」可切换「设备列表」和「按站点」，两种视图共用搜索、站点、健康状态和数据新鲜度筛选。
+- 「巡检」可切换「未恢复异常」和「巡检历史」。趋势图按时间段统计结果条数，一次巡检可能对应多条结果。
+- 「DNS」分开展示登记链路和各节点最近一次对应模块的实采结果，点「设备详情」可核对完整检查项。
+- 节点详情在主区内打开。宽屏左侧保留设备索引，窄屏使用单栏。返回时回到原来的视图。
+
+
 保留 DSH 原生左栏和窗口框架，「返回对话」不改变当前会话；工作台离开后停止投影轮询。
 当前页面与节点身份保存在当前浏览器窗口的 sessionStorage，再次进入时恢复；刷新后的默认页面遵循 DSH 原生行为。
 节点详情的「在对话中分析」把证据追加到 `homelab-readonly` 会话草稿，保留已有草稿，不自动发送。
@@ -144,7 +150,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 完全退出应用后，用应用自带的 CLI 安装或升级，再重新打开应用：
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.4.1.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.4.3.tgz
 ```
 
 也可以在应用的 设置 → 插件 → 添加插件 中选择 tarball。CLI 安装时会读取 profile 中的所有插件；
@@ -154,7 +160,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 ### DSH Web
 
 ```sh
-dsh plugin --profile web add web/dist/homelab-harness-0.4.1.tgz
+dsh plugin --profile web add web/dist/homelab-harness-0.4.3.tgz
 ```
 
 也可以在 Web 界面的 设置 → 插件 → 添加插件 中选择 tarball。登录按上文的 token 流程。非 localhost 的
@@ -240,6 +246,7 @@ selector 的绑定，未登记的节点不会按地址自动猜测。Prometheus 
 
 驾驶舱“巡检配置”页可以编辑站点、节点（含组件、坐标与可观测性 selector）、服务及其组件、
 保护任务与连线；保存时服务端校验、生成 `checks/*/*.conf` 并热重载，无效配置不落盘。
+保护任务选择 Provider 后，来源按组件过滤，具有服务约束的目标可从已登记服务选择。展开任务可编辑专属参数、覆盖和排除对象。保留策略仍在高级 YAML 维护。
 高级 YAML 编辑与“恢复默认”在同一个页面；AI 辅助会按当前 inventory 结构生成草稿，粘贴回
 高级编辑器后仍需校验保存。配置写入是 NestWatch 内部状态，不改变生产 Agent 的只读工具集。
 

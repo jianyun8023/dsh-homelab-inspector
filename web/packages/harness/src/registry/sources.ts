@@ -5,15 +5,12 @@
  * 不会在运行时把任务静默记成“来源未配置”。
  */
 import { backupSources } from '../collector/sources/backups.js'
-import {
-  KubernetesSource,
-  ProxmoxSource,
-  ScrutinySource,
-  type CommandRunner,
-  type ProtectionSource,
-  type ReflectorMetadataReader,
-  type ScrutinyOverviewSource
-} from '../collector/sources/protection.js'
+import type { CommandRunner } from '../collector/sources/protection-command.js'
+import type { ProtectionSource } from '../collector/sources/protection.js'
+import { ProxmoxSource } from '../collector/sources/proxmox-pbs.js'
+import { ArgoCDSource } from '../collector/sources/argocd.js'
+import { ReflectorSource, type ReflectorMetadataReader } from '../collector/sources/reflector.js'
+import { ScrutinySource, type ScrutinyOverviewSource } from '../collector/sources/scrutiny-telemetry.js'
 import { PROVIDERS } from './runtime.js'
 
 export interface SourceDependencies {
@@ -23,12 +20,11 @@ export interface SourceDependencies {
 }
 
 export function protectionSources(deps: SourceDependencies): Record<string, ProtectionSource> {
-  const kubernetes = new KubernetesSource(deps.run, deps.readReflectorMetadata)
   const sources: Record<string, ProtectionSource> = {
     ...backupSources(deps.run),
     'proxmox-pbs': new ProxmoxSource(deps.run),
-    argocd: kubernetes,
-    reflector: kubernetes,
+    argocd: new ArgoCDSource(deps.run),
+    reflector: new ReflectorSource(deps.readReflectorMetadata),
     scrutiny: new ScrutinySource(deps.scrutiny)
   }
   const missing = PROVIDERS.filter((provider) => !Object.hasOwn(sources, provider))

@@ -124,8 +124,8 @@ export function placeTopologyLabels(routes, edges, nodes, protectedAreas = []) {
   const result = { ...routes }
   for (const edge of edges) {
     if (!edge.data?.label || !routes[edge.id] || routes[edge.id].labelBounds) continue
-    const w = [...edge.data.label].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e80 ? 10 : 6.5), 22)
-    const h = 24
+    const w = [...edge.data.label].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e80 ? 17 : 9.5), 22)
+    const h = 30
     const candidates = segments.filter((segment) => segment.id === edge.id).sort((a, b) =>
       (b.a.y === b.b.y ? 10000 : 0) + Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) -
       (a.a.y === a.b.y ? 10000 : 0) - Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y))
@@ -136,7 +136,10 @@ export function placeTopologyLabels(routes, edges, nodes, protectedAreas = []) {
       for (const { a, b } of candidates) {
         const length = Math.hypot(b.x - a.x, b.y - a.y)
         const steps = Math.max(2, Math.ceil(length / 8))
-        const fractions = Array.from({ length: steps - 1 }, (_, i) => (i + 1) / steps).sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))
+        // 手机通常只显示一个站点，跨站标签优先贴近起点，仍需通过下面的避障检查。
+        const nearSource = edge.data.labelNearSource && a === routes[edge.id].points[0]
+        const preferred = nearSource ? Math.min(.5, ((a.y === b.y ? w : h) / 2 + 24) / length) : .5
+        const fractions = Array.from({ length: steps - 1 }, (_, i) => (i + 1) / steps).sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))
         for (const t of fractions) {
           const anchor = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
           const horizontal = a.y === b.y

@@ -17,5 +17,5 @@ export function DeviceIcon({ components = [], size = 20 }) {
   const component = components?.[0]
   const key = componentById(component)?.icon
   const Icon = key !== undefined && Object.hasOwn(icons, key) ? icons[key] : IconDeviceDesktop
-  return <span className="nw-list-icon" data-component={component} aria-hidden="true"><Icon size={size} stroke={1.8} /></span>
+  return <span className="nw-list-icon" data-component={component} data-icon={key} aria-hidden="true"><Icon size={size} stroke={1.8} /></span>
 }

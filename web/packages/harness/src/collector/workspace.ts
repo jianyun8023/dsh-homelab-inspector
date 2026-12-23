@@ -13,7 +13,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { EngineSettings } from './contracts.js'
-import { loadInventory, parseInventoryText } from './inventory.js'
+import type { Inventory } from '../types.js'
+import { canonicalInventory, loadInventory, parseInventoryText } from './inventory.js'
 import { buildPlan, renderTargetsFor, writePlan } from './inventorygen.js'
 
 /** 配置读写错误；`code` 供 Remote 层区分模板缺失与内容无效。 */
@@ -54,6 +55,36 @@ export function prepareWorkspace(paths: WorkspacePaths): void {
     fs.writeFileSync(inventoryPath, template, { mode: 0o644 })
   }
   applyInventory(paths)
+}
+
+/** 脚本相对自身读取 conf。每次执行只用入队快照渲染目标，保留工作区的手写忽略规则。 */
+export async function withRunWorkspace(
+  paths: WorkspacePaths,
+  inventory: Inventory,
+  run: (root: string) => Promise<void>
+): Promise<void> {
+  const root = fs.mkdtempSync(path.join(paths.workspaceDir, '.run-'))
+  try {
+    fs.cpSync(path.join(paths.bundledRoot, 'lib'), path.join(root, 'lib'), { recursive: true })
+    for (const binding of inventory.checks) {
+      const dir = path.join('checks', binding.module)
+      const destination = path.join(root, dir)
+      fs.mkdirSync(destination, { recursive: true })
+      fs.copyFileSync(path.join(paths.bundledRoot, dir, 'check.sh'), path.join(destination, 'check.sh'))
+      for (const file of fs.readdirSync(path.join(paths.workspaceDir, dir))) {
+        const relative = path.join(dir, file)
+        if (file.endsWith('.conf') && relative !== binding.conf) {
+          fs.copyFileSync(path.join(paths.workspaceDir, relative), path.join(root, relative))
+        }
+      }
+    }
+    for (const [file, content] of renderTargetsFor(inventory, root, canonicalInventory(inventory))) {
+      fs.writeFileSync(path.join(root, file), content)
+    }
+    await run(root)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 }
 
 /** 当前 workspace 的 inventory 文本。 */

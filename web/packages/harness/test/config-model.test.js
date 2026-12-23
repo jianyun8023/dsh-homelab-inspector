@@ -1,7 +1,11 @@
+import { providerForms, PROVIDERS, providerRule } from '../lib/registry/runtime.js'
+import fs from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CONFIG_SECTIONS,
+  protectionFields,
+  switchProvider,
   SCHEMA_VERSION,
   appendAt,
   appendSelectorLabel,
@@ -258,4 +262,40 @@ test('服务端 issue 消息映射到表单分区，无法归类时为全局', (
   ])
   assert.equal(grouped.sites.length, 2)
   assert.equal(grouped.nodes, undefined)
+})
+
+test('全部 Provider 的表单与注册规则、示例参数类型和来源限制一致', () => {
+  const forms = providerForms()
+  assert.deepEqual(forms.map(form => form.id), PROVIDERS)
+  const model = modelFromYaml(fs.readFileSync(new URL('../../../../inventory.example.yaml', import.meta.url), 'utf8'))
+  model.nodes.push({ id: 'custom-access', components: ['dsm'], access: { ssh: 'other' } })
+  for (const job of model.protectionJobs) {
+    const form = forms.find(item => item.id === job.provider)
+    assert.deepEqual(form.params.map(param => param.key), Object.keys(providerRule(job.provider).params))
+    for (const param of form.params) {
+      const value = job.params[param.key]
+      assert.ok(param.label)
+      assert.equal(param.kind, Array.isArray(value) ? 'list' : typeof value === 'number' ? 'number' : 'text')
+      assert.deepEqual(fieldInputValue(param, Array.isArray(value) ? formatList(value) : String(value)), value)
+    }
+    const fields = protectionFields(model, forms, form)
+    const sources = fields.find(f => f.key === 'source').options
+    assert.ok(sources.includes(job.source))
+    assert.ok(!sources.includes('custom-access'))
+    if (job.provider === 'dsm-cloud') assert.deepEqual(sources, ['lab-dsm'])
+    const target = fields.find(f => f.key === 'target')
+    if (job.provider === 'scrutiny') assert.deepEqual(target.options, ['smart'])
+    else assert.equal(target.kind, 'text')
+  }
+})
+
+test('切换 Provider 不改原对象，保留通用配置和仍受支持的参数', () => {
+  const job = { provider: 'fnos-remote', params: { taskName: 'lab', storageName: 'nas' },
+    included: [{ id: '1', kind: 'folder', name: 'lab' }], retention: { daily: 3 } }
+  const next = switchProvider(job, providerForms().find(f => f.id === 'dsm-rsync'))
+  assert.deepEqual(next, { ...job, provider: 'dsm-rsync', params: { taskName: 'lab' } })
+  assert.equal(job.params.storageName, 'nas')
+  const changed = switchProvider(next, providerForms().find(f => f.id === 'argocd'))
+  assert.equal('params' in changed, false)
+  assert.deepEqual(modelFromYaml(yamlFromModel({ protectionJobs: [changed] })).protectionJobs, [changed])
 })

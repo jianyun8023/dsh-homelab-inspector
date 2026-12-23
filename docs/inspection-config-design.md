@@ -39,7 +39,7 @@ dataDir/                           # $DSH_HOME/nestwatch（默认 ~/.dsh/nestwat
 
 | 方法 | 语义 |
 | --- | --- |
-| `config-read` | 返回当前 inventory YAML、来源（bundled/user）、version、digest、路径 |
+| `config-read` | 返回当前 inventory YAML、来源（bundled/user）、version、digest、路径和 `providerForms` |
 | `config-validate` | 不落盘校验；返回 `issues`、`changed`、将生成的 conf 预览、warnings |
 | `config-save` | 校验 → 原子写 inventory → 重生成 conf → 热重载快照 → 审计；失败回滚 |
 | `config-reset` | 恢复插件自带默认 inventory（走同一保存流程） |
@@ -64,5 +64,6 @@ dataDir/                           # $DSH_HOME/nestwatch（默认 ~/.dsh/nestwat
 
 - 可视化配置是 NestWatch 内部配置写，不是设备写操作；不改变 Agent 只读边界。
 - 字段级错误目前来自服务端校验消息（单条），表单定位到分区的精度有限。
-- 保护任务/连线的表单为结构化编辑，复杂字段（如多来源 provider 细节）仍建议用 YAML。
+- 保护任务根据 `config-read` 返回的 `providerForms` 选择来源节点、限定服务目标、编辑专属参数和覆盖/排除对象。没有服务约束的目标保留自由文本。保留策略仍用高级 YAML 维护。
+- 表单只接收注册表的字段名、控件类型、来源与目标约束、对象数量范围。保存前仍由服务端按同一份 provider 规则校验。切换 provider 需要移除不兼容参数时先确认。
 - 未验证（2026-12-05）：桌面真机安装、真实设备巡检、生产旧库迁移。当时列出的容器冒烟已随容器部署删除。

@@ -75,43 +75,14 @@ async function stopServer(child) {
   await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 3000) })
 }
 
-async function dismissOnboarding(page) {
-  // 0.2.x / 0.3.x 首启会依次出现「预览版说明」和「开始使用」对话框；按内容识别，
-  // 因为 dialog 的 accessible name 不再是标题文本。
-  for (let pass = 0; pass < 6; pass++) {
-    const dialogs = await page.getByRole('dialog').all()
-    let acted = false
-    for (const dialog of dialogs) {
-      if (!(await dialog.isVisible().catch(() => false))) continue
-      const text = (await dialog.innerText().catch(() => '')) || ''
-      let button = null
-      if (/预览版说明|Preview Notice|内测声明|Internal Testing/.test(text)) button = /^(Continue|继续)$/
-      else if (/开始使用|Get started/.test(text)) button = /^(Close|关闭)$/
-      else if (/API key|API Key|API 密钥/.test(text)) button = /^(Configure later|稍后配置|Close|关闭)$/
-      if (!button) continue
-      const target = dialog.getByRole('button', { name: button })
-      if (await target.count()) {
-        const first = target.first()
-        // 自动关闭观察器可能已点击并进入 saving（按钮暂时 disabled），等它完成即可。
-        if (await first.isDisabled().catch(() => false)) {
-          await page.waitForTimeout(600)
-          continue
-        }
-        await first.click()
-      } else {
-        const close = dialog.getByRole('button', { name: /^(Close|关闭)$/ })
-        if (!(await close.count())) continue
-        await close.first().click()
-      }
-      acted = true
-    }
-    if (!acted) {
-      // 首启对话框可能晚于页面首帧出现；第一轮空转后再等一轮。
-      if (pass === 0) { await page.waitForTimeout(1_200); continue }
-      break
-    }
-    await page.waitForTimeout(700)
-  }
+// 只有页面内观察器负责点击，避免 Playwright 等待已被观察器关闭的按钮。
+async function waitForShell(page) {
+  // DOMContentLoaded 时宿主尚未挂载。等待导航出现后才能区分折叠侧栏和首次加载。
+  await page.getByRole('button', { name: /^(巢巡$|Open sidebar|Expand sidebar|Account menu)/ }).first().waitFor()
+  const onboarding = page.getByRole('dialog').filter({
+    hasText: /Preview Notice|预览版说明|内测声明|Internal Testing|Get started|开始使用|API key|API Key|API 密钥/
+  })
+  await expect(onboarding).toHaveCount(0, { timeout: 15000 })
 }
 
 /**
@@ -129,7 +100,7 @@ async function installOnboardingAutoDismiss(context) {
         else if (/API key|API Key|API 密钥/.test(text)) pattern = /^(Configure later|稍后配置|Close|关闭)$/
         if (!pattern) continue
         for (const button of dialog.querySelectorAll('button')) {
-          if (button.dataset.nwAutoDismissed === '1') continue
+          if (button.disabled || button.dataset.nwAutoDismissed === '1') continue
           if (pattern.test((button.textContent || '').trim())) { button.dataset.nwAutoDismissed = '1'; button.click(); return }
         }
         // 0.3 的 Get started / API Key 对话框用右上角 X 关闭，没有文字按钮。
@@ -146,14 +117,15 @@ async function reopenPanel(page) {
   const launch = page.getByRole('button', { name: '巢巡', exact: true })
   // Mobile navigation closes the native drawer with an animation.
   if (page.viewportSize().width < 760) await expect(launch).toBeHidden()
-  if (!await launch.isVisible()) await page.getByRole('button', { name: /Open sidebar|Expand sidebar/ }).first().click()
+  const toggle = page.getByRole('button', { name: /Open sidebar|Expand sidebar/ }).first()
+  if (await toggle.isVisible()) await toggle.click()
   await launch.click()
   await page.locator('.nw-cockpit:visible').waitFor()
 }
 
 async function openPanel(page, demo = true) {
   await gotoApp(page, { waitUntil: 'domcontentloaded' })
-  await dismissOnboarding(page)
+  await waitForShell(page)
   await reopenPanel(page)
   if (demo) await page.locator('.nw-cockpit:visible .nw-demo-badge').waitFor()
 }
@@ -175,10 +147,21 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       if (mobile && !await tab.isVisible()) await nav.getByRole('combobox', { name: '更多页面' }).selectOption({ label: name })
       else await tab.click()
     }
+    const switchView = async (name) => {
+      const view = panel.getByRole('group', { name: '切换视图' }).getByRole('button', { name, exact: true })
+      await view.click()
+      await expect(view).toHaveAttribute('aria-pressed', 'true')
+    }
+    const captureView = async (name) => {
+      const content = panel.locator('.nw-content')
+      await expect.poll(() => content.evaluate((el) => el.scrollWidth - el.clientWidth), { message: name + ' 不应横向溢出' }).toBeLessThanOrEqual(1)
+      await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-${name}.png`) })
+    }
     const home = async () => navigate('设备')
     assert.equal(await page.locator('.nw-navigation, .nw-topbar, .nw-resource-links').count(), 0)
     await panel.locator('.nw-nodes-page .nw-node-row').first().waitFor()
     if (mobile) await expect(page.getByRole('button', { name: '巢巡', exact: true })).toBeHidden()
+    await expect(panel.locator('.nw-workbench-nav > button')).toHaveCount(7)
     const toolbar = await panel.locator('.nw-panel-toolbar').boundingBox()
     const navigation = await panel.locator('.nw-workbench-nav').boundingBox()
     assert.ok(toolbar.height + navigation.height <= 100, '工具栏和导航应为紧凑两行')
@@ -197,7 +180,8 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await expect(panel.locator('.nw-node-row')).toHaveCount(1)
       await panel.locator('.nw-node-row.status-unmonitored').click()
       await panel.getByText('无有效历史', { exact: true }).waitFor()
-      await navigate('巡检历史')
+      await navigate('巡检')
+      await switchView('巡检历史')
       await panel.getByText('无历史记录', { exact: true }).waitFor()
       await home()
       await panel.getByRole('button', { name: '全量只读巡检' }).click()
@@ -239,11 +223,22 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await panel.getByRole('button', { name: '清除筛选' }).click()
       await expect(panel.locator('.nw-node-row')).toHaveCount(9)
       // Acknowledge stays an explicit human action and does not remove the warning.
-      await navigate('站点')
+      await search.fill('openwrt')
+      await switchView('按站点')
+      await expect(panel.locator('.nw-site-card .nw-node-row')).toHaveCount(2)
+      await siteFilter.selectOption({ label: '异地站' })
+      await expect(panel.locator('.nw-site-card')).toHaveCount(1)
+      await switchView('设备列表')
+      await expect(search).toHaveValue('openwrt')
+      await expect(siteFilter).toHaveValue('edge')
+      await panel.getByRole('button', { name: '清除筛选' }).click()
+      await switchView('按站点')
+      await captureView('sites')
       await expect(panel.locator('.nw-site-card')).toHaveCount(2)
       await panel.locator('.nw-site-card').first().locator('.nw-node-row').first().click()
       await panel.getByRole('button', { name: '返回站点' }).click()
-      await navigate('异常')
+      await expect(panel.locator('.nw-site-card')).toHaveCount(2)
+      await navigate('巡检')
       await panel.getByRole('button', { name: '暂不处理 proxmox-ve.capacity' }).click()
       await page.getByRole('button', { name: '确认暂不处理', exact: true }).click()
       await panel.getByRole('button', { name: '取消确认 proxmox-ve.capacity' }).waitFor()
@@ -332,16 +327,18 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await expect(mapping.locator('.nw-observability-sources')).toBeHidden()
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-node.png`) })
       await page.reload()
-      await dismissOnboarding(page)
+      await waitForShell(page)
       await reopenPanel(page)
       await panel.locator('.nw-detail-results').waitFor()
       await panel.getByRole('button', { name: '返回对话', exact: true }).click()
       await expect(panel).toHaveCount(0)
+      // 面板先卸载，宿主随后挂载会话输入区。等返回流程完成后再测试发起分析。
+      await expect(page.locator('[contenteditable="true"]:visible').first()).toBeEditable({ timeout: 15000 })
       await reopenPanel(page)
       await panel.locator('.nw-detail-results').waitFor()
       await panel.getByRole('button', { name: '在对话中分析', exact: true }).click()
-      await expect(panel).toHaveCount(0)
-      await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('runId')
+      await expect(panel).toHaveCount(0, { timeout: 15000 })
+      await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('runId', { timeout: 15000 })
       await expect(page.locator('[contenteditable="true"]:visible').first()).toContainText('仅执行只读检查')
       await reopenPanel(page)
       await panel.getByRole('button', { name: '返回设备', exact: true }).click()
@@ -357,6 +354,20 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await expect(selectedSite).toHaveAttribute('aria-pressed', 'true')
       if (mobile) await page.waitForTimeout(350)
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-topology.png`) })
+      const toggle = topology.getByRole('button', { name: '链路标签' })
+      const tunnel = topology.locator('.tlabel.edge-wireguard')
+      await expect(tunnel).toHaveText('WireGuard')
+      await expect(tunnel).toBeInViewport({ ratio: 1 })
+      await expect(topology.locator('.tedge-port')).toHaveCount(2 * Number(await topology.getAttribute('data-edge-count')))
+      const flowViewport = topology.locator('.react-flow__viewport')
+      const transform = await flowViewport.getAttribute('style')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      await expect(topology.locator('.tlabel:visible')).toHaveCount(0)
+      await toggle.press('Space')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      await expect(tunnel).toBeVisible()
+      await expect(flowViewport).toHaveAttribute('style', transform)
       await topology.getByRole('button', { name: '图例' }).click()
       await expect(topology.locator('.nw-topo-popover')).toContainText('配置容量')
       await topology.getByRole('button', { name: '关闭面板' }).click()
@@ -382,7 +393,9 @@ async function nativePanels(browser, viewport, scenario = 'default') {
         const map = document.querySelector('.nw-flow-canvas')?.getBoundingClientRect()
         const node = document.querySelector('.react-flow__node[data-id="demo-pve-edge"]')?.getBoundingClientRect()
         const router = document.querySelector('.react-flow__node[data-id="demo-router-edge"]')?.getBoundingClientRect()
-        return node && map && router && router.top >= map.top && node.bottom <= map.bottom &&
+        const guests = document.querySelectorAll('.react-flow__node:is([data-id="demo-k3s"], [data-id="demo-hass"])')
+        return guests.length === 2 && [...guests].every((guest) => getComputedStyle(guest).opacity === '1') &&
+          node && map && router && router.top >= map.top && node.bottom <= map.bottom &&
           Math.abs(node.left + node.width / 2 - map.left - map.width / 2) < 3
       })
       await page.screenshot({ path: path.join(evidenceDir, `${mobile ? 'mobile' : 'desktop'}-native-topology-focus.png`) })
@@ -460,9 +473,35 @@ async function nativePanels(browser, viewport, scenario = 'default') {
       await panel.getByText(/Never verified：存在备份证据/).waitFor()
       assert.equal(await panel.locator('[role="dialog"]').count(), 0)
       await panel.getByRole('button', { name: '关闭保护任务详情' }).click()
+      await navigate('硬盘')
+      if (mobile) await expect(disk.locator('h2')).toHaveText('NAS Bay 1')
+      await navigate('备份与同步')
+      await expect(services).toHaveCount(3)
+      await captureView('protection')
       await navigate('DNS')
       await panel.getByText('udp://192.0.2.1:5335', { exact: true }).first().waitFor()
-      await navigate('巡检历史')
+      await expect(panel.locator('.nw-dns-compare-node')).toHaveCount(3)
+      await captureView('dns')
+      await panel.getByRole('button', { name: '查看 主站 OpenWrt 设备详情' }).click()
+      await expect(panel.locator('.nw-detail-head h2')).toHaveText('主站 OpenWrt')
+      await expect(panel.locator('.nw-detail-head')).not.toContainText('未声明组件')
+      await panel.getByRole('button', { name: '返回DNS' }).click()
+      await expect(panel.locator('.nw-dns-compare-node')).toHaveCount(3)
+      await navigate('巡检')
+      await states.getByRole('button', { name: /待处理/ }).click()
+      await expect(events).toHaveCount(2)
+      await switchView('巡检历史')
+      await expect(panel.getByRole('button', { name: '回放 run #6981', exact: true })).toBeVisible()
+      const trend = panel.locator('.nw-history-bar')
+      await expect(trend.first()).toBeVisible()
+      const times = await trend.locator('time').evaluateAll((items) => items.map((time) => Date.parse(time.dateTime)))
+      assert.ok(times.length > 1 && times.every((time, index) => !index || time > times[index - 1]), '趋势从左至右按时间排列')
+      const total = (await trend.locator('strong').allTextContents()).reduce((sum, count) => sum + Number(count), 0)
+      assert.equal(total, 23, '按检查结果条数汇总，而非按巡检批次汇总')
+      await captureView('history')
+      await switchView('未恢复异常')
+      await expect(states.getByRole('button', { name: /待处理/ })).toHaveAttribute('aria-pressed', 'true')
+      await switchView('巡检历史')
       await panel.getByRole('button', { name: '回放 run #6981', exact: true }).click()
       await panel.getByRole('alert').filter({ hasText: 'DEMO 历史投影不可用' }).waitFor()
       assert.equal(await panel.locator('.nw-topology').count(), 0)
@@ -498,7 +537,7 @@ async function nativePanels(browser, viewport, scenario = 'default') {
         await expect(dialog.locator('[title="2026-08-24T13:00:00.000Z"]')).toContainText('本地时间')
         await page.screenshot({ path: path.join(evidenceDir, 'native-settings.png') })
         await page.reload()
-        await dismissOnboarding(page)
+        await waitForShell(page)
         await page.getByRole('button', { name: 'Account menu' }).click()
         await page.getByRole('menuitem', { name: /Settings/ }).click()
         await page.getByRole('dialog').getByRole('button', { name: 'NestWatch', exact: true }).click()
@@ -527,7 +566,8 @@ async function engineLive(browser) {
     for (;;) {
       await openPanel(page, false)
       try {
-        await page.locator('.nw-cockpit:visible .nw-nodes-page').waitFor({ timeout: 8000 })
+        // 页面骨架先于 inventory RPC 返回。等待数据行挂载后再检查错误和节点数量。
+        await page.locator('.nw-cockpit:visible .nw-nodes-page .nw-node-row').first().waitFor({ timeout: 8000 })
         break
       } catch (error) {
         if (Date.now() > deadline) throw error
@@ -590,6 +630,39 @@ async function engineLive(browser) {
     await meta.locator('summary').click()
     await page.screenshot({ path: path.join(evidenceDir, 'native-config.png') })
 
+    const checkProviders = async (mobile) => {
+      await sections.getByRole('button', { name: /保护任务/ }).click()
+      const cloud = panel.locator('.nw-config-job').filter({ hasText: 'dsm-cloud' })
+      await cloud.locator('summary').click()
+      const database = cloud.getByLabel(/数据库路径$/)
+      const original = await database.inputValue()
+      assert.ok(original.startsWith('/'))
+      await expect(cloud.getByLabel(/来源$/)).toHaveValue('lab-dsm')
+      await expect(cloud.getByLabel(/覆盖对象 1 ID$/)).toHaveValue('1')
+      await database.fill('relative')
+      await expect(panel.locator('.nw-config-validation')).toContainText('params.database')
+      await expect(panel.getByRole('button', { name: '保存配置' })).toBeDisabled()
+      await database.fill('/volume1/lab.sqlite')
+      await expect(panel.getByRole('button', { name: '保存配置' })).toBeEnabled()
+      await database.fill(original)
+      await expect(panel.locator('.nw-config-status')).toContainText('与当前生效配置一致')
+      await page.screenshot({ path: path.join(evidenceDir, mobile ? 'mobile-provider.png' : 'provider.png') })
+      assert.ok(await cloud.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      await panel.getByRole('button', { name: '新增保护任务', exact: true }).click()
+      const job = panel.locator('.nw-config-job').last()
+      await job.getByLabel(/Provider$/).click()
+      await page.getByRole('option', { name: 'dsm-hyper', exact: true }).click()
+      await expect(job.getByLabel(/计划任务编号$/)).toBeVisible()
+      await expect(job.getByLabel(/文件夹路径/)).toBeVisible()
+      await job.getByLabel(/来源$/).click()
+      await page.getByRole('option', { name: 'lab-dsm', exact: true }).click()
+      await job.getByRole('button', { name: /新增.*覆盖对象/ }).click()
+      await job.getByLabel(/覆盖对象 1 ID$/).fill('7')
+      await job.getByRole('button', { name: /删除第 .* 个保护任务/ }).click()
+      await expect(panel.locator('.nw-config-status')).toContainText('与当前生效配置一致')
+    }
+    await checkProviders(false)
+
     await sections.getByRole('button', { name: /站点/ }).click()
     // 配置页表单增删：新增站点后删除，不保存。
     const siteTable = panel.getByRole('table', { name: '站点表单' })
@@ -649,6 +722,7 @@ async function engineLive(browser) {
     await expect(meta.locator('dl')).toBeVisible()
     await meta.locator('summary').click()
     await page.screenshot({ path: path.join(evidenceDir, 'mobile-native-config.png') })
+    await checkProviders(true)
     await panel.getByText('高级 YAML', { exact: true }).click()
     await yamlInput.fill(changed)
     await nav.getByRole('button', { name: '设备', exact: true }).click()

@@ -26,6 +26,9 @@ import {
 import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
 import {
   CONFIG_SECTIONS,
+  COVERAGE_FIELDS,
+  protectionFields,
+  switchProvider,
   SELECTOR_SOURCES,
   appendAt,
   appendSelectorLabel,
@@ -80,12 +83,12 @@ function ListField({ label, value, placeholder, onChange }) {
 
 function FieldControl({ field, value, model, label, onChange }) {
   if (field.kind === 'select') {
-    const options = optionValues(model, field.optionSource)
+    const options = field.options ?? optionValues(model, field.optionSource)
     return <Select
       size="xs"
       aria-label={label}
       placeholder={options.length ? '选择' : '暂无可选项'}
-      data={withCurrent(options, value)}
+      data={withCurrent([...new Set(options)], value)}
       value={typeof value === 'string' && value !== '' ? value : null}
       onChange={(next) => onChange(next || '')}
       searchable
@@ -216,7 +219,52 @@ function RowsEditor({ field, rows, model, labelPrefix, onChange }) {
   </div>
 }
 
-function SectionPanel({ section, rows, model, issueCount, onEdit }) {
+function ProtectionJobEditor({ job, index, model, forms, onChange, onRemove }) {
+  const form = forms.find(item => item.id === job.provider)
+  const prefix = '保护任务 ' + (index + 1)
+  const fields = protectionFields(model, forms, form)
+  const initialOpen = React.useRef(!job.provider)
+  function edit(field, next) {
+    if (field.key !== 'provider') return onChange({ ...job, [field.key]: next })
+    const selected = forms.find(item => item.id === next)
+    if (!selected || next === job.provider) return
+    const updated = switchProvider(job, selected)
+    const removed = Object.keys(job.params ?? {}).filter(key => !Object.hasOwn(updated.params ?? {}, key))
+    if (removed.length && !window.confirm('切换 Provider 将从草稿中移除参数 ' + removed.join('、') + '。继续？')) return
+    onChange(updated)
+  }
+  return <details className="nw-config-job" open={initialOpen.current}>
+    <summary>
+      <strong>{job.name || job.jobId || '新保护任务'}</strong>
+      <span>{job.provider}</span>
+      {job.source && <span>{job.source} → {job.target}</span>}
+    </summary>
+    <div className="nw-config-job-body">
+      <div className="nw-config-fields">
+        {fields.map(field => <div key={field.key}>
+          <span>{field.label}</span>
+          <FieldControl field={field} model={model} label={prefix + ' ' + field.label}
+            value={job[field.key]} onChange={next => edit(field, next)} />
+        </div>)}
+      </div>
+      {form?.params.length > 0 && <div className="nw-config-fields nw-provider-fields">
+        {form.params.map(field => <div key={field.key}>
+          <span>{field.label}</span>
+          <FieldControl field={field} label={prefix + ' ' + field.label} value={job.params?.[field.key]}
+            onChange={next => onChange(updateAt(job, ['params', field.key], next))} />
+        </div>)}
+      </div>}
+      {form && <small>覆盖对象数量{form.minObjects === form.maxObjects ? '固定为 ' + form.minObjects :
+        '至少 ' + form.minObjects + (form.maxObjects == null ? '' : '，最多 ' + form.maxObjects)}</small>}
+      {COVERAGE_FIELDS.map(field => <RowsEditor key={field.key} field={field} model={model}
+        rows={job[field.key]} labelPrefix={prefix} onChange={next => edit(field, next)} />)}
+      <Button size="compact-xs" color="red" variant="subtle" aria-label={'删除第 ' + (index + 1) + ' 个保护任务'}
+        onClick={onRemove}>删除任务</Button>
+    </div>
+  </details>
+}
+
+function SectionPanel({ section, rows, model, issueCount, onEdit, forms }) {
   const columns = tableFields(section)
   const nested = nestedFields(section)
   return <Paper component="section" className="nw-config-section" radius="lg">
@@ -231,7 +279,12 @@ function SectionPanel({ section, rows, model, issueCount, onEdit }) {
     <p className="nw-config-hint">{section.hint}</p>
     {!rows.length
       ? <Empty title={`还没有${section.singular}`}>可通过右上角的新增按钮添加{section.singular}。</Empty>
-      : <div className="nw-config-table-wrap">
+      : section.id === 'protectionJobs'
+        ? rows.map((job, index) => <ProtectionJobEditor key={index} job={job ?? {}} index={index}
+            model={model} forms={forms}
+            onChange={next => onEdit(updateAt(model, [section.id, index], next))}
+            onRemove={() => onEdit(removeAt(model, [section.id], index))} />)
+        : <div className="nw-config-table-wrap">
         <table className="nw-config-table" aria-label={`${section.label}表单`}>
           <thead><tr>
             {columns.map((field) => <th key={field.key} scope="col">{field.label}</th>)}
@@ -270,7 +323,7 @@ function SectionPanel({ section, rows, model, issueCount, onEdit }) {
 }
 
 function PageHead({ demoMode, busy, canWrite, onReload, onReset, onSave }) {
-  return <WorkspaceHead eyebrow="INVENTORY / CONFIG" title="巡检配置" sub="表单编辑站点、节点、服务、组件、可观测性 selector、保护任务与连线；巡检目标由组件推导；保存时校验、原子写入并热重载。">
+  return <WorkspaceHead title="巡检配置">
     <Group gap="xs">
       <Button variant="default" size="sm" leftSection={<IconRefresh size={15} />} onClick={onReload} disabled={demoMode || busy !== null}>重新读取</Button>
       <Button variant="default" size="sm" leftSection={<IconRotate size={15} />} onClick={onReset} disabled={demoMode || busy !== null}>恢复默认</Button>
@@ -346,7 +399,7 @@ export function ConfigEditorBody({ state, actions, demoMode = false, onAiDraft }
             {grouped[item.id]?.length > 0 && <strong>{grouped[item.id].length} 项有误</strong>}
           </button>)}
         </nav>
-        <SectionPanel key={section.id} section={section}
+        <SectionPanel key={section.id} section={section} forms={snapshot.providerForms}
           rows={Array.isArray(model?.[section.id]) ? model[section.id] : []}
           model={model}
           issueCount={grouped[section.id]?.length || 0}

@@ -1,7 +1,8 @@
 import type { ProtectionDefinition, ProtectionExecution, ProtectionItem, ProtectionObservation, ProtectionStatus } from '../model.js'
 import { providerParams, type ProviderParams } from '../protection-params.js'
 import { scheduleTimes, scheduleWeekday } from '../projection/schedule.js'
-import { sshArgs, type CommandRunner, type ProtectionSource } from './protection.js'
+import type { ProtectionSource } from './protection.js'
+import { sshArgs, type CommandRunner } from './protection-command.js'
 
 // 远端脚本固定在插件内。站点参数经 `protection-params.ts` 校验后只通过 `set --` 以位置参数
 // 传入，不拼进脚本正文。设备只返回统计字段，不带脚本内容、账户配置或文件列表。
@@ -197,8 +198,9 @@ function rsync(lines: string[], job: ProtectionDefinition, now: Date): Result[] 
   })
 }
 
-function cloud(lines: string[]): Result[] {
-  const objects = lines.map(line => {
+function cloud(lines: string[], job: ProtectionDefinition): Result[] {
+  const included = new Set(job.included.map(object => object.id))
+  const objects = lines.filter(line => included.has(line.split('|', 1)[0])).map(line => {
     const [id, state, error, connection, connectionError, paused] = line.split('|').map(Number)
     const failed = count(error) !== 0 || count(connectionError) !== 0
     const summary = `会话状态 ${count(state)} · 连接状态 ${count(connection)} · ${paused ? '已暂停' : '未暂停'} · 错误码 ${error}/${connectionError}`
@@ -314,7 +316,7 @@ const COLLECTORS: Readonly<Record<string, BackupCollector>> = {
   },
   'dsm-cloud': {
     remote: (_job, params) => ({ command: 'ssh', script: CLOUD, args: [params.database] }),
-    parse: ({ lines }) => cloud(lines),
+    parse: ({ lines }, job) => cloud(lines, job),
     configObserved: true,
     snapshotOnly: true
   },

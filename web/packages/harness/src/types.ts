@@ -772,8 +772,19 @@ export interface ConfigFilePreview {
   content: string
 }
 
+/** 仅投影表单需要的声明。参数值、命令和校验函数不属于此元数据。 */
+export interface ProviderForm {
+  id: string
+  sourceComponent: string | null
+  targetComponent: string | null
+  minObjects: number
+  maxObjects: number | null
+  params: Array<{ key: string; label: string; kind: 'text' | 'list' | 'number' }>
+}
+
 /** `config-read`：当前生效的 inventory 文本与版本信息。 */
 export interface ConfigReadResult {
+  providerForms: ProviderForm[]
   yaml: string
   /** `bundled` 表示仍是插件默认模板，`user` 表示已被修改。 */
   source: 'bundled' | 'user'

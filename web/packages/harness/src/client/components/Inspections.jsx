@@ -2,7 +2,7 @@ import * as React from 'react'
 import { ActionIcon, Badge, Button, Paper, ThemeIcon, UnstyledButton } from '@mantine/core'
 import {
   IconActivity, IconAlertTriangle, IconArrowBackUp, IconChevronRight, IconEyeOff,
-  IconHistory, IconPlayerPlay, IconRefresh, IconX
+  IconHistory, IconRefresh, IconX
 } from '@tabler/icons-react'
 import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
 import { checkEvidence, eventList } from '../inspection.js'
@@ -90,10 +90,6 @@ export function EventsPanel({ overview, inventory, loading, filter, onFilter, on
   const [expanded, setExpanded] = React.useState(null)
   const { counts, items } = eventList(overview, inventory, filter)
   return <Paper component="section" className="nw-context-panel nw-events-panel" radius="lg">
-    <header>
-      <h2>未恢复异常</h2>
-      <Button className="nw-primary" size="sm" leftSection={<IconPlayerPlay size={14} />} onClick={() => onRun()} disabled={runActive || loading}>{runActive ? '巡检进行中' : '全量只读巡检'}</Button>
-    </header>
     <div role="group" aria-label="按处理状态筛选" className="nw-event-filter">
       {Object.entries(filters).map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => onFilter(key)}>
         {label}<span>{loading ? '—' : counts[key]}</span>

@@ -54,6 +54,6 @@ export function NodeList({ nodes, selected, onSelect, empty = '没有符合条�
   </div>
 }
 
-export function WorkspaceHead({ eyebrow, title, sub, children }) {
-  return <div className="nw-workspace-head"><div><small>{eyebrow}</small><h1>{title}</h1>{sub && <p className="page-sub">{sub}</p>}</div>{children}</div>
+export function WorkspaceHead({ title, views, children }) {
+  return <div className="nw-workspace-head"><div>{views ? <><h1 className="nw-visually-hidden">{title}</h1>{views}</> : <h1>{title}</h1>}</div>{children}</div>
 }

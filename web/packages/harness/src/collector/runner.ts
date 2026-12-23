@@ -97,10 +97,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+type RunWorkspace = (inventory: Inventory, run: (root: string) => Promise<void>) => Promise<void>
+
 export class RunQueue {
   private readonly store: Store
   private readonly snapshots: InventorySource
-  private readonly repoRoot: string
+  private readonly withWorkspace: RunWorkspace
   private readonly timeoutMs: number
   private readonly executor: Executor
 
@@ -117,13 +119,13 @@ export class RunQueue {
   constructor(
     store: Store,
     snapshots: InventorySource,
-    repoRoot: string,
+    withWorkspace: RunWorkspace,
     timeoutMs: number,
     executor: Executor
   ) {
     this.store = store
     this.snapshots = snapshots
-    this.repoRoot = repoRoot
+    this.withWorkspace = withWorkspace
     this.timeoutMs = timeoutMs
     this.executor = executor
   }
@@ -262,9 +264,25 @@ export class RunQueue {
       return
     }
 
+    const result = { valid: false, failures: [] as string[] }
+    try {
+      await this.withWorkspace(job.inventory, root => this.runModules(signal, job, root, result))
+    } catch (error) {
+      result.failures.push(`run_workspace:${errorMessage(error)}`)
+    }
+    const status: RunStatus = result.failures.length > 0 ? 'failed' : 'finished'
+    try {
+      this.store.finishRun(job.id, status, joinErrors(result.failures), result.valid, new Date())
+    } catch {
+      // 与 Go 一致：结束 run 失败时不再抛出，避免中断执行循环。
+    }
+  }
+
+  private async runModules(
+    signal: AbortSignal, job: Job, root: string, result: { valid: boolean; failures: string[] }
+  ): Promise<void> {
     const bindings = this.selectedBindings(job.request, job.inventory)
-    let valid = false
-    const failures: string[] = []
+    const { failures } = result
     for (const binding of bindings) {
       let targets = binding.targets
       const args = ['--format=jsonl']
@@ -272,7 +290,7 @@ export class RunQueue {
         targets = [job.request.target]
         args.push(job.request.target)
       }
-      const file = path.join(this.repoRoot, 'checks', binding.module, 'check.sh')
+      const file = path.join(root, 'checks', binding.module, 'check.sh')
       const execution = await this.executor(file, args, this.timeoutMs, signal)
       const raw = execution.stdout + execution.stderr
       if (execution.canceled) {
@@ -311,17 +329,10 @@ export class RunQueue {
         failures.push(`${binding.module}:persist:${errorMessage(error)}`)
         continue
       }
-      valid = valid || moduleValid
+      result.valid ||= moduleValid
       if (parsed.moduleEnd.error !== null) {
         failures.push(`${binding.module}:${parsed.moduleEnd.error}`)
       }
-    }
-
-    const status: RunStatus = failures.length > 0 ? 'failed' : 'finished'
-    try {
-      this.store.finishRun(job.id, status, joinErrors(failures), valid, new Date())
-    } catch {
-      // 与 Go 一致：结束 run 失败时不再抛出，避免中断执行循环。
     }
   }
 

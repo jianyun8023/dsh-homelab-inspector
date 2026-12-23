@@ -157,7 +157,7 @@ export function StoragePage({ storage, loading, error, duration, onDuration, onR
       <div><small>活跃硬盘</small><strong>{storage ? disks.length : '—'}</strong></div>
       <div><small>标称总容量</small><strong>{storage ? formatCapacity(totalCapacity) : '—'}</strong></div>
       <div><small>当前温度</small><strong>{activeTemps.length ? `${Math.min(...activeTemps)}–${Math.max(...activeTemps)}°C` : '—'}</strong></div>
-      <div><small>需关注</small><strong>{storage ? attention : '—'}</strong></div>
+      <div className={attention ? "tone-warn" : undefined}><small>需关注</small><strong>{storage ? attention : '—'}</strong></div>
     </div>
     <div className="nw-storage-grid">
       <Paper component="main" className="nw-disk-panel">

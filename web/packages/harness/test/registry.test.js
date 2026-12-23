@@ -159,3 +159,26 @@ test('SSH 巡检脚本固定 BatchMode 与严格主机密钥校验，且放在�
     }
   }
 })
+
+test('Argo CD 与 Reflector 分别只调用各自登记的只读来源', async () => {
+  const calls = []
+  const sources = protectionSources({
+    run: async (name, args) => {
+      calls.push([name, args[4], args[5]])
+      return '{"items":[]}'
+    },
+    readReflectorMetadata: async context => {
+      calls.push(['metadata', context])
+      return { metadata: { resourceVersion: '1' }, items: [] }
+    },
+    scrutiny: null
+  })
+  const { inventory } = parseInventoryText(fs.readFileSync(path.join(repoRoot, 'inventory.example.yaml'), 'utf8'), repoRoot)
+  for (const provider of ['argocd', 'reflector']) {
+    const job = inventory.protectionJobs.find(item => item.provider === provider)
+    await sources[provider].collect(job, new Date())
+    assert.deepEqual(calls.splice(0), provider === 'argocd'
+      ? [['kubectl', 'get', 'applications.argoproj.io']]
+      : [['metadata', job.source]])
+  }
+})

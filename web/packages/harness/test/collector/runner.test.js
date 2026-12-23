@@ -35,6 +35,9 @@ function tempRepo(t) {
   return dir
 }
 
+// 队列单测使用各自独立的固定脚本目录。真实快照目录由引擎集成测试覆盖。
+const fixtureWorkspace = repo => (_inventory, run) => run(repo)
+
 function inventoryOf(...checks) {
   return {
     schemaVersion: 2,
@@ -210,7 +213,7 @@ test('手动 run 优先于定时 run，并把 module/target 结果落库', async
   const source = inventorySource()
   source.set('inventory-v2-sha256-abc', inventory)
   const executed = []
-  const queue = new RunQueue(store, source, repo, 5000, recordingExecutor(executed))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, recordingExecutor(executed))
 
   const scheduled = await queue.enqueue({ module: 'scheduled' }, 'scheduled')
   const manual = await queue.enqueue({ module: 'manual' }, 'manual')
@@ -249,7 +252,7 @@ test('配置版本为空时拒绝入队，不用占位版本创建 run', async (
   writeJsonlCheck(repo, 'adguard-home', ['lab-dns'])
   const source = inventorySource()
   source.set('', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 5000, recordingExecutor([]))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, recordingExecutor([]))
   await assert.rejects(queue.enqueue({ module: 'adguard-home' }, 'manual'), /run 缺少配置版本/)
   assert.equal(store.latestRun(), null)
 })
@@ -259,7 +262,7 @@ test('降级的配置快照拒绝入队且不创建 run', async (t) => {
   const store = openStore(t)
   const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
-  const queue = new RunQueue(store, source, repo, 1000, recordingExecutor([]))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 1000, recordingExecutor([]))
 
   await assert.rejects(queue.enqueue({}, 'manual'), isQueueError('config_degraded'))
   source.set('version-lkg', inventory, false)
@@ -273,7 +276,7 @@ test('非法请求以 invalid_run_request 拒绝且不创建 run', async (t) => 
   const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
-  const queue = new RunQueue(store, source, repo, 1000, recordingExecutor([]))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 1000, recordingExecutor([]))
   await assert.rejects(
     queue.enqueue({ module: 'adguard-home', target: 'other' }, 'manual'),
     isQueueError('invalid_run_request')
@@ -291,7 +294,7 @@ test('定时巡检按配置版本与范围去重，手动入队不受影响', as
   const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
   const source = inventorySource()
   source.set('version-a', inventory)
-  const queue = new RunQueue(store, source, repo, 5000, recordingExecutor([]))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, recordingExecutor([]))
 
   const first = await queue.enqueue({}, 'scheduled')
   assert.equal(first.position, 1)
@@ -319,7 +322,7 @@ test('运行中的定时 run 参与去重，队列位置包含正在执行的 ru
   const source = inventorySource()
   source.set('version-a', inventory)
   const gate = createGate()
-  const queue = new RunQueue(store, source, repo, 5000, gatedExecutor(gate))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, gatedExecutor(gate))
 
   const running = await queue.enqueue({}, 'scheduled')
   queue.start()
@@ -352,7 +355,7 @@ test('排队中的 run 保持入队时的配置快照', async (t) => {
   const source = inventorySource()
   source.set('version-old', oldInventory)
   const executed = []
-  const queue = new RunQueue(store, source, repo, 5000, recordingExecutor(executed))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, recordingExecutor(executed))
 
   const oldRun = await queue.enqueue({}, 'scheduled')
   source.set('version-new', newInventory)
@@ -381,7 +384,7 @@ test('运行中的 run 保持入队时的配置版本', async (t) => {
   source.set('version-old', oldInventory)
   const gate = createGate()
   const executed = []
-  const queue = new RunQueue(store, source, repo, 5000, gatedExecutor(gate, executed))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, gatedExecutor(gate, executed))
 
   const oldRun = await queue.enqueue({}, 'manual')
   queue.start()
@@ -409,7 +412,7 @@ test('关闭队列会取消运行中的 run、标记排队 run 并拒绝新任�
   const source = inventorySource()
   source.set('version-a', inventory)
   const gate = createGate()
-  const queue = new RunQueue(store, source, repo, 5000, gatedExecutor(gate))
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, gatedExecutor(gate))
 
   const running = await queue.enqueue({}, 'manual')
   const queued = await queue.enqueue({}, 'scheduled')
@@ -443,7 +446,7 @@ test('脚本超时写入 timeout 失败分类', async (t) => {
   writeCheckBody(repo, 'adguard-home', '#!/bin/sh\nsleep 30\n')
   const source = inventorySource()
   source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 150, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 150, executeScript)
 
   const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
@@ -464,7 +467,7 @@ test('契约解析失败写入 invalid_output 失败分类', async (t) => {
   writeCheckBody(repo, 'adguard-home', "#!/bin/sh\necho 'not-jsonl'\nexit 1\n")
   const source = inventorySource()
   source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 5000, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, executeScript)
 
   const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
@@ -483,7 +486,7 @@ test('脚本无法启动写入 process_start 失败分类', async (t) => {
   const store = openStore(t)
   const source = inventorySource()
   source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 5000, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, executeScript)
 
   const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
@@ -508,7 +511,7 @@ test('target 级错误落库后 run 失败，但模块结果保持契约有效',
   })
   const source = inventorySource()
   source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 5000, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, executeScript)
 
   const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
@@ -529,7 +532,7 @@ test('检查项失败但契约完整时 run 完成且 valid 为真', async (t) =
   writeJsonlCheck(repo, 'adguard-home', ['lab-dns'], { status: 'fail', exitCode: 2 })
   const source = inventorySource()
   source.set('version-a', inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] }))
-  const queue = new RunQueue(store, source, repo, 5000, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, executeScript)
 
   const enqueued = await queue.enqueue({ module: 'adguard-home' }, 'manual')
   queue.start()
@@ -549,7 +552,7 @@ test('未绑定任何模块的 run 完成且无结果', async (t) => {
   const store = openStore(t)
   const source = inventorySource()
   source.set('version-a', inventoryOf())
-  const queue = new RunQueue(store, source, repo, 5000, executeScript)
+  const queue = new RunQueue(store, source, fixtureWorkspace(repo), 5000, executeScript)
 
   const enqueued = await queue.enqueue({}, 'scheduled')
   queue.start()

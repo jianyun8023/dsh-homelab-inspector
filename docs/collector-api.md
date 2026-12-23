@@ -36,7 +36,7 @@ NestWatch 内部确认状态、`config-save`/`config-reset` 写 NestWatch 内部
 | `homelab/protection-job` | 单个保护任务的当前状态、执行详情、恢复验证和审计事件 |
 | `homelab/protection-history` | 单个保护任务的 24h/7d/30d 执行历史 |
 | `homelab/protection-execution` | 单次保护执行及对象级结果、证据和原始来源 |
-| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、version/digest 与路径 |
+| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、version/digest、路径和保护任务表单描述 `providerForms` |
 | `homelab/config-validate` | 不落盘校验配置，返回 issues、changed 与生成的 conf 预览 |
 | `homelab/config-save` | 校验并原子保存配置、重生成 conf、热重载快照 |
 | `homelab/config-reset` | 恢复插件自带的默认 inventory |
@@ -121,7 +121,9 @@ Typert 只把错误消息透传给 Browser 与 Agent 工具，不再有 HTTP 状
 `config.version` 是规范化 inventory 内容的完整版本标识，`state` 为 `active` 或
 `degraded`。`run` 的入队响应以及 `run-status`、overview 中的 `running`/`queued`
 记录返回 `configVersion`；它表示该任务入队时绑定的快照，配置重新加载不会改变排队或
-运行中任务的版本。inventory 在引擎启动时加载，经 `config-save`/`config-reset` 写入后热重载。
+运行中任务的版本。脚本在独立目录中使用该快照生成的目标清单。保存或重置配置后，后续存储查询与
+保护刷新同时切换来源。启动时配置无效且存在校验通过的历史快照时，保留原文件，展示降级快照，
+暂停巡检和保护刷新，直到保存有效配置。无有效快照时启动失败。
 
 ## 服务关系图投影
 
@@ -265,7 +267,8 @@ NVMe 盘另有 `dataUnitsRead`、`dataUnitsWritten`、`controllerBusyTime`、`pe
 
 备份文件和快照的 `ProtectionEvidence.artifactAt`、时间轴条目的 `artifactAt` 是可选的
 副本时间。它们可用于判断副本超期，不能替代执行完成时间或恢复验证。窗口按执行完成时间、
-副本时间、观测时间依次取可用值，并限定观测本身也在窗口内。当前状态按最近观测独立计算，
+副本时间、开始时间、观测时间依次取可用值，并限定观测本身也在窗口内。同批回填按来源任务开始时间
+选最新执行，缺少开始时间时按完成时间或副本时间。当前状态按最近观测独立计算，
 历史窗口为空时仍能显示过期的最后副本。飞牛、HA、OpenWrt 和 DSM rsync 可回填来源保留的
 近 30 天记录。计划支持每周指定日和 PVE 的共用分钟写法，例如 `2,22:30`。
 
