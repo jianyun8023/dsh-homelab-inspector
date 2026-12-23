@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { panelAddress, panelRoute, createPanelNavigation, analysisPrompt, inventoryDraftPrompt, PANEL_PAGES } from '../src/client/panel-routes.js'
+import { panelAddress, panelRoute, createPanelNavigation, analysisPrompt, inventoryDraftPrompt, PANEL_GROUPS, PANEL_PAGES } from '../src/client/panel-routes.js'
 import { readToolRecord } from '../src/client/tool-record.js'
 import { createHomelabApi } from '../src/client/homelab-api.js'
 import { createConfigApi } from '../src/client/config-api.js'
@@ -141,6 +141,14 @@ test('engine-status 客户端解包 RemoteResult 并显式暴露失败', async (
   await assert.rejects(() => failed(), /engine_unavailable/)
   const broken = createEngineStatusLoader({ call: async () => undefined })
   await assert.rejects(() => broken(), /读取引擎状态失败/)
+})
+
+test('每个工作台视图只归属一个入口，原有资源链接仍可直达', () => {
+  assert.deepEqual(PANEL_GROUPS.find((group) => group.label === '硬盘').pages, ['storage'])
+  assert.deepEqual(PANEL_GROUPS.find((group) => group.label === '备份与同步').pages, ['protection'])
+  const pages = PANEL_GROUPS.flatMap((group) => group.pages)
+  assert.deepEqual(pages.sort(), Object.keys(PANEL_PAGES).filter((key) => key !== 'node').sort())
+  for (const page of pages) assert.equal(panelRoute(panelAddress(page)).page, page)
 })
 
 test('巡检配置是独立驾驶舱页面，路由可持久化且不需要 target', () => {

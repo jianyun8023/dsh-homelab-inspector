@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { DEVICE_STATUS } from '../devices.js'
 import {
   Alert,
   Badge,
@@ -29,7 +30,6 @@ import {
 import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
 import { formatTime, statusColor } from '../utils.js'
 
-const STATUS_LABELS = { ok: 'OK', warn: 'WARN', fail: 'FAIL', unknown: 'UNKNOWN' }
 const CONDITION_LABELS = { on_time: '按时', observed: '已观测', late: '延迟', partial: '部分对象', failed: '失败', missed: '漏跑 / 超 RPO', stale: '过期', unknown: '证据不足', never_verified: '从未验证' }
 const CATEGORY_LABELS = { backup: '备份', sync: '同步', telemetry: '观测' }
 const REASONS = {
@@ -40,12 +40,13 @@ const REASONS = {
   'one or more required objects failed': '存在失败对象',
   'source reported a state without an execution completion time': '仅有状态，暂无完成记录',
   'latest execution has no finish time': '没有完成记录',
+  'documented-manual provider has no live collector': '手动登记，暂无在线采集',
   'no execution evidence': '暂无执行记录'
 }
 
 function reasonOf(job) {
-  if (job.condition === 'missed') return REASONS[job.reason] || job.reason
-  return job.configError || job.latest?.error || REASONS[job.reason] || job.reason
+  const reason = job.condition === 'missed' ? job.reason : job.configError || job.latest?.error || job.reason
+  return REASONS[reason] || reason
 }
 
 function backupTime(execution) {
@@ -56,7 +57,7 @@ function backupTime(execution) {
 const CATEGORY_ICONS = { backup: IconDatabaseExport, sync: IconGitBranch, telemetry: IconEyeCheck }
 
 function statusLabel(status) {
-  return STATUS_LABELS[status] || 'UNKNOWN'
+  return DEVICE_STATUS[status] || '未知'
 }
 
 function conditionLabel(condition) {
@@ -92,11 +93,16 @@ function formatEvidence(execution) {
 }
 
 function ProtectionMetric({ label, value, hint, tone = 'neutral' }) {
-  return <Paper className={`nw-metric nw-protection-metric tone-${tone}`} radius="md" data-metric={label}><span className="nw-metric-label">{label}</span><strong>{value}</strong>{hint && <small>{hint}</small>}</Paper>
+  return <div className={`nw-protection-metric tone-${tone}`} data-metric={label}><span className="nw-metric-label">{label}</span><strong>{value}</strong>{hint && <small>{hint}</small>}</div>
 }
 
 function StatusBadge({ status, condition, stale = false }) {
-  return <Badge color={statusColor(status, status !== 'fail' && stale)} variant="light" leftSection={status === 'unknown' ? <IconCircleDashed size={11} /> : undefined}>{status === 'fail' ? 'FAIL' : stale ? 'STALE' : statusLabel(status)}{condition && status !== 'ok' ? ` · ${conditionLabel(condition)}` : ''}</Badge>
+  const expired = stale && status !== 'fail'
+  const label = expired ? '过期' : statusLabel(status)
+  const reason = condition && status !== 'ok' && conditionLabel(condition)
+  return <Badge color={statusColor(status, expired)} variant="light" leftSection={status === 'unknown' ? <IconCircleDashed size={11} /> : undefined}>
+    {label}{reason && reason !== label ? ` · ${reason}` : ''}
+  </Badge>
 }
 
 function EvidenceSummary({ execution }) {
@@ -170,8 +176,7 @@ function ActionClose({ onClose }) {
   return <Button className="nw-protection-close" variant="subtle" color="gray" onClick={onClose} aria-label="关闭保护任务详情"><IconX size={18} /></Button>
 }
 
-export function ProtectionPage({ protection, loading, error, window, onWindow, onRefresh, selected, onSelect, detail, detailLoading, detailError, onCloseDetail }) {
-  const [filter, setFilter] = React.useState('all')
+export function ProtectionPage({ filter, onFilter, protection, loading, error, window, onWindow, onRefresh, selected, onSelect, detail, detailLoading, detailError, onCloseDetail }) {
   if (selected) return <ProtectionDetailPanel selected={selected} detail={detail} loading={detailLoading} error={detailError} onClose={onCloseDetail} />
   const jobs = protection?.jobs || []
   const severity = { fail: 0, unknown: 1, warn: 2, ok: 3 }
@@ -184,11 +189,18 @@ export function ProtectionPage({ protection, loading, error, window, onWindow, o
   const included = jobs.reduce((sum, job) => sum + (job.coverage?.includedCount || 0), 0)
   const covered = jobs.reduce((sum, job) => sum + (job.coverage?.coveredCount || 0), 0)
   return <div className="nw-page nw-protection-page">
-    <WorkspaceHead eyebrow="PROTECTION / EXECUTION EVIDENCE" title="备份与同步" sub="保护任务的执行证据与恢复验证状态，声明不等于成功。"><Group gap="sm" wrap="nowrap"><SegmentedControl value={window} onChange={onWindow} aria-label="保护时间窗" data={[{ value: '24h', label: '24H' }, { value: '7d', label: '7D' }, { value: '30d', label: '30D' }]} /><Button variant="default" leftSection={<IconRefresh size={16} />} onClick={onRefresh} loading={loading}>刷新来源</Button></Group></WorkspaceHead>
+    <WorkspaceHead title="备份与同步"><Group gap="sm" wrap="nowrap"><SegmentedControl value={window} onChange={onWindow} aria-label="保护时间窗" data={[{ value: '24h', label: '24H' }, { value: '7d', label: '7D' }, { value: '30d', label: '30D' }]} /><Button variant="default" leftSection={<IconRefresh size={16} />} onClick={onRefresh} loading={loading}>刷新来源</Button></Group></WorkspaceHead>
     {error && <InlineError className="nw-inline-error" color="yellow">部分保护来源刷新失败：{error}。对应任务已保持 unknown 或原有失败状态。</InlineError>}
-    <div className="nw-protection-metrics"><ProtectionMetric label="备份任务" value={protection ? backups.length : '—'} hint={`共 ${jobs.length} 个保护任务`} /><ProtectionMetric label="执行成功" value={protection ? counts.ok : '—'} hint="证据完整且未超期" tone="ok" /><ProtectionMetric label="提醒 / 失败" value={protection ? `${counts.warn} / ${counts.fail}` : '—'} hint="需要人工关注" tone={counts.fail ? 'fail' : 'warn'} /><ProtectionMetric label="未知" value={protection ? counts.unknown : '—'} hint="证据不足不推断正常" tone="stale" /><ProtectionMetric label="对象覆盖" value={protection ? `${covered}/${included}` : '—'} hint={gaps.length ? `${gaps.length} 个缺口` : '登记范围'} tone={gaps.length ? 'warn' : 'ok'} /><ProtectionMetric label="恢复验证" value={protection?.recovery?.verificationCount || (protection ? '0' : '—')} hint="存在 ≠ 可恢复" tone="stale" /></div>
+    <div className="nw-protection-metrics">
+      <ProtectionMetric label="备份任务" value={protection ? backups.length : '—'} hint={protection ? `共 ${jobs.length} 项任务` : '等待读取'} />
+      <ProtectionMetric label="执行成功" value={protection ? counts.ok : '—'} hint="证据未超期" tone="ok" />
+      <ProtectionMetric label="提醒 / 失败" value={protection ? `${counts.warn} / ${counts.fail}` : '—'} hint="需要人工关注" tone={counts.fail ? 'fail' : 'warn'} />
+      <ProtectionMetric label="未知" value={protection ? counts.unknown : '—'} hint="证据不足" tone="stale" />
+      <ProtectionMetric label="对象覆盖" value={protection ? `${covered}/${included}` : '—'} hint={gaps.length ? `${gaps.length} 个缺口` : '登记范围'} tone={!protection || !included ? 'neutral' : gaps.length ? 'warn' : 'ok'} />
+      <ProtectionMetric label="恢复验证" value={protection?.recovery?.verificationCount || (protection ? '0' : '—')} hint="仅计实际验证" tone="stale" />
+    </div>
     {!protection && loading ? <Paper className="nw-protection-empty-panel" radius="lg"><Empty title="读取保护投影" state="loading">正在从 Collector 获取保护任务执行证据。</Empty></Paper> : !protection ? <Paper className="nw-protection-empty-panel" radius="lg"><Empty title="保护数据不可用">Collector 没有返回保护投影；不会用控制器 Healthy 或配置存在替代备份成功。</Empty></Paper> : <>
-      <Paper className="nw-protection-services" radius="lg"><header className="nw-protection-panel-head"><div><h2>任务与最近记录</h2></div><SegmentedControl aria-label="筛选保护任务" value={filter} onChange={setFilter} size="xs" data={[
+      <Paper className="nw-protection-services" radius="lg"><header className="nw-protection-panel-head"><div><h2>任务与最近记录</h2></div><SegmentedControl aria-label="筛选保护任务" value={filter} onChange={onFilter} size="xs" data={[
         { value: 'all', label: `全部 ${jobs.length}` },
         { value: 'backup', label: `备份 ${backups.length}` },
         { value: 'sync', label: '同步' }, { value: 'telemetry', label: '观测' },

@@ -272,6 +272,7 @@ export const demoFixture = {
     x: node.x,
     y: node.y,
     modules: node.modules,
+    components: node.components,
     latest: node.id === upsResult.target ? [...latest(node), upsResult] : latest(node)
   }])),
   projectionErrors: { 6981: 'DEMO 历史投影不可用' },

@@ -6,6 +6,17 @@ export const PANEL_PAGES = {
   config: '巡检配置', node: '节点详情'
 }
 
+// 一级入口只负责组织视图，资源地址和历史书签仍然指向原来的页面。
+export const PANEL_GROUPS = [
+  { label: '设备', pages: ['nodes', 'sites'] },
+  { label: '巡检', pages: ['overview', 'time'] },
+  { label: '拓扑', pages: ['topology'] },
+  { label: '硬盘', pages: ['storage'] },
+  { label: '备份与同步', pages: ['protection'], more: true },
+  { label: 'DNS', pages: ['dns'], more: true },
+  { label: '巡检配置', pages: ['config'], more: true }
+]
+
 export function createPanelNavigation(storage) {
   const key = 'nestwatch.main.route'
   let route = panelRoute(storage.getItem(key)) || { page: 'nodes' }

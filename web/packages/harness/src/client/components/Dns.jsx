@@ -1,8 +1,9 @@
 import * as React from 'react'
-import { Badge, Button, Paper } from '@mantine/core'
-import { IconArrowRight, IconShieldLock } from '@tabler/icons-react'
+import { Badge, Button } from '@mantine/core'
+import { IconArrowRight, IconChevronRight } from '@tabler/icons-react'
+import { DeviceIcon } from './DeviceIcon.jsx'
 import { Empty, InlineError, NoProjection, WorkspaceHead } from './shared.jsx'
-import { statusColor } from '../utils.js'
+import { formatTime, statusColor } from '../utils.js'
 import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
 
 function nodeOf(overview, id) {
@@ -14,27 +15,11 @@ function NodeStatus({ node }) {
   return <Badge size="xs" color={statusColor(node.status)} variant="light">{DEVICE_STATUS[node.status] || '未知'}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
 }
 
-function latestResultOf(entry) {
-  return (entry?.detail?.latest || []).find((item) => Array.isArray(item.checks) && item.checks.length)
-}
-
-function checksOf(entry) {
-  return latestResultOf(entry)?.checks || []
-}
-
-function collectionErrorOf(entry) {
-  if (!entry) return null
-  if (entry.error) return `详情读取失败：${entry.error}`
-  const result = latestResultOf(entry)
-  if (result?.error) return `采集失败：${result.error}`
-  return null
-}
-
 function CheckRow({ label, check }) {
   return <div className="nw-dns-check-row" data-check-label={label}>
     <span className="nw-dns-check-name">{label}</span>
     {check
-      ? <><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><code>{check.message || '无 message'}</code></>
+      ? <><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><code title={check.checkId}>{check.message || '无检查说明'}</code></>
       : <em>未采集</em>}
   </div>
 }
@@ -50,52 +35,43 @@ function ServiceSummary({ checks }) {
   </div>
 }
 
-function DnsNodeCard({ overview, node, entry }) {
-  const checks = checksOf(entry)
-  const error = collectionErrorOf(entry)
-  const rewrites = checks.filter((check) => check.label === '重定向规则')
-  return <div className="nw-dns-compare-node" data-node={node.id}>
-    <div className="nw-dns-compare-title"><strong>{node.name}</strong><NodeStatus node={nodeOf(overview, node.id) || node} /></div>
-    {error && <div className="nw-dns-check-row" role="alert" aria-live="assertive"><span className="nw-dns-check-name">采集状态</span><em className="nw-error-text">{error}</em></div>}
-    <CheckRow label="上游 DNS" check={checks.find((check) => check.label === '上游 DNS')} />
-    <CheckRow label="bootstrap" check={checks.find((check) => check.label === 'bootstrap')} />
-    <CheckRow label="重定向" check={checks.find((check) => check.label === '重定向')} />
-    {rewrites.map((rule) => <CheckRow key={rule.checkId} label="重定向规则" check={rule} />)}
-    <CheckRow label="dns 查询" check={checks.find((check) => check.label === 'dns 查询')} />
-    <ServiceSummary checks={checks} />
-  </div>
+function DnsNodeCard({ node, entry, module, onSelect }) {
+  // 多组件节点可能同时有其他巡检结果，只展示对应模块的证据。
+  const result = entry?.detail?.latest?.find((item) => item.module === module)
+  const checks = result?.checks || []
+  const service = module === 'adguard-home'
+  const labels = service ? ['上游 DNS', 'bootstrap', '重定向', 'dns 查询'] : ['mosdns', 'mosdns 监听', 'mosdns 上游', 'DHCP 下发']
+  return <article className="nw-dns-compare-node" data-node={node.id}>
+    <div className="nw-dns-compare-title">
+      <DeviceIcon components={[module]} /><strong>{node.name}</strong><NodeStatus node={node} />
+    </div>
+    {(entry?.error || result?.error) && <div className="nw-dns-check-row" role="alert" aria-live="assertive">
+      <span>{entry.error ? '详情读取失败' : '采集失败'}</span><em className="nw-error-text">{entry.error || result.error}</em>
+    </div>}
+    {labels.map((label) => <CheckRow key={label} label={label} check={checks.find((check) => check.label === label)} />)}
+    {service && checks.filter((check) => check.label === '重定向规则').map((rule) => <CheckRow key={rule.checkId} label="重定向规则" check={rule} />)}
+    {service && <ServiceSummary checks={checks} />}
+    <footer>
+      <small>{result ? `#${result.runId} · ${formatTime(result.observedAt)}` : '暂无巡检记录'}</small>
+      <Button size="compact-sm" variant="subtle" rightSection={<IconChevronRight size={14} />}
+        aria-label={`查看 ${node.name} 设备详情`} onClick={() => onSelect(node.id)}>设备详情</Button>
+    </footer>
+  </article>
 }
 
-function OpenwrtNodeCard({ overview, node, entry }) {
-  const checks = checksOf(entry)
-  const error = collectionErrorOf(entry)
-  return <div className="nw-dns-compare-node" data-node={node.id}>
-    <div className="nw-dns-compare-title"><strong>{node.name}</strong><NodeStatus node={nodeOf(overview, node.id) || node} /></div>
-    {error && <div className="nw-dns-check-row" role="alert" aria-live="assertive"><span className="nw-dns-check-name">采集状态</span><em className="nw-error-text">{error}</em></div>}
-    <CheckRow label="mosdns" check={checks.find((check) => check.label === 'mosdns')} />
-    <CheckRow label="mosdns 监听" check={checks.find((check) => check.label === 'mosdns 监听')} />
-    <CheckRow label="mosdns 上游" check={checks.find((check) => check.label === 'mosdns 上游')} />
-    <CheckRow label="DHCP 下发" check={checks.find((check) => check.label === 'DHCP 下发')} />
-  </div>
-}
-
-export function DnsPage({ overview, inventory, inventoryError, details, loading }) {
+export function DnsPage({ overview, inventory, inventoryError, details, loading, onSelect }) {
   const nodes = overview?.nodes || []
   const links = (inventory?.edges || []).filter((edge) => edge.kind === 'dns')
   const dnsNodes = nodes.filter((node) => node.components?.includes('adguard-home'))
   const openwrtNodes = nodes.filter((node) => node.components?.includes('openwrt'))
-  const primary = dnsNodes[0]
-  const primaryEntry = primary ? details?.[primary.id] : null
-  const primaryChecks = checksOf(primaryEntry)
   return <div className="nw-page nw-dns-page">
-    <WorkspaceHead eyebrow="DNS / CLIENT RESOLUTION" title="DNS" sub="客户端到公共加密上游的实采解析链路。"><Badge color="gray" variant="light">登记与实采分开展示</Badge></WorkspaceHead>
+    <WorkspaceHead title="DNS 解析" />
     {inventoryError && <InlineError className="nw-inline-error">inventory：{inventoryError}</InlineError>}
-    <div className="nw-dns-grid" aria-busy={!overview || loading}>
-      <Paper component="main" className="nw-main-panel nw-dns-main" radius="lg">
+    <main className="nw-dns-main" aria-busy={!overview || loading}>
         {!overview && <NoProjection />}
         {overview && <>
         <section className="nw-dns-section">
-          <div className="nw-section-title"><h3>登记的 DNS 链路</h3><span>来自 inventory 的登记关系，不代表实采结果</span></div>
+          <div className="nw-section-title"><h3>登记的 DNS 链路</h3><span>来自巡检配置</span></div>
           {!links.length
             ? <Empty title="没有登记的 DNS 链路">inventory.edges 中没有 kind 为 dns 的边；请核对 inventory，不会据此推断实际链路状态。</Empty>
             : <div className="nw-dns-links" data-link-count={links.length}>
@@ -103,53 +79,33 @@ export function DnsPage({ overview, inventory, inventoryError, details, loading 
                 const from = nodeOf(overview, edge.from)
                 const to = nodeOf(overview, edge.to)
                 return <div className="nw-dns-link" key={`${edge.from}->${edge.to}`} data-from={edge.from} data-to={edge.to}>
-                  <span className="nw-dns-link-end"><strong>{from?.name || edge.from}</strong><NodeStatus node={from} /></span>
+                  <span className="nw-dns-link-end"><DeviceIcon components={from?.components} /><strong>{from?.name || edge.from}</strong><NodeStatus node={from} /></span>
                   <span className="nw-dns-link-mid"><IconArrowRight size={15} /><small>{edge.label || 'dns'}</small></span>
-                  <span className="nw-dns-link-end"><strong>{to?.name || edge.to}</strong><NodeStatus node={to} /></span>
-                  <Badge size="xs" color="gray" variant="outline">登记关系</Badge>
+                  <span className="nw-dns-link-end"><DeviceIcon components={to?.components} /><strong>{to?.name || edge.to}</strong><NodeStatus node={to} /></span>
                 </div>
               })}
             </div>}
         </section>
         <section className="nw-dns-section">
-          <div className="nw-section-title"><h3>实际采集对照</h3><span>来自各节点最近一次巡检的检查项；与登记关系相互独立，不做一致性推断</span></div>
+          <div className="nw-section-title"><h3>实际采集对照</h3><span>按最近一次巡检展示，不推断与登记链路一致</span></div>
           {loading
             ? <Empty title="读取实采数据" state="loading">正在从 Collector 获取节点最新检查项。</Empty>
             : <div className="nw-dns-compare" data-dns-compare="true">
               <div className="nw-dns-compare-group">
-                <small>DNS 服务节点（adguard-home 组件）</small>
+                <small>AdGuard Home</small>
                 {!dnsNodes.length
                   ? <Empty title="没有 adguard-home 节点">当前投影中没有绑定 adguard-home 组件的节点。</Empty>
-                  : dnsNodes.map((node) => <DnsNodeCard key={node.id} overview={overview} node={node} entry={details?.[node.id]} />)}
+                  : dnsNodes.map((node) => <DnsNodeCard key={node.id} module="adguard-home" onSelect={onSelect} node={node} entry={details?.[node.id]} />)}
               </div>
               <div className="nw-dns-compare-group">
-                <small>OpenWrt 节点（mosdns 与 DHCP 下发）</small>
+                <small>OpenWrt · mosdns 与 DHCP</small>
                 {!openwrtNodes.length
                   ? <Empty title="没有 OpenWrt 节点">当前投影中没有绑定 openwrt 模块的节点。</Empty>
-                  : openwrtNodes.map((node) => <OpenwrtNodeCard key={node.id} overview={overview} node={node} entry={details?.[node.id]} />)}
+                  : openwrtNodes.map((node) => <DnsNodeCard key={node.id} module="openwrt" onSelect={onSelect} node={node} entry={details?.[node.id]} />)}
               </div>
             </div>}
         </section>
         </>}
-      </Paper>
-      <Paper component="aside" className="nw-context-panel nw-dns-side" radius="lg">
-        <header><div><small>DNS MODULE</small><h2>{primary?.name || 'AdGuard Home 节点健康'}</h2></div>{primary && <NodeStatus node={primary} />}</header>
-        {!overview
-          ? <NoProjection />
-          : !primary
-          ? <Empty title="未绑定 adguard-home">inventory 中没有节点绑定 adguard-home 组件，无法展示健康卡。</Empty>
-          : loading
-            ? <Empty title="读取节点详情" state="loading">正在从 Collector 获取 adguard-home 最新检查项。</Empty>
-            : primaryEntry?.error
-              ? <InlineError className="nw-inline-error">详情读取失败：{primaryEntry.error}</InlineError>
-              : !primaryChecks.length
-                ? <Empty title="无有效检查项">该节点还没有可展示的 adguard-home 巡检结果。</Empty>
-                : <div className="nw-checks nw-dns-health">{primaryChecks.map((check) => <Paper className={`nw-check status-${check.status}`} key={check.checkId} radius="md"><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><span><strong>{check.label}</strong><small>{check.message}</small><code>{check.checkId}</code></span></Paper>)}</div>}
-        <div className="nw-dns-control">
-          <Button fullWidth disabled leftSection={<IconShieldLock size={17} />}>管理重定向规则</Button>
-          <small>写操作未授权，见 AGENTS.md P1；此入口仅为预留，无任何实际功能。</small>
-        </div>
-      </Paper>
-    </div>
+    </main>
   </div>
 }
