@@ -1,6 +1,6 @@
 {
   "name": "dsh-homelab-inspector",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "NestWatch（巢巡）Homelab 只读巡检与运维台：DSH 插件，含驾驶舱、只读工具与 homelab-readonly preset",
   "keywords": [
     "deepseek-harness",
