@@ -1217,7 +1217,7 @@
 .nw-status-filters button svg { width: 15px; height: 15px; color: var(--health); }
 .nw-status-filters button span { font-size: 13px; }
 .nw-status-filters strong { grid-column: 1 / -1; font: 650 22px/1.2 var(--nw-font-body); font-variant-numeric: tabular-nums; color: var(--nw-text); }
-.nw-status-filters button:not(:disabled):hover { border-color: color-mix(in srgb, var(--nw-muted) 45%, transparent); }
+.nw-status-filters button:not(:disabled):not([aria-pressed="true"]):hover { border-color: color-mix(in srgb, var(--nw-muted) 45%, transparent); }
 .nw-status-filters button[aria-pressed="true"] {
   color: var(--health); border-color: var(--health);
   background: color-mix(in srgb, var(--health) 5%, var(--nw-surface));

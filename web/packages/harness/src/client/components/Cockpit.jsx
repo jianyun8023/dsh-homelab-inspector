@@ -215,7 +215,7 @@ function ReplayAnomalyList({ anomalies = [], nodes = [] }) {
       {sorted.map((anomaly) => <div key={anomaly.id} className={`nw-event status-${anomaly.lastStatus}`}>
         <span className="nw-event-main">
           <i className="nw-status-mark" aria-hidden="true" />
-          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId}</strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
+          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId} <span>{DEVICE_STATUS[anomaly.lastStatus] || '未知'}</span></strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
         </span>
       </div>)}
     </div>}
