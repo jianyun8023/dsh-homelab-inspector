@@ -177,6 +177,7 @@ function mapSelector(selectors, index, updater) {
 export function updateSelectorLabel(selectors, index, labelIndex, label) {
   return mapSelector(selectors, index, (selector) => {
     const entries = selectorEntries(selector)
+    if (entries.some(([name], position) => position !== labelIndex && name === label)) return selector
     return Object.fromEntries(entries.map(([name, value], position) => [position === labelIndex ? label : name, value]))
   })
 }
@@ -353,7 +354,7 @@ export const COVERAGE_FIELDS = ['included', 'excluded'].map(key => ({
 
 /** 只有「校验通过且相对当前生效配置有变更」才允许保存。 */
 export function canSave(validation) {
-  return Boolean(validation && validation.ok && validation.changed)
+  return Boolean(validation && validation.ok && (validation.changed || validation.textChanged))
 }
 
 export function generatedFileCount(validation) {
@@ -365,7 +366,7 @@ export function saveDisabledReason(validation, demoMode = false) {
   if (demoMode) return 'DEMO 模式不支持修改配置'
   if (!validation) return '等待校验结果'
   if (!validation.ok) return '校验未通过，不能保存'
-  if (!validation.changed) return '与当前生效配置一致，没有需要保存的变更'
+  if (!validation.changed && !validation.textChanged) return '与当前生效配置一致，没有需要保存的变更'
   return null
 }
 
@@ -376,45 +377,9 @@ export function validationSummary(validation) {
     const count = Array.isArray(validation.issues) ? validation.issues.length : 0
     return { tone: 'red', label: '校验未通过', detail: `${count} 个问题；无效配置不会落盘` }
   }
+  if (!validation.changed && validation.textChanged) return { tone: 'blue', label: '仅文本变化', detail: '' }
   if (!validation.changed) return { tone: 'gray', label: '与当前生效配置一致', detail: '没有需要保存的变更' }
-  return { tone: 'green', label: '校验通过，可保存', detail: `将生成 ${generatedFileCount(validation)} 个目标清单文件` }
-}
-
-/**
- * 服务端 issue 目前只有 message（path 常为空）。按消息关键字归到分区，
- * 让表单能提示「哪一段有问题」；无法归类时返回 null（全局问题）。
- */
-const SECTION_PATTERNS = [
-  // 整份清单的问题（版本、缺少可巡检组件）不归到某个分区。
-  [null, /schemaVersion|没有节点或服务声明可巡检的组件/],
-  ['protectionJobs', /protection|保护任务/i],
-  ['services', /service|endpoint|服务/i],
-  ['edges', /edge|连线/i],
-  ['relations', /relation|关系/i],
-  ['nodes', /node|节点|组件|component/i],
-  ['sites', /site|站点/i]
-]
-
-export function issueSection(issue) {
-  const path = typeof issue?.path === 'string' ? issue.path : ''
-  if (path) {
-    const head = path.split(/[.[\]]/)[0]
-    if (ARRAY_SECTIONS.includes(head)) return head
-  }
-  const message = typeof issue?.message === 'string' ? issue.message : ''
-  for (const [section, pattern] of SECTION_PATTERNS) if (pattern.test(message)) return section
-  return null
-}
-
-/** 分区 → issue 列表；用于在分区标题上标记错误数量。 */
-export function issuesBySection(issues) {
-  const grouped = {}
-  for (const issue of Array.isArray(issues) ? issues : []) {
-    const section = issueSection(issue)
-    if (!section) continue
-    grouped[section] = [...(grouped[section] || []), issue]
-  }
-  return grouped
+  return { tone: 'green', label: '校验通过，待核对', detail: `将生成 ${generatedFileCount(validation)} 个目标清单文件` }
 }
 
 export function sectionLabel(sectionId) {

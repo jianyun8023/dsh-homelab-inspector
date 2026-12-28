@@ -14,7 +14,7 @@
 ## Remote 方法
 
 服务名 `homelab`，方法名即 Typert invocation id。除 `ack-anomaly`/`unack-anomaly` 只更新
-NestWatch 内部确认状态、`config-save`/`config-reset` 写 NestWatch 内部配置外，其余方法都是
+NestWatch 内部确认状态、`config-save` 写 NestWatch 内部配置外，其余方法都是
 只读；`run` 只会把只读巡检加入队列。配置写入只由驾驶舱 UI 调用，**不注册为 Agent 工具**。
 
 | Remote 方法 | 用途 |
@@ -36,16 +36,19 @@ NestWatch 内部确认状态、`config-save`/`config-reset` 写 NestWatch 内部
 | `homelab/protection-job` | 单个保护任务的当前状态、执行详情、恢复验证和审计事件 |
 | `homelab/protection-history` | 单个保护任务的 24h/7d/30d 执行历史 |
 | `homelab/protection-execution` | 单次保护执行及对象级结果、证据和原始来源 |
-| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、version/digest、路径和保护任务表单描述 `providerForms` |
-| `homelab/config-validate` | 不落盘校验配置，返回 issues、changed 与生成的 conf 预览 |
-| `homelab/config-save` | 校验并原子保存配置、重生成 conf、热重载快照 |
-| `homelab/config-reset` | 恢复插件自带的默认 inventory |
+| `homelab/config-read` | 读取当前 inventory YAML、来源（bundled/user）、运行状态、version/digest、原文 sourceDigest、路径、组件能力、数据源是否已配置和 providerForms |
+| `homelab/config-validate` | 不落盘校验配置，返回结构化 issues、changed/textChanged、impact、reviewKeys、基线与生成清单预览 |
+| `homelab/config-save` | 核对 yaml、baseVersion、baseSourceDigest 和 acknowledged，重新校验并发布。失败时尝试恢复文件 |
+| `homelab/config-history` | 按发布事件倒序分页，支持 beforeSequence 和 limit，返回各版本的可恢复状态 |
+| `homelab/config-draft` | 读取历史版本或内置模板作为候选 YAML，不写工作区 |
 | `homelab/run` | 将只读巡检加入手动优先队列 |
 | `homelab/run-status` | 查询任务生命周期 |
 | `homelab/ack-anomaly` | 将未恢复异常标记为暂不处理（7d/30d/forever） |
 | `homelab/unack-anomaly` | 取消异常的暂不处理标记 |
 
-Agent 工具通过 `ctx.homelab.request(endpoint, payload, signal)` 调用同一批方法，
+[配置工作区](inspection-config-design.md)是唯一的配置写入口。基线变化返回 `base_changed`，未确认风险项返回 `review_required`。若补偿失败，返回 `recovery_required` 并暂停新采集。
+
+已登记的只读 Agent 工具通过 `ctx.homelab.request(endpoint, payload, signal)` 调用同一批方法，
 `endpoint` 沿用旧 `/v1` 时代的 kebab-case 名称（如 `run-status`、`observability-context`），
 网关只做名称映射，没有任何传输分支。
 

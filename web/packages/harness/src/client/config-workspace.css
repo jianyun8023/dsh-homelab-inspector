@@ -1,0 +1,93 @@
+.nw-cw {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--nw-text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.nw-cw-content {
+  display: grid;
+  grid-template-columns: clamp(235px, 26%, 320px) minmax(0, 1fr);
+  margin-top: 12px;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
+  border-radius: 12px;
+}
+.nw-cw-rail { border: 0; border-right: 1px solid var(--nw-border); padding: 0; margin: 0; min-width: 0; }
+.nw-cw-stack, .nw-cw-detail, .nw-cw-unit, .nw-cw-field, .nw-cw-row {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 14px;
+}
+.nw-cw-list { padding: 14px; max-height: min(72vh, 840px); overflow-y: auto; gap: 9px; }
+.nw-cw-detail { padding: 18px; }
+.nw-cw-detail h3 { font-size: 19px; margin: 0; }
+.nw-cw-detail > button, .nw-cw-stack > button:not(.nw-cw-row), .nw-cw-unit > button { justify-self: start; }
+.nw-cw-fields > button { align-self: end; justify-self: start; }
+.nw-cw-fields:has(> .nw-cw-danger) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.nw-cw summary { cursor: pointer; color: var(--nw-muted); }
+.nw-cw details[open] summary { margin-bottom: 10px; }
+.nw-cw small, .nw-cw-empty { display: block; font-size: 12px; color: var(--nw-muted); }
+.nw-cw-empty { align-self: center; justify-self: center; margin: 100px 0; }
+.nw-cw-issue, .nw-cw [role="alert"], .nw-cw .nw-cw-danger { color: var(--nw-fail); }
+.nw-cw .nw-cw-danger { border-color: var(--nw-fail-border); }
+.nw-cw-unit { padding: 12px; background: var(--nw-surface-soft); border: 1px solid var(--nw-border); border-radius: 9px; gap: 9px; }
+.nw-cw-tabs, .nw-cw-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.nw-cw-tabs button, .nw-cw-row, .nw-cw-group {
+  font: inherit;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nw-muted);
+  text-align: left;
+  border-radius: 8px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+.nw-cw-row, .nw-cw-group { width: 100%; padding: 9px 10px; }
+.nw-cw-row { color: var(--nw-text); gap: 2px; }
+.nw-cw-row strong { font-weight: 500; }
+.nw-cw-group { font-size: 12px; font-weight: 600; }
+.nw-cw-detail .nw-cw-row { background: var(--nw-surface-soft); border-color: var(--nw-border); gap: 5px; }
+.nw-cw-row:hover, .nw-cw-group:hover, .nw-cw-tabs button:hover { background: var(--nw-surface-raised); color: var(--nw-text); }
+.nw-cw button[aria-pressed="true"] { background: var(--nw-subtle-bg); border-color: var(--nw-border-strong); color: var(--nw-cyan); }
+.nw-cw :disabled { cursor: default; opacity: .65; }
+.nw-cw :focus-visible { outline: 2px solid var(--nw-cyan); outline-offset: 1px; }
+.nw-cw-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.nw-cw-field { gap: 5px; color: var(--nw-muted); font-size: 12px; }
+.nw-cw input:not([type="checkbox"]), .nw-cw select {
+  box-sizing: border-box;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--nw-border);
+  color: var(--nw-text);
+  background-color: var(--nw-surface-soft);
+}
+.nw-cw .nw-cw-field [aria-invalid="true"] { border-color: var(--nw-fail); }
+.nw-cw-checks label { padding: 6px 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: var(--nw-surface-soft); cursor: pointer; }
+.nw-cw-checks input { margin: 0; accent-color: var(--nw-cyan); }
+.nw-cw .nw-config-job { padding-top: 12px; }
+@container (max-width: 700px) {
+  .nw-cw-content { grid-template-columns: minmax(0, 1fr); }
+  .nw-cw-rail { border: 0; }
+  .nw-cw-content[data-active="true"] .nw-cw-rail, .nw-cw-content[data-active="false"] .nw-cw-detail { display: none; }
+  .nw-cw-list { max-height: none; }
+  .nw-cw-detail, .nw-cw-list { padding: 11px; }
+  .nw-cw-fields, .nw-cw-fields:has(> .nw-cw-danger) { grid-template-columns: minmax(0, 1fr); }
+  .nw-cw-tabs { gap: 3px; }
+  .nw-cw-tabs button { padding: 6px; font-size: 12px; }
+  .nw-cw button { min-height: 36px; max-width: 100%; }
+}

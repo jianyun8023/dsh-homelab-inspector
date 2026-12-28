@@ -1,0 +1,50 @@
+.nw-config-body { border: 0; padding: 0; margin: 0; min-width: 0; }
+.nw-config-body .nw-config-toolbar { margin-bottom: 10px; }
+.nw-config-page [hidden] { display: none !important; }
+.nw-config-validation button, .nw-topology-edit {
+  border: none; background: transparent; cursor: pointer; text-align: left; color: var(--nw-accent);
+  overflow-wrap: anywhere; padding: 4px 0; font: inherit;
+}
+.nw-config-validation button { color: var(--nw-fail); }
+.nw-topology-edit { padding: 6px 14px; font-size: 13px; }
+.nw-review, .nw-advanced, .nw-versions, .nw-compare {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; color: var(--nw-text);
+  background: var(--nw-surface); border: 1px solid var(--nw-border); border-radius: 12px;
+  padding: 16px; font-size: 13px; overflow-wrap: anywhere;
+}
+.nw-config-page :is(h2,h3,p) { margin: 0; }
+.nw-review :is(h2,h3) { font-weight: 600; color: var(--nw-text-strong); }
+.nw-review h2 { font-size: 17px; }
+.nw-review h3 { font-size: 14px; margin-bottom: 6px; }
+.nw-review p, .nw-change small, .nw-advanced p { color: var(--nw-muted); }
+.nw-change { display: grid; gap: 4px; padding-block: 9px; border-top: 1px solid var(--nw-row-divider); }
+.nw-change b { color: var(--nw-accent); font-size: 12px; }
+.nw-change code, .nw-config-diff pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow-y: auto;
+  background: var(--nw-inset-bg); padding: 6px 10px; font: 12px/1.65 var(--nw-font-mono);
+}
+.nw-review label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.nw-advanced > textarea {
+  width: 100%; min-height: 42vh; resize: vertical; padding: 12px; font: 12px/20px var(--nw-font-mono);
+  color: var(--nw-text-strong); background: var(--nw-inset-bg); white-space: pre; box-sizing: border-box;
+  border-radius: 8px; border: 1px solid var(--nw-border); overflow: auto;
+}
+.nw-advanced input { max-width: 100%; }
+.nw-advanced summary, .nw-config-diff summary { cursor: pointer; color: var(--nw-accent); }
+.nw-versions > div, .nw-after-save { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.nw-versions > div { justify-content: space-between; border-top: 1px solid var(--nw-row-divider); padding-top: 8px; }
+.nw-after-save:empty { display: none; }
+@container nestwatch (max-width: 760px) {
+  .nw-cockpit .nw-config-page .nw-workspace-head { display: contents; }
+  .nw-editor-actions:not(:empty) {
+    order: 1; position: sticky; bottom: 0; z-index: 2; padding: 8px 0;
+    background: var(--nw-bg); border-top: 1px solid var(--nw-border);
+  }
+  .nw-config-body :is(input, button, select, textarea) { scroll-margin-bottom: 76px; }
+  .nw-review, .nw-advanced, .nw-versions, .nw-compare { padding: 10px; }
+  .nw-config-meta dl { grid-template-columns: 1fr; }
+  .nw-config-page .nw-workspace-head button { flex: 1 0 auto; }
+  .nw-config-page .nw-workspace-head .mantine-Button-section { display: none; }
+  .nw-after-save button { max-width: 100%; height: auto; min-height: 30px; }
+  .nw-after-save .mantine-Button-label { white-space: normal; overflow-wrap: anywhere; }
+}

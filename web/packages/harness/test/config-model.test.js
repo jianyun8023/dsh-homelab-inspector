@@ -15,8 +15,6 @@ import {
   formatList,
   formatSelector,
   generatedFileCount,
-  issueSection,
-  issuesBySection,
   modelFromYaml,
   nestedFields,
   normalizeModel,
@@ -205,6 +203,7 @@ test('下拉选项来自模型本身，缺 id 的行不进入候选', () => {
 })
 
 test('只有 ok 且 changed 才允许保存，并给出禁用原因', () => {
+  assert.equal(canSave({ ok: true, changed: false, textChanged: true }), true)
   assert.equal(canSave(null), false)
   assert.equal(canSave({ ok: false, changed: true }), false)
   assert.equal(canSave({ ok: true, changed: false }), false)
@@ -226,42 +225,10 @@ test('校验摘要展示 issues 数、生成文件数与 warnings 无关的保�
   assert.equal(unchanged.label, '与当前生效配置一致')
   const ready = validationSummary({ ok: true, issues: [], files: [{ path: 'a' }, { path: 'b' }], warnings: ['w'], changed: true })
   assert.equal(ready.tone, 'green')
-  assert.equal(ready.label, '校验通过，可保存')
+  assert.equal(ready.label, '校验通过，待核对')
   assert.match(ready.detail, /2 个目标清单文件/)
   assert.equal(generatedFileCount({ files: [{ path: 'a' }] }), 1)
   assert.equal(generatedFileCount(null), 0)
-})
-
-test('服务端 issue 消息映射到表单分区，无法归类时为全局', () => {
-  const cases = [
-    ['node lab-pve 引用了未知 site main', 'nodes'],
-    ['node lab-pve 的 prometheus selector 含非法标签 "bad-label"', 'nodes'],
-    ['重复的 site：main', 'sites'],
-    ['site 的 id 与 name 必填', 'sites'],
-    ['service smart 的 endpoint 无效', 'services'],
-    ['service smart 引用了未知 node k3s', 'services'],
-    ['edge 引用了未知 node home-x', 'edges'],
-    ['relation 引用了未知资源 smart', 'relations'],
-    ['node lab-pve 声明了未登记的组件 docker', 'nodes'],
-    ['组件 scrutiny 不能声明在节点上（node lab-pve）', 'nodes'],
-    ['组件 openwrt 不能声明在服务上（service smart）', 'services'],
-    ['protection job pve-main-pbs 的 source lab-pve 没有声明组件 proxmox-ve', 'protectionJobs'],
-    ['inventory 中没有节点或服务声明可巡检的组件', null],
-    ['inventory 的 schemaVersion 必须为 3（当前 2）；本版本不兼容旧格式', null],
-    ['protection job pve-main-pbs 定义不完整', 'protectionJobs'],
-    ['inventory.yaml 格式无效', null]
-  ]
-  for (const [message, expected] of cases) assert.equal(issueSection({ path: '', message }), expected, message)
-  assert.equal(issueSection({ path: 'nodes[0].site', message: '任意消息' }), 'nodes')
-  assert.equal(issueSection({ path: '', message: '' }), null)
-  assert.equal(issueSection(null), null)
-  const grouped = issuesBySection([
-    { path: '', message: '重复的 site：main' },
-    { path: '', message: 'site 的 id 与 name 必填' },
-    { path: '', message: 'inventory.yaml 格式无效' }
-  ])
-  assert.equal(grouped.sites.length, 2)
-  assert.equal(grouped.nodes, undefined)
 })
 
 test('全部 Provider 的表单与注册规则、示例参数类型和来源限制一致', () => {
@@ -271,6 +238,9 @@ test('全部 Provider 的表单与注册规则、示例参数类型和来源限�
   model.nodes.push({ id: 'custom-access', components: ['dsm'], access: { ssh: 'other' } })
   for (const job of model.protectionJobs) {
     const form = forms.find(item => item.id === job.provider)
+    assert.equal(form.category, job.category)
+    assert.ok(form.label)
+    assert.ok(form.params.every(item => item.hint))
     assert.deepEqual(form.params.map(param => param.key), Object.keys(providerRule(job.provider).params))
     for (const param of form.params) {
       const value = job.params[param.key]

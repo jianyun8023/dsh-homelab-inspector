@@ -110,9 +110,9 @@ export function configSource(paths: WorkspacePaths): 'bundled' | 'user' {
 /** 校验未落盘的 inventory 文本，并返回将生成的目标清单（不写文件）。 */
 export function validateConfigText(
   paths: WorkspacePaths,
-  text: string
+  text: string,
+  parsed = parseInventoryText(text, paths.workspaceDir)
 ): { version: string; digest: string; files: ConfigFilePreview[] } {
-  const parsed = parseInventoryText(text, paths.workspaceDir)
   const rendered = renderTargetsFor(parsed.inventory, paths.workspaceDir, text)
   return {
     version: parsed.version,
@@ -122,36 +122,57 @@ export function validateConfigText(
 }
 
 /**
- * 保存 inventory 文本：先校验，再原子替换，最后重生成 conf。
- * 任一步失败都恢复原文件与 conf，避免半写状态。
+ * 只有发布成功后，才可丢弃原始字节。保存前工作区可能处于降级状态，
+ * 不能假设旧 YAML 还可用于重新生成原 conf，也不能把手写规则列入替换范围。
  */
-export function saveConfigText(paths: WorkspacePaths, text: string): ConfigApplyResult {
+export function saveConfigText(
+  paths: WorkspacePaths,
+  text: string,
+  publish?: () => void,
+  preview: Pick<ConfigApplyResult, 'files' | 'digest'> = validateConfigText(paths, text)
+): ConfigApplyResult {
   const file = inventoryFile(paths)
-  const previous = fs.existsSync(file) ? fs.readFileSync(file) : null
-  // 先校验（含 conf 渲染），无效内容不触碰磁盘。
-  validateConfigText(paths, text)
-  const temp = `${file}.tmp`
-  fs.writeFileSync(temp, text, { mode: 0o644 })
-  fs.renameSync(temp, file)
+  const files = [file, ...preview.files.map(item => path.join(paths.workspaceDir, item.path))]
+  const previous = files.map(filename => fs.existsSync(filename) ? fs.readFileSync(filename) : null)
   try {
-    return applyInventory(paths)
+    replaceFile(file, text)
+    const applied = applyInventory(paths)
+    if (applied.digest !== preview.digest || readConfigText(paths) !== text) {
+      throw new ConfigError('config_invalid', '落盘结果与待应用配置不一致')
+    }
+    publish?.()
+    return applied
   } catch (error) {
-    if (previous === null) fs.rmSync(file, { force: true })
-    else fs.writeFileSync(file, previous, { mode: 0o644 })
-    try {
-      applyInventory(paths)
-    } catch {
-      // 恢复失败时保留错误；启动时会重新从模板/源加载。
+    const failures: string[] = []
+    for (const [index, filename] of files.entries()) {
+      const old = previous[index]
+      try {
+        if (old === null) {
+          fs.rmSync(filename, { force: true })
+          if (fs.existsSync(filename)) throw new Error('新增文件仍然存在')
+        } else if (!fs.existsSync(filename) || !fs.readFileSync(filename).equals(old)) {
+          replaceFile(filename, old)
+          if (!fs.readFileSync(filename).equals(old)) throw new Error('恢复后内容不一致')
+        }
+      } catch (recoveryError) {
+        failures.push(`${path.relative(paths.workspaceDir, filename)}: ${messageOf(recoveryError)}`)
+      }
+    }
+    if (failures.length > 0) {
+      throw new ConfigError('recovery_required', `保存失败：${messageOf(error)}。请人工恢复：${failures.join('、')}`)
     }
     throw error instanceof ConfigError ? error : new ConfigError('config_invalid', messageOf(error))
   }
 }
 
-/** 恢复插件自带的默认 inventory。 */
-export function resetConfigText(paths: WorkspacePaths): ConfigApplyResult {
-  const template = defaultInventoryText(paths)
-  if (template === null) throw new ConfigError('config_unavailable', `找不到 inventory 模板：${paths.inventoryPath}`)
-  return saveConfigText(paths, template)
+function replaceFile(filename: string, content: string | Buffer): void {
+  const temp = `${filename}.tmp`
+  try {
+    fs.writeFileSync(temp, content, { mode: 0o644 })
+    fs.renameSync(temp, filename)
+  } finally {
+    fs.rmSync(temp, { force: true })
+  }
 }
 
 /** 默认使用包内 inventory；显式配置的模板只提供数据。 */

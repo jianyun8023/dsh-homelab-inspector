@@ -3,10 +3,11 @@ export function createHomelabApi(remote) {
     call(endpoint, payload = {}) {
       switch (endpoint) {
         case 'homelab/engine-status': return remote['engine-status']()
-    case 'homelab/config-read': return remote['config-read']()
-    case 'homelab/config-validate': return remote['config-validate'](payload)
-    case 'homelab/config-save': return remote['config-save'](payload)
-    case 'homelab/config-reset': return remote['config-reset']()
+        case 'homelab/config-read': return remote['config-read']()
+        case 'homelab/config-validate': return remote['config-validate'](payload)
+        case 'homelab/config-save': return remote['config-save'](payload)
+        case 'homelab/config-history': return remote['config-history'](payload)
+        case 'homelab/config-draft': return remote['config-draft'](payload)
         case 'homelab/overview': return remote.overview()
         case 'homelab/inventory': return remote.inventory()
         case 'homelab/graph': return remote.graph()

@@ -15,9 +15,9 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseAllDocuments } from 'yaml'
-import type { Inventory } from '../types.js'
+import type { Inventory, ConfigValidationIssue as InventoryIssue } from '../types.js'
 import type { ProtectionParams } from './model.js'
-import { providerParams } from './protection-params.js'
+import { checkProvider } from './protection-params.js'
 import { componentById } from '../registry/components.js'
 import { INSPECTION_COMPONENTS, inspectionRuntime, providerRule, providerSourceComponent } from '../registry/runtime.js'
 import type { CheckBinding } from '../types.js'
@@ -311,7 +311,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function decodeInventoryText(text: string): Record<string, unknown> {
+type Report = (path: string, code: string, message: string, relatedPaths?: string[]) => void
+
+// CLI、运行时沿用首错退出，表单传入报告器收集可独立判定的问题。
+const fail: Report = (_path, _code, message) => { throw invalid(message) }
+
+function decodeInventoryText(text: string, issues?: InventoryIssue[]): Record<string, unknown> {
   let documents: ReturnType<typeof parseAllDocuments>
   try {
     documents = parseAllDocuments(text, { uniqueKeys: true })
@@ -319,8 +324,20 @@ function decodeInventoryText(text: string): Record<string, unknown> {
     throw parseFailure(`解析 inventory 失败：${errorMessage(error)}`)
   }
   if (documents.length === 0) throw parseFailure('inventory 文件为空')
+  // 与表单的单文档语义一致。保留旧工作区的读取能力，禁止提交只有第一份会生效的草稿。
+  if (issues && documents.length !== 1) {
+    issues.push({ path: '', code: 'yaml.multiple_documents', message: '只允许一份 inventory，请合并 YAML 文档后再应用' })
+    return {}
+  }
   const document = documents[0]
   if (document.errors.length > 0) {
+    if (issues) {
+      for (const error of document.errors) {
+        const pos = error.linePos?.[0]
+        issues.push({ code: 'yaml.' + error.code, path: '', message: error.message.split('\n')[0], line: pos?.line, column: pos?.col })
+      }
+      return {}
+    }
     throw parseFailure(`解析 inventory 失败：${document.errors[0].message}`)
   }
   let raw: unknown
@@ -333,70 +350,79 @@ function decodeInventoryText(text: string): Record<string, unknown> {
   if (raw === undefined || raw === null) return {}
   if (!isPlainObject(raw)) throw parseFailure('inventory 顶层必须是映射')
   requireSchemaVersion(raw.schemaVersion)
-  return decodeStruct(raw, INVENTORY_SPEC, 'inventory')
+  const report: Report = issues ? (where, code, message) => {
+    issues.push({ path: where.replace(/^inventory\.?/, ''), code, message })
+  } : fail
+  return decodeStruct(raw, INVENTORY_SPEC, 'inventory', report)
 }
 
-function decodeStruct(raw: unknown, spec: StructSpec, where: string): Record<string, unknown> {
+function decodeStruct(raw: unknown, spec: StructSpec, where: string, report: Report): Record<string, unknown> {
   if (raw === undefined || raw === null) return {}
-  if (!isPlainObject(raw)) throw invalid(`${where} 必须是映射`)
+  if (!isPlainObject(raw)) {
+    report(where, 'schema.mapping', `${where} 必须是映射`)
+    return {}
+  }
   const decoded: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(raw)) {
-    const field = spec[key]
-    if (!field) throw invalid(`${where} 含未知字段 "${key}"`)
-    decoded[key] = decodeField(value, field, `${where}.${key}`)
+    const fieldPath = `${where}.${key}`
+    if (!Object.hasOwn(spec, key)) report(fieldPath, 'schema.unknown', `${where} 含未知字段 "${key}"`)
+    else decoded[key] = decodeField(value, spec[key], fieldPath, report)
   }
   return decoded
 }
 
-function decodeField(raw: unknown, field: FieldSpec, where: string): unknown {
+function decodeField(raw: unknown, field: FieldSpec, where: string, report: Report): unknown {
   const missing = raw === undefined || raw === null
   switch (field.kind) {
     case 'string':
       if (missing) return ''
-      if (typeof raw !== 'string') throw invalid(`${where} 必须是字符串`)
+      if (typeof raw !== 'string') report(where, 'schema.string', `${where} 必须是字符串`)
       return raw
     case 'int':
       if (missing) return field.omitempty ? null : 0
-      if (typeof raw !== 'number' || !Number.isInteger(raw)) throw invalid(`${where} 必须是整数`)
+      if (typeof raw !== 'number' || !Number.isInteger(raw)) report(where, 'schema.integer', `${where} 必须是整数`)
       return raw
     case 'map':
       if (missing) return null
-      return decodeMap(raw, where)
+      return decodeMap(raw, where, report)
     case 'array':
       if (missing) return null
-      if (!Array.isArray(raw)) throw invalid(`${where} 必须是数组`)
-      return raw.map((item, index) => decodeItem(item, field.item, `${where}[${index}]`))
+      if (!Array.isArray(raw)) return report(where, 'schema.array', `${where} 必须是数组`)
+      return raw.map((item, index) => decodeItem(item, field.item, `${where}[${index}]`, report))
     case 'struct':
       if (missing) return field.omitempty ? null : {}
-      return decodeStruct(raw, field.spec, where)
+      return decodeStruct(raw, field.spec, where, report)
   }
 }
 
-function decodeItem(raw: unknown, item: ItemSpec, where: string): unknown {
+function decodeItem(raw: unknown, item: ItemSpec, where: string, report: Report): unknown {
   const missing = raw === undefined || raw === null
   switch (item.kind) {
     case 'string':
       if (missing) return ''
-      if (typeof raw !== 'string') throw invalid(`${where} 必须是字符串`)
+      if (typeof raw !== 'string') report(where, 'schema.string', `${where} 必须是字符串`)
       return raw
     case 'map':
       if (missing) return null
-      return decodeMap(raw, where)
+      return decodeMap(raw, where, report)
     case 'struct':
-      return decodeStruct(missing ? {} : raw, item.spec, where)
+      return decodeStruct(missing ? {} : raw, item.spec, where, report)
   }
 }
 
-function decodeMap(raw: unknown, where: string): Record<string, string> | null {
-  if (!isPlainObject(raw)) throw invalid(`${where} 必须是映射`)
+function decodeMap(raw: unknown, where: string, report: Report): Record<string, string> | null {
+  if (!isPlainObject(raw)) {
+    report(where, 'schema.mapping', `${where} 必须是映射`)
+    return null
+  }
   const decoded: Record<string, string> = {}
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined || value === null) {
       decoded[key] = ''
       continue
     }
-    if (typeof value !== 'string') throw invalid(`${where}.${key} 必须是字符串`)
-    decoded[key] = value
+    if (typeof value !== 'string') report(`${where}.${key}`, 'schema.string', `${where}.${key} 必须是字符串`)
+    else decoded[key] = value
   }
   return decoded
 }
@@ -442,32 +468,34 @@ function normalizeObservability(document: Record<string, unknown>): void {
   }
 }
 
-function validateObservability(nodeID: string, raw: unknown): void {
+function validateObservability(nodeID: string, raw: unknown, path: string, report: Report): void {
   const observability = asRecord(raw)
   if (!observability) return
   for (const source of ['prometheus', 'loki'] as const) {
     const selectorSet = asRecord(observability[source])
     const selectors = selectorSet ? asArray(selectorSet.selectors) : []
     const seen = new Set<string>()
-    for (const item of selectors) {
+    for (const [index, item] of selectors.entries()) {
+      const field = `${path}.observability.${source}.selectors[${index}]`
       const selector = asRecord(item)
       if (!selector || Object.keys(selector).length === 0) {
-        throw invalid(`node ${nodeID} 的 ${source} selector 不能为空`)
+        report(field, 'selector.empty', `node ${nodeID} 的 ${source} selector 不能为空`)
+        continue
       }
       const parts: string[] = []
       for (const [label, labelValue] of Object.entries(selector)) {
         if (!LABEL_PATTERN.test(label)) {
-          throw invalid(`node ${nodeID} 的 ${source} selector 含非法标签 "${label}"`)
+          report(`${field}.${label}`, 'selector.label', `node ${nodeID} 的 ${source} selector 含非法标签 "${label}"`)
         }
         const text = asString(labelValue)
         if (text.trim() === '') {
-          throw invalid(`node ${nodeID} 的 ${source} selector 的 ${label} 值为空`)
+          report(`${field}.${label}`, 'selector.value', `node ${nodeID} 的 ${source} selector 的 ${label} 值为空`)
         }
         parts.push(`${label}=${text}`)
       }
       parts.sort()
       const identity = parts.join(SEPARATOR)
-      if (seen.has(identity)) throw invalid(`node ${nodeID} 的 ${source} selector 重复`)
+      if (seen.has(identity)) report(field, 'selector.duplicate', `node ${nodeID} 的 ${source} selector 重复`)
       seen.add(identity)
     }
   }
@@ -514,170 +542,173 @@ function safeExistingPath(root: string, relative: string): string {
   return candidate
 }
 
-function validate(repoRoot: string, document: Record<string, unknown>, requireConfMatch: boolean): void {
+function validate(repoRoot: string, document: Record<string, unknown>, requireConfMatch: boolean, report: Report = fail): void {
   requireSchemaVersion(document.schemaVersion)
   const sites = asArray(document.sites)
   const nodes = asArray(document.nodes)
-  if (sites.length === 0 || nodes.length === 0) throw invalid('inventory.yaml 格式无效')
+  if (!sites.length) report('sites', 'site.empty', 'inventory.yaml 格式无效，至少需要一个站点')
+  if (!nodes.length) report('nodes', 'node.empty', 'inventory.yaml 格式无效，至少需要一个节点')
 
-  const siteIDs = new Set<string>()
-  for (const item of sites) {
+  function required(row: Record<string, unknown>, prefix: string, keys: string[], message: string) {
+    for (const key of keys) {
+      if (!asString(row[key])) report(`${prefix}.${key}`, 'field.required', message)
+    }
+  }
+
+  function unique(seen: Map<string, string>, id: string, field: string, message: string) {
+    if (!id) return
+    const first = seen.get(id)
+    if (first) report(field, 'id.duplicate', message, [first])
+    else seen.set(id, field)
+  }
+
+  const siteIDs = new Map<string, string>()
+  for (const [index, item] of sites.entries()) {
     const site = asRecord(item) ?? {}
     const id = asString(site.id)
-    const name = asString(site.name)
-    if (id === '' || name === '') throw invalid('site 的 id 与 name 必填')
-    if (siteIDs.has(id)) throw invalid(`重复的 site：${id}`)
-    siteIDs.add(id)
+    const prefix = `sites[${index}]`
+    required(site, prefix, ['id', 'name'], 'site 的 id 与 name 必填')
+    unique(siteIDs, id, prefix + '.id', `重复的 site：${id}`)
   }
 
-  const nodeIDs = new Set<string>()
+  const resourceIDs = new Map<string, string>()
   const nodeComponents = new Map<string, string[]>()
   const nodeAccess = new Set<string>()
-  for (const item of nodes) {
+  for (const [index, item] of nodes.entries()) {
     const node = asRecord(item) ?? {}
     const id = asString(node.id)
-    const name = asString(node.name)
-    const address = asString(node.address)
     const site = asString(node.site)
-    if (id === '' || name === '' || address === '') throw invalid('node 的 id、name 与 address 必填')
-    if (nodeIDs.has(id)) throw invalid(`重复的 node：${id}`)
-    if (!siteIDs.has(site)) throw invalid(`node ${id} 引用了未知 site ${site}`)
-    validateObservability(id, node.observability)
-    nodeComponents.set(id, validateComponents(`node ${id}`, 'node', node.components))
-    if (node.access !== undefined && node.access !== null) nodeAccess.add(id)
-    nodeIDs.add(id)
+    const prefix = `nodes[${index}]`
+    required(node, prefix, ['id', 'name', 'address'], 'node 的 id、name 与 address 必填')
+    unique(resourceIDs, id, prefix + '.id', `重复的 node：${id}`)
+    if (!siteIDs.has(site)) report(prefix + '.site', 'site.unknown', `node ${id} 引用了未知 site ${site}`)
+    validateObservability(id, node.observability, prefix, report)
+    const components = validateComponents(`node ${id}`, 'node', node.components, prefix, report)
+    if (id) nodeComponents.set(id, components)
+    if (node.access != null) nodeAccess.add(id)
   }
 
-  const serviceIDs = new Set<string>()
   const serviceComponents = new Map<string, string[]>()
-  for (const item of asArray(document.services)) {
+  for (const [index, item] of asArray(document.services).entries()) {
     const service = asRecord(item) ?? {}
     const id = asString(service.id)
-    const name = asString(service.name)
     const runsOn = asString(service.runsOn)
-    if (id === '' || name === '' || runsOn === '') {
-      throw invalid('service 的 id、name 与 runsOn 必填')
-    }
-    if (nodeIDs.has(id)) throw invalid(`重复的资源：${id}`)
-    if (serviceIDs.has(id)) throw invalid(`重复的 service：${id}`)
-    if (!nodeIDs.has(runsOn)) throw invalid(`service ${id} 引用了未知 node ${runsOn}`)
-    for (const endpointItem of asArray(service.endpoints)) {
+    const prefix = `services[${index}]`
+    required(service, prefix, ['id', 'name', 'runsOn'], 'service 的 id、name 与 runsOn 必填')
+    unique(resourceIDs, id, prefix + '.id', `重复的${nodeComponents.has(id) ? '资源' : ' service'}：${id}`)
+    if (runsOn && !nodeComponents.has(runsOn)) report(prefix + '.runsOn', 'node.unknown', `service ${id} 引用了未知 node ${runsOn}`)
+    for (const [i, endpointItem] of asArray(service.endpoints).entries()) {
       const endpoint = asRecord(endpointItem) ?? {}
-      const protocol = asString(endpoint.protocol)
-      const host = asString(endpoint.host)
+      const location = `${prefix}.endpoints[${i}]`
+      const message = `service ${id} 的 endpoint 无效`
+      required(endpoint, location, ['protocol', 'host'], message)
       const port = asInteger(endpoint.port)
-      if (protocol === '' || host === '' || port <= 0 || port > 65535) {
-        throw invalid(`service ${id} 的 endpoint 无效`)
-      }
+      if (port <= 0 || port > 65535) report(location + '.port', 'endpoint.port', message)
     }
-    serviceComponents.set(id, validateComponents(`service ${id}`, 'service', service.components))
-    serviceIDs.add(id)
+    const components = validateComponents(`service ${id}`, 'service', service.components, prefix, report)
+    if (id) serviceComponents.set(id, components)
   }
 
-  for (const item of asArray(document.edges)) {
+  const parents = new Map<string, { id: string, path: string }>()
+  for (const [index, item] of asArray(document.edges).entries()) {
     const edge = asRecord(item) ?? {}
+    const prefix = `edges[${index}]`
     const from = asString(edge.from)
     const to = asString(edge.to)
-    if (!nodeIDs.has(from)) throw invalid(`edge 引用了未知 node ${from}`)
-    if (!nodeIDs.has(to)) throw invalid(`edge 引用了未知 node ${to}`)
-    if (asString(edge.kind) === '') throw invalid('edge 的 kind 必填')
+    for (const key of ['from', 'to']) {
+      const id = asString(edge[key])
+      if (!nodeComponents.has(id)) report(prefix + '.' + key, 'node.unknown', `edge 引用了未知 node ${id}`)
+    }
+    if (!asString(edge.kind).trim()) report(prefix + '.kind', 'edge.kind', 'edge 的 kind 必填')
+    if (edge.kind !== 'cluster-member' || !nodeComponents.has(from) || !nodeComponents.has(to)) continue
+    if (from === to) report(prefix + '.to', 'cluster.self', '成员不能指向自身')
+    for (const key of ['from', 'to']) {
+      if (!nodeComponents.get(asString(edge[key]))?.includes('kubernetes')) {
+        report(prefix + '.' + key, 'cluster.component', `kubernetes 成员 ${to} 必须有一个已绑定的集群父节点，且两端必须声明 kubernetes`)
+      }
+    }
+    const first = parents.get(to)
+    if (first) report(prefix + '.to', 'cluster.multiple_parents', `kubernetes 成员 ${to} 必须有一个已绑定的集群父节点`, [first.path + '.to'])
+    else if (from !== to) parents.set(to, { id: from, path: prefix })
+    if (nodeAccess.has(to)) report(prefix + '.to', 'cluster.access', `kubernetes 成员 ${to} 必须使用 node ID 与根集群父节点`)
+  }
+  for (const [id, parent] of parents) {
+    const ancestor = parents.get(parent.id)
+    if (ancestor) report(parent.path + '.from', 'cluster.nested', `kubernetes 成员 ${id} 必须使用 node ID 与根集群父节点`, [ancestor.path + '.to'])
   }
 
-  for (const item of asArray(document.relations)) {
+  for (const [index, item] of asArray(document.relations).entries()) {
     const relation = asRecord(item) ?? {}
-    const from = asString(relation.from)
-    const to = asString(relation.to)
-    if (from === '' || to === '' || asString(relation.kind) === '') {
-      throw invalid('relation 的 from、to 与 kind 必填')
-    }
-    if (!nodeIDs.has(from) && !serviceIDs.has(from)) {
-      throw invalid(`relation 引用了未知资源 ${from}`)
-    }
-    if (!nodeIDs.has(to) && !serviceIDs.has(to)) {
-      throw invalid(`relation 引用了未知资源 ${to}`)
+    const prefix = `relations[${index}]`
+    required(relation, prefix, ['from', 'to', 'kind'], 'relation 的 from、to 与 kind 必填')
+    for (const key of ['from', 'to']) {
+      const id = asString(relation[key])
+      if (id && !resourceIDs.has(id)) report(prefix + '.' + key, 'resource.unknown', `relation 引用了未知资源 ${id}`)
     }
   }
 
-  // 巡检绑定由节点与服务声明的组件推导；目标清单与脚本按推导结果校验。
   const bindings = inspectionBindings(document)
-  if (bindings.length === 0) throw invalid('inventory 中没有节点或服务声明可巡检的组件')
+  if (!bindings.length && nodes.length) report('nodes', 'inspection.empty', 'inventory 中没有节点或服务声明可巡检的组件')
   for (const { module, conf, targets } of bindings) {
     if (requireConfMatch) {
-      const confPath = safeExistingPath(repoRoot, conf)
-      const actual = readTargets(confPath)
-      if (actual.join(SEPARATOR) !== targets.join(SEPARATOR)) {
-        throw invalid(`组件 ${module} 的目标与 ${conf} 不一致`)
-      }
+      const actual = readTargets(safeExistingPath(repoRoot, conf))
+      if (actual.join(SEPARATOR) !== targets.join(SEPARATOR)) throw invalid(`组件 ${module} 的目标与 ${conf} 不一致`)
     }
-    const script = safeExistingPath(repoRoot, path.join(CHECKS_DIR, module, 'check.sh'))
-    const stat = fs.statSync(script)
-    if (!stat.isFile() || (stat.mode & 0o111) === 0) {
-      throw invalid(`组件 ${module} 的脚本不是可执行文件`)
+    try {
+      const script = safeExistingPath(repoRoot, path.join(CHECKS_DIR, module, 'check.sh'))
+      const stat = fs.statSync(script)
+      if (!stat.isFile() || (stat.mode & 0o111) === 0) throw invalid(`组件 ${module} 的脚本不是可执行文件`)
+    } catch (error) {
+      const field = resourceIDs.get(targets[0])?.replace(/\.id$/, '.components') ?? ''
+      report(field, 'inspection.script', errorMessage(error))
     }
   }
 
-  const jobIDs = new Set<string>()
-  for (const item of asArray(document.protectionJobs)) {
+  const jobIDs = new Map<string, string>()
+  for (const [index, item] of asArray(document.protectionJobs).entries()) {
     const job = asRecord(item) ?? {}
     const jobID = asString(job.jobId)
-    if (!PROTECTION_JOB_PATTERN.test(jobID)) throw invalid(`protection job id 非法：${jobID}`)
-    if (jobIDs.has(jobID)) throw invalid(`重复的 protection job：${jobID}`)
-    jobIDs.add(jobID)
-    const category = asString(job.category)
+    const prefix = `protectionJobs[${index}]`
+    const error = (field: string, code: string, message: string) => report(`${prefix}.${field}`, code, `protection job ${jobID} ${message}`)
+    if (!PROTECTION_JOB_PATTERN.test(jobID)) report(prefix + '.jobId', 'job.id', `protection job id 非法：${jobID}`)
+    unique(jobIDs, jobID, prefix + '.jobId', `重复的 protection job：${jobID}`)
     const timezone = asString(job.timezone)
-    if (
-      !PROTECTION_CATEGORIES.has(category) ||
-      asString(job.provider) === '' ||
-      asString(job.name) === '' ||
-      asString(job.source) === '' ||
-      asString(job.target) === '' ||
-      timezone === '' ||
-      asString(job.schedule) === ''
-    ) {
-      throw invalid(`protection job ${jobID} 定义不完整`)
-    }
-    if (!validTimezone(timezone)) throw invalid(`protection job ${jobID} 的 timezone 无效`)
-    const rpoSeconds = job.rpoSeconds
-    if (rpoSeconds !== undefined && rpoSeconds !== null) {
-      if (typeof rpoSeconds !== 'number' || !Number.isInteger(rpoSeconds) || rpoSeconds <= 0) {
-        throw invalid(`protection job ${jobID} 的 rpoSeconds 必须为正数`)
+    if (!PROTECTION_CATEGORIES.has(asString(job.category))) error('category', 'job.category', '定义不完整，分类无效')
+    required(job, prefix, ['provider', 'name', 'source', 'target', 'timezone', 'schedule'], `protection job ${jobID} 定义不完整`)
+    if (timezone && !validTimezone(timezone)) error('timezone', 'job.timezone', '的 timezone 无效')
+    if (job.rpoSeconds != null && asInteger(job.rpoSeconds) <= 0) error('rpoSeconds', 'job.rpo', '的 rpoSeconds 必须为正数')
+    const objectIDs = new Map<string, string>()
+    for (const group of ['included', 'excluded']) {
+      for (const [i, value] of asArray(job[group]).entries()) {
+        const object = asRecord(value) ?? {}
+        const id = asString(object.id)
+        const location = `${prefix}.${group}[${i}]`
+        required(object, location, ['id', 'kind', 'name'], `protection job ${jobID} 的覆盖对象不完整`)
+        unique(objectIDs, id, location + '.id', `protection job ${jobID} 的覆盖对象 ${id} 重复`)
       }
-    }
-    const objectIDs = new Set<string>()
-    for (const objectItem of [...asArray(job.included), ...asArray(job.excluded)]) {
-      const object = asRecord(objectItem) ?? {}
-      const id = asString(object.id)
-      if (id === '' || asString(object.kind) === '' || asString(object.name) === '') {
-        throw invalid(`protection job ${jobID} 的覆盖对象不完整`)
-      }
-      if (objectIDs.has(id)) throw invalid(`protection job ${jobID} 的覆盖对象 ${id} 重复`)
-      objectIDs.add(id)
-    }
-    try {
-      providerParams({
-        provider: asString(job.provider),
-        source: asString(job.source),
-        schedule: asString(job.schedule),
-        included: asArray(job.included).map((object) => ({ id: asString(asRecord(object)?.id) })),
-        params: asRecord(job.params) as ProtectionParams | null
-      })
-    } catch (error) {
-      throw invalid(`protection job ${jobID} ${errorMessage(error)}`)
     }
     const provider = asString(job.provider)
     const source = asString(job.source)
-    const components = nodeComponents.get(source)
-    if (components === undefined) throw invalid(`protection job ${jobID} 的 source ${source} 不是已登记的节点`)
-    // 保护来源直接把 source 用作 SSH alias 或 kubectl context，不能再经 access 换成另一个身份。
-    if (nodeAccess.has(source)) throw invalid(`protection job ${jobID} 的 source 节点 ${source} 使用了 access 覆盖，来源身份不明确`)
-    const sourceComponent = providerSourceComponent(provider)
-    if (sourceComponent !== null && !components.includes(sourceComponent)) {
-      throw invalid(`protection job ${jobID} 的 source ${source} 没有声明组件 ${sourceComponent}`)
-    }
-    const targetComponent = providerRule(provider)?.targetComponent
     const target = asString(job.target)
-    if (targetComponent !== undefined && !(serviceComponents.get(target) ?? []).includes(targetComponent)) {
-      throw invalid(`protection job ${jobID} 的 target ${target} 必须是声明了组件 ${targetComponent} 的服务`)
+    if (provider) checkProvider({
+      provider, source, schedule: asString(job.schedule),
+      included: asArray(job.included).map((object) => ({ id: asString(asRecord(object)?.id) })),
+      params: asRecord(job.params) as ProtectionParams | null
+    }, (field, message) => {
+      if ((field === 'source' || field === 'schedule') && !job[field]) return
+      error(field, 'job.provider', message)
+    })
+    const components = nodeComponents.get(source)
+    if (source && !components) error('source', 'job.source', `的 source ${source} 不是已登记的节点`)
+    if (nodeAccess.has(source)) error('source', 'job.access', `的 source 节点 ${source} 使用了 access 覆盖，来源身份不明确`)
+    const rule = providerRule(provider)
+    if (!rule) continue
+    const sourceComponent = providerSourceComponent(provider)
+    if (components && sourceComponent !== null && !components.includes(sourceComponent)) {
+      error('source', 'job.component', `的 source ${source} 没有声明组件 ${sourceComponent}`)
+    }
+    if (target && rule.targetComponent && !serviceComponents.get(target)?.includes(rule.targetComponent)) {
+      error('target', 'job.target', `的 target ${target} 必须是声明了组件 ${rule.targetComponent} 的服务`)
     }
   }
 }
@@ -689,14 +720,15 @@ function requireSchemaVersion(value: unknown): void {
 }
 
 /** 校验资源声明的组件：必须已登记、允许挂在该类资源上且不重复。 */
-function validateComponents(owner: string, kind: 'node' | 'service', value: unknown): string[] {
+function validateComponents(owner: string, kind: 'node' | 'service', value: unknown, path: string, report: Report): string[] {
   const ids = asArray(value).map((item) => asString(item))
   const seen = new Set<string>()
-  for (const id of ids) {
+  for (const [index, id] of ids.entries()) {
+    const field = `${path}.components[${index}]`
     const manifest = componentById(id)
-    if (manifest === null) throw invalid(`${owner} 声明了未登记的组件 ${id}`)
-    if (!manifest.attach.includes(kind)) throw invalid(`组件 ${id} 不能声明在${kind === 'node' ? '节点' : '服务'}上（${owner}）`)
-    if (seen.has(id)) throw invalid(`${owner} 重复声明组件 ${id}`)
+    if (manifest === null) report(field, 'component.unknown', `${owner} 声明了未登记的组件 ${id}`)
+    else if (!manifest.attach.includes(kind)) report(field, 'component.attach', `组件 ${id} 不能声明在${kind === 'node' ? '节点' : '服务'}上（${owner}）`)
+    if (seen.has(id)) report(field, 'component.duplicate', `${owner} 重复声明组件 ${id}`)
     seen.add(id)
   }
   return ids
@@ -786,11 +818,28 @@ function cloneInventoryDocument(value: Inventory): Record<string, unknown> {
   return clone
 }
 
+function resourceAt(document: Record<string, unknown>, path: string): string | undefined {
+  const match = /^(sites|nodes|services|edges|protectionJobs)\[(\d+)\]/.exec(path)
+  if (!match) return undefined
+  const [, section, index] = match
+  const row = asRecord(asArray(document[section])[Number(index)])
+  if (section === 'edges') return row?.to ? `node/${row.to}` : undefined
+  if (section === 'protectionJobs') return row?.jobId ? `job/${row.jobId}` : undefined
+  return row?.id ? `${section.slice(0, -1)}/${row.id}` : undefined
+}
+
 /** 解析并校验 inventory 文本（不要求 checks 文件已存在），供可视化配置预览/保存使用。 */
-export function parseInventoryText(text: string, repoRoot = ''): LoadedInventory {
-  const document = decodeInventoryText(text)
+export function parseInventoryText(text: string, repoRoot?: string): LoadedInventory
+export function parseInventoryText(text: string, repoRoot: string, issues: InventoryIssue[]): LoadedInventory | null
+export function parseInventoryText(text: string, repoRoot = '', issues?: InventoryIssue[]): LoadedInventory | null {
+  const document = decodeInventoryText(text, issues)
+  if (issues?.length) return null
   normalizeObservability(document)
-  validate(repoRoot, document, false)
+  validate(repoRoot, document, false, issues ? (path, code, message, relatedPaths) => {
+    const resource = resourceAt(document, path)
+    issues.push({ path, code, message, ...(resource && { resource }), ...(relatedPaths && { relatedPaths }) })
+  } : fail)
+  if (issues?.length) return null
   const inventory = withInspectionBindings(document)
   const canonical = canonicalInventory(inventory)
   const { digest, version } = digestFor(asInteger(document.schemaVersion), canonical)

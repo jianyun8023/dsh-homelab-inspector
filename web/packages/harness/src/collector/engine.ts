@@ -1,10 +1,16 @@
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import type {
   AckAnomalyRequest,
+  ConfigDraftRequest,
+  ConfigDraftResult,
+  ConfigHistoryRequest,
+  ConfigHistoryResult,
   ConfigReadResult,
+  ConfigSaveRequest,
   ConfigSaveResult,
   ConfigValidateResult,
   Anomaly,
@@ -63,7 +69,8 @@ import {
   validateConfigText,
   withRunWorkspace
 } from './workspace.js'
-import { SnapshotManager, type Snapshot } from './config-snapshot.js'
+import { ConfigSnapshotError, SnapshotManager, type Snapshot } from './config-snapshot.js'
+import { reviewConfig } from './config-review.js'
 import { buildGraph } from './projection/graph.js'
 import {
   buildHistoryWindow,
@@ -82,7 +89,8 @@ import { protectionSources } from '../registry/sources.js'
 import { RunQueue, QueueError } from './runner.js'
 import { executeScript } from './executor.js'
 import { ObservabilityClient, ObservabilityError, observabilityStatus } from './sources/observability.js'
-import { providerForms } from '../registry/runtime.js'
+import { inspectionRuntime, providerForms } from '../registry/runtime.js'
+import { COMPONENTS } from '../registry/components.js'
 import { ProtectionCollector } from './sources/protection.js'
 import { createCommandRunner } from './sources/protection-command.js'
 import { readReflectorMetadata } from './sources/reflector.js'
@@ -111,6 +119,11 @@ export class EngineRequestError extends Error {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** 原文与语义版本分开，注释和换行变化也不能被旧草稿覆盖。 */
+function sourceDigest(text: string): string {
+  return 'sha256:' + createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 function optionalString(value: string | undefined | null): string | null {
@@ -199,6 +212,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   private queue: RunQueue | null = null
   private scrutiny: ScrutinyClient | null = null
   private observability: ObservabilityClient | null = null
+  private dataSources = { prometheus: false, loki: false }
   private protectionCollector: ProtectionCollector | null = null
   private readonly protectionAbort = new AbortController()
   private protectionRefresh: Promise<string | null> | null = null
@@ -244,8 +258,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 
       const snapshots = new SnapshotManager(this.runtime.repoRoot, store)
       this.snapshots = snapshots
-      this.bindSources(store, snapshots.current())
-      this.observability = new ObservabilityClient(observabilityConfig())
+      const snapshot = snapshots.current()
+      if (snapshot.metadata.state === 'active') this.bindSources(this.prepareSources(store, snapshot.inventory))
+      const config = observabilityConfig()
+      this.dataSources = { prometheus: Boolean(config.prometheusUrl?.trim()), loki: Boolean(config.lokiUrl?.trim()) }
+      this.observability = new ObservabilityClient(config)
 
       const queue = new RunQueue(store, snapshots, withRunWorkspace.bind(null, this.settings),
         this.runtime.checkTimeoutMs, executeScript.bind(null, this.ctx))
@@ -275,20 +292,21 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     }
   }
 
-  /** 存储查询和保护刷新必须同时切换到同一个配置快照。 */
-  private bindSources(store: Store, snapshot: Snapshot): void {
-    this.protectionError = null
-    if (snapshot.metadata.state !== 'active') {
-      this.scrutiny = null
-      this.protectionCollector = null
-      return
-    }
-    this.scrutiny = createScrutinyClient(this.runtime.repoRoot, snapshot.inventory)
-    this.protectionCollector = new ProtectionCollector(store, snapshot.inventory, protectionSources({
+  private prepareSources(store: Store, inventory: Inventory) {
+    const scrutiny = createScrutinyClient(this.runtime.repoRoot, inventory)
+    const protectionCollector = new ProtectionCollector(store, inventory, protectionSources({
       run: createCommandRunner(this.ctx),
       readReflectorMetadata: (context, signal) => readReflectorMetadata(this.ctx, context, {}, signal),
-      scrutiny: this.scrutiny
+      scrutiny
     }))
+    return { scrutiny, protectionCollector }
+  }
+
+  /** 只有 SQLite 发布成功后才切换来源。降级时禁止发起新查询。 */
+  private bindSources(next: { scrutiny: ScrutinyClient | null; protectionCollector: ProtectionCollector } | null): void {
+    this.scrutiny = next?.scrutiny ?? null
+    this.protectionCollector = next?.protectionCollector ?? null
+    this.protectionError = null
   }
 
   private async stop(): Promise<void> {
@@ -396,66 +414,128 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   /* 可视化巡检配置                                                          */
   /* ---------------------------------------------------------------------- */
 
-  /** 当前生效的 inventory 文本与版本（配置页加载用）。 */
+  /** 原文来自工作区；运行版本与降级状态来自已发布的快照。 */
   async configRead(): Promise<ConfigReadResult> {
-    const snapshot = this.snapshot()
+    const { metadata } = this.snapshot()
+    const yaml = readConfigText(this.settings)
     return {
       providerForms: providerForms(),
-      yaml: readConfigText(this.settings),
+      capabilities: COMPONENTS.map(({ id }) => ({ id, inspection: inspectionRuntime(id) !== null })),
+      dataSources: { ...this.dataSources },
+      yaml,
       source: configSource(this.settings),
-      version: snapshot.metadata.version,
-      digest: snapshot.metadata.digest,
+      sourceDigest: sourceDigest(yaml),
+      version: metadata.version,
+      digest: metadata.digest,
+      state: metadata.state,
+      error: metadata.error,
       inventoryPath: this.runtime.inventoryPath,
       workspacePath: this.runtime.workspaceDir
     }
   }
 
-  /** 校验未落盘的配置，返回字段错误与将生成的 conf 预览。 */
   async configValidate(request: { yaml: string }): Promise<ConfigValidateResult> {
-    const yaml = typeof request?.yaml === 'string' ? request.yaml : ''
+    return this.previewConfig(typeof request?.yaml === 'string' ? request.yaml : '', this.snapshot(), readConfigText(this.settings))
+  }
+
+  private previewConfig(yaml: string, current: Snapshot, source: string): ConfigValidateResult {
+    const base = {
+      baseVersion: current.metadata.version,
+      baseSourceDigest: sourceDigest(source),
+      textChanged: yaml !== source
+    }
+    const invalid = {
+      ...base, ok: false, changed: false, version: null, digest: null, files: [], impact: null, reviewKeys: [], warnings: []
+    }
     try {
-      const result = validateConfigText(this.settings, yaml)
-      const current = this.snapshot().metadata
+      const { parsed, issues, impact, reviewKeys, warnings } = reviewConfig(this.runtime.repoRoot, yaml, current.inventory, source)
+      if (!parsed || issues.length > 0) return { ...invalid, issues }
+      const preview = validateConfigText(this.settings, yaml, parsed)
       return {
-        ok: true,
-        issues: [],
-        version: result.version,
-        digest: result.digest,
-        changed: current.state !== 'active' || result.digest !== current.digest,
-        files: result.files,
-        warnings: []
+        ...base, ...preview, ok: true, issues, impact, reviewKeys, warnings,
+        changed: current.metadata.state !== 'active' || preview.digest !== current.metadata.digest
       }
     } catch (error) {
-      return { ok: false, issues: [{ path: '', message: messageOf(error) }], version: null, digest: null, changed: false, files: [], warnings: [] }
+      return { ...invalid, issues: [{ code: 'invalid_config', path: '', message: messageOf(error) }] }
     }
   }
 
-  /** 校验、原子写入并热重载配置；无效配置不落盘。 */
-  async configSave(request: { yaml: string }): Promise<ConfigSaveResult> {
-    const yaml = typeof request?.yaml === 'string' ? request.yaml : ''
+  /** 同步核对原文基线、最终草稿和确认项，模板与历史也只走这条写入路径。 */
+  async configSave(request: ConfigSaveRequest): Promise<ConfigSaveResult> {
     const { store, snapshots } = this.requireReady()
+    if (typeof request?.yaml !== 'string' || !request.baseVersion || !request.baseSourceDigest ||
+        !Array.isArray(request.acknowledged) || !request.acknowledged.every(key => typeof key === 'string')) {
+      throw new EngineRequestError('invalid_config', 400, '缺少配置基线或确认项，请重新打开面板')
+    }
+    const current = snapshots.current()
+    const source = readConfigText(this.settings)
+    if (current.metadata.version !== request.baseVersion || sourceDigest(source) !== request.baseSourceDigest) {
+      throw new EngineRequestError('base_changed', 409, '工作区原文或运行版本已改变，请保留草稿并重新核对')
+    }
+    const { yaml, acknowledged } = request
+    const review = this.previewConfig(yaml, current, source)
+    if (!review.ok || !review.digest) {
+      throw new EngineRequestError('invalid_config', 400, review.issues.map(issue => issue.message).join('、') || '配置无效')
+    }
+    if (review.reviewKeys.some(key => !acknowledged.includes(key))) {
+      throw new EngineRequestError('review_required', 409, '请核对并确认本次变更影响')
+    }
+    if (!review.changed && !review.textChanged) {
+      return { saved: false, version: current.metadata.version, digest: review.digest, sourceDigest: review.baseSourceDigest,
+        files: [], warnings: ['配置没有变化'] }
+    }
     try {
-      const applied = saveConfigText(this.settings, yaml)
-      const snapshot = snapshots.reloadFromSource()
-      this.bindSources(store, snapshot)
-      return {
-        saved: true,
-        version: snapshot.metadata.version,
-        digest: snapshot.metadata.digest,
-        files: applied.files,
-        warnings: snapshot.metadata.error ? [snapshot.metadata.error.message] : []
-      }
+      const applied = saveConfigText(this.settings, yaml, () => {
+        const sources = snapshots.publishWorkspace(inventory => this.prepareSources(store, inventory))
+        this.bindSources(sources)
+      }, { digest: review.digest, files: review.files })
+      return { ...applied, saved: true, sourceDigest: sourceDigest(yaml), warnings: review.warnings }
     } catch (error) {
-      throw new EngineRequestError(error instanceof ConfigError ? error.code : 'invalid_config', 400, messageOf(error))
+      if (error instanceof ConfigError && error.code === 'recovery_required') {
+        this.bindSources(null)
+        const reason = `工作区未能恢复，已暂停采集。最后可用版本 ${current.metadata.version}`
+        try {
+          snapshots.markDegraded(error.code, reason)
+        } catch (auditError) {
+          throw new EngineRequestError(error.code, 500, `${reason}。降级记录失败：${messageOf(auditError)}。${error.message}`)
+        }
+        throw new EngineRequestError(error.code, 500, `${reason}。${error.message}`)
+      }
+      throw new EngineRequestError('config_apply_failed', 500, `应用失败，仍使用版本 ${current.metadata.version}：${messageOf(error)}`)
     }
   }
 
-  /** 恢复插件自带的默认 inventory。 */
-  async configReset(): Promise<ConfigSaveResult> {
-    this.requireReady()
-    const template = defaultInventoryText(this.settings)
-    if (template === null) throw new EngineRequestError('config_unavailable', 503, '找不到内置 inventory 模板')
-    return this.configSave({ yaml: template })
+  async configHistory(request: ConfigHistoryRequest = {}): Promise<ConfigHistoryResult> {
+    const { store } = this.requireReady()
+    const limit = request?.limit ?? 20
+    const before = request?.beforeSequence ?? null
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        (before !== null && (!Number.isSafeInteger(before) || before < 1))) {
+      throw new EngineRequestError('invalid_page', 400, '历史分页参数无效')
+    }
+    const entries = store.publishedConfigs(before, limit + 1)
+    const more = entries.length > limit
+    if (more) entries.pop()
+    return { entries, nextBeforeSequence: more ? entries[limit - 1].sequence : null }
+  }
+
+  async configDraft(request: ConfigDraftRequest): Promise<ConfigDraftResult> {
+    const { snapshots } = this.requireReady()
+    if (request?.kind === 'template') {
+      const yaml = defaultInventoryText(this.settings)
+      if (yaml === null) throw new EngineRequestError('config_unavailable', 503, '找不到内置 inventory 模板')
+      return { kind: 'template', yaml, version: null, warnings: ['模板将替换整份草稿，应用前请检查全部目标'] }
+    }
+    if (request?.kind !== 'version' || typeof request.version !== 'string' || !request.version) {
+      throw new EngineRequestError('invalid_config', 400, '请选择有效的历史版本或插件示例')
+    }
+    try {
+      const yaml = snapshots.historyDraft(request.version)
+      return { kind: 'version', yaml, version: request.version, warnings: ['历史仅保留声明，原文注释、格式和键序无法恢复'] }
+    } catch (error) {
+      const code = error instanceof ConfigSnapshotError ? error.code : 'snapshot_invalid'
+      throw new EngineRequestError(code, code === 'snapshot_unavailable' ? 404 : 400, messageOf(error))
+    }
   }
 
   async overview(): Promise<Overview> {
@@ -870,9 +950,5 @@ function createScrutinyClient(repoRoot: string, inventory: Inventory): ScrutinyC
   // inventory 校验保证遥测任务的 target 都是声明了 scrutiny 组件的服务，因此都在该组件的绑定里。
   const binding = (inventory.checks ?? []).find((candidate) => candidate.module === 'scrutiny')
   if (binding === undefined) return null
-  try {
-    return new ScrutinyClient(repoRoot, { module: binding.module, conf: binding.conf, targets: binding.targets })
-  } catch {
-    return null
-  }
+  return new ScrutinyClient(repoRoot, { module: binding.module, conf: binding.conf, targets: binding.targets })
 }

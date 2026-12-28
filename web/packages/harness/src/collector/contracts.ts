@@ -33,6 +33,11 @@ import type {
   StorageRequest,
   TargetRequest,
   ConfigReadResult,
+  ConfigSaveRequest,
+  ConfigDraftRequest,
+  ConfigDraftResult,
+  ConfigHistoryRequest,
+  ConfigHistoryResult,
   ConfigValidateResult,
   ConfigSaveResult
 } from '../types.js'
@@ -126,8 +131,9 @@ export interface CollectorEngineApi {
   unackAnomaly(request: { id: number }, signal?: AbortSignal): Promise<Anomaly>
   configRead(signal?: AbortSignal): Promise<ConfigReadResult>
   configValidate(request: { yaml: string }, signal?: AbortSignal): Promise<ConfigValidateResult>
-  configSave(request: { yaml: string }, signal?: AbortSignal): Promise<ConfigSaveResult>
-  configReset(signal?: AbortSignal): Promise<ConfigSaveResult>
+  configSave(request: ConfigSaveRequest, signal?: AbortSignal): Promise<ConfigSaveResult>
+  configHistory(request: ConfigHistoryRequest, signal?: AbortSignal): Promise<ConfigHistoryResult>
+  configDraft(request: ConfigDraftRequest, signal?: AbortSignal): Promise<ConfigDraftResult>
 }
 
 /** 引擎尚未就绪或某个阶段尚未接线时的显式错误，避免静默返回空数据。 */

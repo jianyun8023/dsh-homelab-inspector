@@ -70,7 +70,7 @@ function ObservabilityStatus({ observability, exploreUrl }) {
   </details>
 }
 
-function DetailPanel({ selected, focus, detail, detailError, loading, onRun, runActive, onBack, backPage, onAnalyze, analyzing, siteName, freshness, onLocate }) {
+function DetailPanel({ selected, focus, detail, detailError, loading, onRun, runActive, onBack, backPage, onAnalyze, analyzing, siteName, freshness, onLocate, onEdit }) {
   const [requestedModule, setModule] = React.useState(focus?.module)
   const module = requestedModule ? detail?.modules.includes(requestedModule) && requestedModule : detail?.modules[0]
   const review = focus?.module === module ? focus : undefined
@@ -83,6 +83,7 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
         <span>{detail?.address || '地址未配置'}{detail && ` · ${siteName || detail.site} · ${detail.components?.map(moduleLabel).join(' / ') || '未声明组件'}`}</span>
       </div>
       {detail && <div className="nw-detail-actions">
+        {onEdit && <Button variant="default" size="compact-sm" onClick={onEdit}>编辑此设备</Button>}
         {backPage !== 'topology' && <Button variant="default" size="compact-sm" leftSection={<IconSitemap size={14} />} onClick={onLocate}>在拓扑中定位</Button>}
         {detail.modules?.length > 1 && <select className="nw-select" aria-label="选择巡检模块" value={module || ''} onChange={(event) => setModule(event.target.value)}>
           {!module && <option value="" disabled>请选择模块</option>}
@@ -263,6 +264,8 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   const selected = page === 'node' ? target : null
   const [filters, setFilters] = React.useState(DEVICE_FILTERS)
   const [backPage, setBackPage] = React.useState('nodes')
+  const [configOrigin, setConfigOrigin] = React.useState('node')
+  const editDevice = id => { setConfigOrigin(page); onOpen('config', 'node/' + id) }
   const [hasDraft, setHasDraft] = React.useState(false)
   const [eventFilter, setEventFilter] = React.useState('all')
   const [eventFocus, setEventFocus] = React.useState(null)
@@ -334,7 +337,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   const run = React.useCallback(async (module, target, event) => {
     setNotice(null)
     setSubmitting(true)
-    try { await projection.run(module, target, event) } catch (cause) { setNotice(cause.message) } finally { setSubmitting(false) }
+    try { return await projection.run(module, target, event) } catch (cause) { setNotice(cause.message) } finally { setSubmitting(false) }
   }, [projection])
   // 忽略仍在上次概览里的同一次巡检；已关闭的提示不能盖住后续定时任务。
   const scheduled = data?.running?.id !== activeRun?.id ? data?.running : null
@@ -414,7 +417,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
       {page === 'topology' && <div className="nw-page nw-topology-page">
         {inventoryError && <InlineError title="设备清单读取失败">{inventoryError}</InlineError>}
         {graphError && <InlineError title="拓扑状态读取失败">{graphError}</InlineError>}
-        {(!inventoryError || inventory) && <Topology overview={data} inventory={inventory} graph={graph} initialSelection={target} onSelect={setSelected} />}
+        {(!inventoryError || inventory) && <Topology overview={data} inventory={inventory} graph={graph} initialSelection={target} onSelect={setSelected} onEdit={demoMode ? undefined : editDevice} />}
       </div>}
       {page === 'node' && <div className="nw-node-workspace">
         <aside className="nw-device-index" aria-label="切换设备">
@@ -423,11 +426,12 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
         <DetailPanel key={selected} selected={selected} backPage={backPage}
           focus={eventFocus?.target === selected ? eventFocus : undefined}
           freshness={freshnessLabel(data?.nodes.find((node) => node.id === selected))}
+          onEdit={demoMode ? undefined : () => editDevice(selected)}
           onLocate={() => onOpen('topology', selected)}
           siteName={inventory?.sites.find((site) => site.id === detail?.site)?.name}
           detail={detail} detailError={detailError} loading={Boolean(selected && !detail && !detailError)}
           onRun={run} runActive={runActive}
-          onBack={() => onOpen(backPage, backPage === 'topology' ? selected : undefined)}
+          onBack={() => onOpen(backPage, backPage === 'topology' ? selected : backPage === 'config' ? 'node/' + selected : undefined)}
           analyzing={analyzing} onAnalyze={async (value, review) => {
             setAnalyzing(true)
             setNotice(null)
@@ -444,7 +448,11 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
         }} />}
       {page === 'dns' && <DnsPage onSelect={setSelected} overview={data} inventory={inventory} inventoryError={inventoryError} details={dnsDetails} loading={dnsDetails === null} />}
       {(page === 'config' || hasDraft) && <div hidden={page !== 'config'}>
-        <ConfigEditor config={config} demoMode={demoMode} onAiDraft={onAiDraft} onDraftChange={setHasDraft} />
+        <ConfigEditor config={config} demoMode={demoMode} onAiDraft={onAiDraft} onDraftChange={setHasDraft}
+          target={page === 'config' ? target : undefined} onBack={() => onOpen(configOrigin, target.split('/')[1])}
+          evidence={data?.nodes} onInspect={id => { setConfigOrigin('node'); setBackPage('config'); onOpen('node', id) }}
+          onApplied={() => void projection.refresh()} onProtection={() => onOpen('protection')}
+          onRun={run} activeRun={activeRun} />
       </div>}
       {page === 'time' && <TimeMachinePage views={views} history={history} historyMeta={historyMeta} loading={historyLoading} error={historyError} projection={atTimeProjection} projectionRunId={projectionRunId} projectionError={projectionError} projectionLoading={projectionLoading} onSelectRun={(runId) => void projection.loadProjection(runId)} onExitRun={() => projection.clearProjection()} inventory={inventory} />}
     </div>

@@ -24,8 +24,9 @@
 
 import { createHash } from 'node:crypto'
 import path from 'node:path'
+import { stringify } from 'yaml'
 import type { ConfigMetadata, Inventory } from '../types.js'
-import { canonicalInventory, loadInventory, validateSnapshot, withInspectionBindings, type LoadedInventory } from './inventory.js'
+import { canonicalInventory, loadInventory, parseInventoryText, validateSnapshot, withInspectionBindings, type LoadedInventory } from './inventory.js'
 import { buildPlan, checkPlan } from './inventorygen.js'
 import type { ConfigAuditEvent, ConfigSnapshotRecord } from './model.js'
 import type { Store } from './store.js'
@@ -62,8 +63,8 @@ interface SnapshotState {
 }
 
 /**
- * 配置快照管理器。构造即完成首次加载（或从 LKG 降级恢复），之后只通过
- * `reloadFromSource` 变更；每次读取都返回独立副本。
+ * 配置快照管理器。构造即完成首次加载（或从 LKG 降级恢复），之后通过
+ * `reloadFromSource` 重新加载或 `publishWorkspace` 发布审核后的草稿。读取返回独立副本。
  */
 export class SnapshotManager {
   private readonly repoRoot: string
@@ -198,6 +199,31 @@ export class SnapshotManager {
     } catch (error) {
       return this.reject(error)
     }
+    this.activate(candidate)
+    return this.current()
+  }
+
+  /** 保存过程的候选仍可回滚。严格加载、构造来源全部完成后才允许发布。 */
+  publishWorkspace<T>(prepareSources: (inventory: Inventory) => T): T {
+    const candidate = this.loadSource()
+    const sources = prepareSources(decodeCanonicalInventory(candidate.canonical))
+    this.activate(candidate)
+    return sources
+  }
+
+  /** 历史只保存规范化声明。按 LKG 同样的规则验证，再检查 YAML 往返摘要。 */
+  historyDraft(version: string): string {
+    const record = this.store.configSnapshot(version)
+    if (!record) throw new ConfigSnapshotError('snapshot_unavailable', '没有找到该版本的配置快照')
+    const restored = this.restore(record)
+    const yaml = stringify(JSON.parse(restored.canonical), { lineWidth: 0 })
+    if (parseInventoryText(yaml, this.repoRoot).digest !== restored.metadata.digest) {
+      throw new ConfigSnapshotError('snapshot_invalid', '历史配置转换为 YAML 后摘要不一致')
+    }
+    return yaml
+  }
+
+  private activate(candidate: SnapshotState): void {
     this.recordCandidateEvents(candidate)
 
     const current = this.state
@@ -218,10 +244,9 @@ export class SnapshotManager {
           null
         )
       )
-      return this.current()
+      return
     }
     this.publish(current, candidate, 'published', 'success')
-    return this.current()
   }
 
   /** 加载并校验 inventory 源，构造 active 候选快照（尚未发布）。 */
@@ -252,10 +277,14 @@ export class SnapshotManager {
   /** 源无效：把当前快照降级并抛错；没有当前快照时直接抛错。 */
   private reject(cause: unknown): never {
     const failure = this.safeError(cause)
-    const current = this.state
-    if (current === null) {
-      throw new ConfigSnapshotError(failure.code, `重新加载配置源失败：${failure.message}`, cause)
-    }
+    this.markDegraded(failure.code, failure.message)
+    throw new ConfigSnapshotError(failure.code, `重新加载配置源失败：${failure.message}`, cause)
+  }
+
+  /** 即便故障发生在 SQLite 层，也先关闭内存快照的新巡检入口。 */
+  markDegraded(code: string, message: string): void {
+    const failure = { code, message }
+    const current = this.requireState()
     const event = configEvent(
       'rejected',
       this.clock(),
@@ -266,13 +295,12 @@ export class SnapshotManager {
       failure.code,
       failure.message
     )
-    this.store.markConfigDegraded(current.metadata.version, failure.code, failure.message, event)
     this.state = {
       metadata: { ...current.metadata, state: STATE_DEGRADED, error: failure },
       canonical: current.canonical,
       publishedAt: current.publishedAt
     }
-    throw new ConfigSnapshotError(failure.code, `重新加载配置源失败：${failure.message}`, cause)
+    this.store.markConfigDegraded(current.metadata.version, failure.code, failure.message, event)
   }
 
   /** 发布候选快照：retired 旧版本、写 config_snapshots 与审计事件，再切换内存状态。 */

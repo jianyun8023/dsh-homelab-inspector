@@ -89,7 +89,12 @@ test('inventory 只接受已登记且挂载位置正确的组件，保护任务�
   rejects((d) => { node(d, 'lab-pve').components.push('proxmox-ve') }, /node lab-pve 重复声明组件 proxmox-ve/)
   rejects((d) => { d.checks = [] }, /含未知字段 "checks"/)
   rejects((d) => { d.schemaVersion = 2 }, /schemaVersion 必须为 3（当前 2）/)
-  rejects((d) => { for (const item of [...d.nodes, ...d.services]) item.components = [] }, /没有节点或服务声明可巡检的组件/)
+  rejects((d) => {
+    // 独立验证空绑定，避免先触发集群成员和保护来源的组件约束。
+    d.edges = d.edges.filter(edge => edge.kind !== 'cluster-member')
+    d.protectionJobs = []
+    for (const item of [...d.nodes, ...d.services]) item.components = []
+  }, /没有节点或服务声明可巡检的组件/)
 
   rejects((d) => { job(d, 'pve-main-pbs').provider = 'documented-manual' }, /provider documented-manual 未登记/)
   rejects((d) => { job(d, 'pve-main-pbs').source = '-oProxyCommand=example' }, /source 必须是/)

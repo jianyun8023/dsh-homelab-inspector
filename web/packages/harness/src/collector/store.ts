@@ -11,6 +11,7 @@
  * - 数据库列按字符串比较，与 Go 侧一致。
  *
  */
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -556,15 +557,39 @@ export class Store {
   activeConfigSnapshot(): ConfigSnapshotRecord | null {
     const metadata = this.db.prepare("SELECT value FROM collector_metadata WHERE key='active_config_version'").get()
     if (metadata == null) return null
-    const version = String(metadata.value)
+    const record = this.configSnapshot(String(metadata.value))
+    if (!record) throw new Error('活动配置快照元数据不一致')
+    return record
+  }
+
+  /** 从发布事件分页，不能按版本分页：A → B → A 是三次发布。 */
+  publishedConfigs(beforeSequence: number | null, limit: number) {
+    const rows = this.db.prepare(`
+      SELECT a.sequence,a.occurred_at,a.old_version,a.new_version,a.digest,s.canonical_inventory
+      FROM config_audit_events AS a
+      LEFT JOIN config_snapshots AS s ON s.version=a.new_version AND s.digest=a.digest AND s.schema_version=a.schema_version
+      WHERE a.event='published' AND a.result='success' AND a.new_version IS NOT NULL
+        AND (? IS NULL OR a.sequence<?)
+      ORDER BY a.sequence DESC LIMIT ?
+    `).all(beforeSequence, beforeSequence, limit)
+    return rows.map(row => ({
+      sequence: rowNumber(row, 'sequence'),
+      occurredAt: rowTime(row, 'occurred_at'),
+      oldVersion: rowNullableString(row, 'old_version'),
+      newVersion: rowString(row, 'new_version'),
+      // 列表仅给出可用性，加载草稿时还会依据当前组件注册表重新校验。
+      restorable: row.canonical_inventory != null &&
+        'sha256:' + createHash('sha256').update(rowBytes(row, 'canonical_inventory')).digest('hex') === row.digest
+    }))
+  }
+
+  configSnapshot(version: string): ConfigSnapshotRecord | null {
     const row = this.db
       .prepare(
         `SELECT version,digest,schema_version,source_kind,source_path,source_revision,state,loaded_at,published_at,error_code,error_message,canonical_inventory FROM config_snapshots WHERE version=?`
       )
       .get(version)
-    if (row == null) {
-      throw new Error('活动配置快照元数据不一致')
-    }
+    if (row == null) return null
     return {
       version: rowString(row, 'version'),
       digest: rowString(row, 'digest'),
@@ -1081,7 +1106,7 @@ FROM (
   latestTarget(module: string, target: string): LatestTargetResult | null {
     const row = this.db
       .prepare(
-        `SELECT tr.run_id,tr.module,tr.target,tr.status,tr.error,tr.observed_at,mr.raw_output FROM target_results tr JOIN module_results mr ON mr.run_id=tr.run_id AND mr.module=tr.module WHERE tr.module=? AND tr.target=? ORDER BY tr.observed_at DESC,tr.run_id DESC LIMIT 1`
+        `SELECT tr.run_id,tr.module,tr.target,tr.status,tr.error,tr.observed_at,mr.raw_output FROM target_results tr JOIN module_results mr ON mr.run_id=tr.run_id AND mr.module=tr.module WHERE tr.module=? AND tr.target=? ORDER BY rtrim(tr.observed_at,'Z') DESC,tr.run_id DESC LIMIT 1`
       )
       .get(module, target)
     if (row == null) return null
@@ -1105,7 +1130,7 @@ FROM (
   latestTargetAt(module: string, target: string, at: Date): TargetResult | null {
     const row = this.db
       .prepare(
-        `SELECT run_id,module,target,status,error,observed_at FROM target_results WHERE module=? AND target=? AND observed_at<=? ORDER BY observed_at DESC,run_id DESC LIMIT 1`
+        `SELECT run_id,module,target,status,error,observed_at FROM target_results WHERE module=? AND target=? AND rtrim(observed_at,'Z')<=rtrim(?,'Z') ORDER BY rtrim(observed_at,'Z') DESC,run_id DESC LIMIT 1`
       )
       .get(module, target, formatTime(at))
     if (row == null) return null
@@ -1191,6 +1216,7 @@ FROM (
 
   // ---- 历史窗口与分桶（← history.go）----
 
+  // UTC 字符串保留可变长度的小数。比较时去掉 Z，否则整秒的 “Z” 会排在同一秒的 “.123Z” 之后。
   historyWindow(
     module: string | null,
     target: string | null,
@@ -1198,7 +1224,7 @@ FROM (
     end: Date,
     limit: number
   ): HistoryResult[] {
-    const where = `(? IS NULL OR tr.module=?) AND (? IS NULL OR tr.target=?) AND tr.observed_at>=? AND tr.observed_at<=?`
+    const where = `(? IS NULL OR tr.module=?) AND (? IS NULL OR tr.target=?) AND rtrim(tr.observed_at,'Z') BETWEEN rtrim(?,'Z') AND rtrim(?,'Z')`
     const args = [
       nullableString(module),
       nullableString(module),
@@ -1213,13 +1239,13 @@ FROM (
       .prepare(
         `WITH page AS (
 		SELECT tr.* FROM target_results tr WHERE ${where}
-		ORDER BY tr.observed_at DESC,tr.run_id DESC,tr.module,tr.target LIMIT ?
+		ORDER BY rtrim(tr.observed_at,'Z') DESC,tr.run_id DESC,tr.module,tr.target LIMIT ?
 	)
 	SELECT p.run_id,p.module,p.target,p.status,p.error,p.observed_at,r.config_version,
 		c.check_id,c.status AS check_status,c.label,c.message
 	FROM page p JOIN runs r ON r.id=p.run_id
 	LEFT JOIN check_results c ON c.run_id=p.run_id AND c.module=p.module AND c.target=p.target
-	ORDER BY p.observed_at DESC,p.run_id DESC,p.module,p.target,c.label,c.check_id`
+	ORDER BY rtrim(p.observed_at,'Z') DESC,p.run_id DESC,p.module,p.target,c.label,c.check_id`
       )
       .all(...args)
     const result: HistoryResult[] = []
@@ -1267,7 +1293,7 @@ FROM (
     end: Date,
     bucketSeconds: number
   ): HistoryBucket[] {
-    const where = `(? IS NULL OR tr.module=?) AND (? IS NULL OR tr.target=?) AND tr.observed_at>=? AND tr.observed_at<=?`
+    const where = `(? IS NULL OR tr.module=?) AND (? IS NULL OR tr.target=?) AND rtrim(tr.observed_at,'Z') BETWEEN rtrim(?,'Z') AND rtrim(?,'Z')`
     // Go: anchor = time.Unix(0,0).UTC().Truncate(bucket).Unix() = 0，
     // seconds = int64(bucket / time.Second)。用 BigInt 绑定，让 SQLite 走整数除法
     // （node:sqlite 把 JS number 绑定为 REAL，会丢失分桶截断）。
@@ -1290,12 +1316,12 @@ FROM (
     const rows = this.db
       .prepare(
         `WITH window AS (
-		SELECT tr.*, ((unixepoch(tr.observed_at)-?)/?)*?+? AS bucket_start
+		SELECT tr.*, ((unixepoch(substr(tr.observed_at,1,19))-?)/?)*?+? AS bucket_start
 		FROM target_results tr WHERE ${where}
 	), ranked AS (
 		SELECT *, row_number() OVER (PARTITION BY bucket_start ORDER BY
 			CASE status WHEN 'fail' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END DESC,
-			observed_at DESC,run_id DESC,module,target) AS position
+			rtrim(observed_at,'Z') DESC,run_id DESC,module,target) AS position
 		FROM window
 	), totals AS (
 		SELECT bucket_start,count(*) AS count,sum(status='ok') AS ok,

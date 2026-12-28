@@ -17,9 +17,9 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CheckBinding, Edge, Inventory, InventoryNode, Service } from '../types.js'
+import type { CheckBinding, ConfigValidationIssue, Edge, Inventory, InventoryNode, Service } from '../types.js'
 import { parseInventoryText } from './inventory.js'
-import { inspectionRuntime, type Renderer } from '../registry/runtime.js'
+import { inspectionRuntime, SOURCE_PATTERN, type Renderer } from '../registry/runtime.js'
 
 export type { Renderer }
 
@@ -172,7 +172,8 @@ function resolveTargets(
   renderer: Renderer,
   nodes: Map<string, GenerationNode>,
   services: Map<string, Service>,
-  edges: Edge[]
+  edges: Edge[],
+  issues?: ConfigValidationIssue[]
 ): TargetRecord[] {
   const parents = new Map<string, string>()
   if (renderer === 'kubectl_context_v1') {
@@ -189,6 +190,13 @@ function resolveTargets(
   for (const id of binding.targets) {
     const node = nodes.get(id)
     const service = services.get(id)
+    function report(field: string, code: string, message: string): void {
+      if (!issues) throw new InventoryGenError(message)
+      const collection = node ? nodes : services
+      const resource = node ? 'node' : 'service'
+      const index = Array.from(collection.keys()).indexOf(id)
+      issues.push({ code, path: `${resource}s[${index}].${field}`, resource: `${resource}/${id}`, message })
+    }
     const record: TargetRecord = { id, identity: '', display: '', address: '', url: '', context: '' }
     switch (renderer) {
       case 'scrutiny_instances_v1': {
@@ -197,7 +205,7 @@ function resolveTargets(
         record.display = service.name
         record.url = serviceURL(service)
         if (record.url === '') {
-          throw new InventoryGenError(`module ${binding.module} 的目标 ${id} 没有有效的 HTTP(S) endpoint`)
+          report('endpoints', 'endpoint.http', `module ${binding.module} 的目标 ${id} 没有有效的 HTTP(S) endpoint`)
         }
         break
       }
@@ -212,18 +220,22 @@ function resolveTargets(
         if (access !== undefined && access !== null) {
           const value = access.value ?? ''
           if (value === '') {
-            throw new InventoryGenError(`module ${binding.module} 的目标 ${id} 的 access 值为空`)
+            report('access.value', 'access.empty', `module ${binding.module} 的目标 ${id} 的 access 值为空`)
           }
           record.identity = value
           const expectedKind = accessKind(renderer)
           if ((access.kind ?? '') !== expectedKind) {
-            throw new InventoryGenError(
+            report('access.kind', 'access.kind',
               `module ${binding.module} 的目标 ${id} 的 access kind "${access.kind ?? ''}"，期望 "${expectedKind}"`
             )
           }
         }
+        // 加载器将 conf 首列逐项与绑定 ID 比对，不能生成加载阶段必定拒绝的身份。
+        if (record.identity && record.identity !== id) {
+          report('access.value', 'access.mismatch', `目标 ${id} 的 access.value 必须与 v3 目标 ID 一致`)
+        }
         if (renderer === 'tplink_hosts_v1' && (record.address ?? '').trim() === '') {
-          throw new InventoryGenError(`module ${binding.module} 的目标 ${id} 的管理地址为空`)
+          report('address', 'address.empty', `module ${binding.module} 的目标 ${id} 的管理地址为空`)
         }
         const parentID = parents.get(id)
         if (parentID !== undefined && parentID !== '') {
@@ -241,8 +253,10 @@ function resolveTargets(
       default:
         throw new InventoryGenError(`module ${binding.module} 的 renderer "${renderer}" 不受支持`)
     }
-    if (record.identity.trim() === '') {
-      throw new InventoryGenError(`module ${binding.module} 的目标 ${id} 的身份为空`)
+    if (renderer === 'ssh_hosts_v1' || renderer === 'kubectl_context_v1') {
+      if (!SOURCE_PATTERN.test(id)) report('id', 'access.identity', `目标 ${id} 需要合法的 SSH alias 或 kubectl 名称`)
+    } else if (!id.trim() || id.startsWith('#') || id.includes('\t') || id.includes('\n') || id.includes('\r')) {
+      report('id', 'access.identity', `module ${binding.module} 的目标 ${id} 的身份无效`)
     }
     records.push(record)
   }
@@ -305,6 +319,17 @@ function validateRendered(renderer: Renderer, module: string, content: string, r
 /* 生成计划                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** 预览与文件生成复用访问方式解析。目标先保留结构，禁止靠重新解析显示列推断真实连接。 */
+export function resolveInspections(inventory: Inventory, issues?: ConfigValidationIssue[]) {
+  const nodes = new Map((inventory.nodes ?? []).map(node => [node.id, node]))
+  const services = new Map((inventory.services ?? []).map(service => [service.id, service]))
+  return (inventory.checks ?? []).map(binding => {
+    const renderer = rendererFor(binding)
+    const records = resolveTargets(binding, renderer, nodes, services, inventory.edges ?? [], issues)
+    return { binding, renderer, records }
+  })
+}
+
 /** 与 Go `Build` 一致：读取 `inventory.yaml` 原始字节作为摘要，按绑定顺序渲染。 */
 function renderFiles(inventory: Inventory, repoRoot: string, inventoryText?: string): GeneratedFile[] {
   let source: Buffer
@@ -318,16 +343,9 @@ function renderFiles(inventory: Inventory, repoRoot: string, inventoryText?: str
     }
   }
   const sourceDigest = sha256Hex(source)
-  const nodes = new Map<string, GenerationNode>()
-  for (const node of (inventory.nodes ?? []) as GenerationNode[]) nodes.set(node.id, node)
-  const services = new Map<string, Service>()
-  for (const service of inventory.services ?? []) services.set(service.id, service)
-
   const files: GeneratedFile[] = []
-  for (const binding of inventory.checks ?? []) {
-    const renderer = rendererFor(binding)
+  for (const { binding, renderer, records } of resolveInspections(inventory)) {
     validateConfPath(repoRoot, binding.module, binding.conf)
-    const records = resolveTargets(binding, renderer, nodes, services, inventory.edges ?? [])
     const content = render(renderer, binding.module, sourceDigest, records)
     validateRendered(renderer, binding.module, content, records)
     files.push({ path: binding.conf, renderer, sha256: sha256Hex(content), content })

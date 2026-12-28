@@ -1,636 +1,369 @@
 import * as React from 'react'
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Group,
-  MultiSelect,
-  NumberInput,
-  Paper,
-  SegmentedControl,
-  Select,
-  Textarea,
-  TextInput,
-  Tooltip
-} from '@mantine/core'
-import {
-  IconAlertTriangle,
-  IconDeviceFloppy,
-  IconPlus,
-  IconRefresh,
-  IconRotate,
-  IconSparkles,
-  IconTrash
-} from '@tabler/icons-react'
-import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
-import {
-  CONFIG_SECTIONS,
-  COVERAGE_FIELDS,
-  protectionFields,
-  switchProvider,
-  SELECTOR_SOURCES,
-  appendAt,
-  appendSelectorLabel,
-  canSave,
-  fieldInputValue,
-  formatList,
-  generatedFileCount,
-  issueSection,
-  issuesBySection,
-  modelFromYaml,
-  nestedFields,
-  optionValues,
-  parseList,
-  removeAt,
-  removeSelectorLabel,
-  sectionLabel,
-  sectionById,
-  selectorEntries,
-  tableFields,
-  updateAt,
-  updateField,
-  updateSelectorLabel,
-  updateSelectorValue,
-  validationSummary,
-  yamlFromModel
-} from '../config-model.js'
+import { Alert, Badge, Button, Group, Paper, Textarea } from '@mantine/core'
+import { IconArrowBackUp, IconArrowForwardUp, IconRefresh } from '@tabler/icons-react'
+import { WorkspaceHead } from './shared.jsx'
+import { ConfigWorkspace } from './ConfigWorkspace.jsx'
+import { canSave, validationSummary } from '../config-model.js'
+import { lineChanges, patchDraft, readDraft } from '../config-document.js'
 
 const VALIDATE_DEBOUNCE_MS = 400
+const shortVersion = version => version?.replace(/^inventory-v\d+-sha256-/, '').slice(0, 12)
+const labels = { targets: '巡检目标', jobs: '数据保护', selectors: '查询范围', resources: '设备与关系', files: '目标清单' }
+const kinds = { added: '新增', removed: '移除', changed: '修改', connection: '连接变化', role: '角色变化', order: '顺序变化', display: '说明变化' }
 
-/** 当前值不在候选里时仍要显示（例如引用了已被删除的站点），否则用户看不到也无法修正。 */
-function withCurrent(options, value) {
-  const current = Array.isArray(value) ? value : typeof value === 'string' && value !== '' ? [value] : []
-  const missing = current.filter((item) => typeof item === 'string' && item !== '' && !options.includes(item))
-  return [...missing, ...options]
-}
-
-/** 逗号分隔字段需要保留输入过程中的原文（例如刚敲下的分隔逗号）。 */
-function ListField({ label, value, placeholder, onChange }) {
-  const [text, setText] = React.useState(formatList(value))
-  const [editing, setEditing] = React.useState(false)
-  React.useEffect(() => { if (!editing) setText(formatList(value)) }, [value, editing])
-  return <TextInput
-    size="xs"
-    aria-label={label}
-    placeholder={placeholder}
-    value={text}
-    onFocus={() => setEditing(true)}
-    onBlur={() => { setEditing(false); setText(formatList(value)) }}
-    onChange={(event) => { setText(event.currentTarget.value); onChange(parseList(event.currentTarget.value)) }}
-  />
-}
-
-function FieldControl({ field, value, model, label, onChange }) {
-  if (field.kind === 'select') {
-    const options = field.options ?? optionValues(model, field.optionSource)
-    return <Select
-      size="xs"
-      aria-label={label}
-      placeholder={options.length ? '选择' : '暂无可选项'}
-      data={withCurrent([...new Set(options)], value)}
-      value={typeof value === 'string' && value !== '' ? value : null}
-      onChange={(next) => onChange(next || '')}
-      searchable
-      allowDeselect={false}
-      nothingFoundMessage="没有匹配项"
-    />
-  }
-  if (field.kind === 'multi') {
-    const options = optionValues(model, field.optionSource)
-    const selected = Array.isArray(value) ? value : []
-    return <MultiSelect
-      size="xs"
-      aria-label={label}
-      placeholder={!options.length ? '暂无可选项' : selected.length ? undefined : (field.placeholder || '选择')}
-      data={withCurrent(options, value)}
-      value={Array.isArray(value) ? value : []}
-      onChange={onChange}
-      searchable
-      clearable
-      nothingFoundMessage="没有匹配项"
-    />
-  }
-  if (field.kind === 'number') {
-    return <NumberInput
-      size="xs"
-      aria-label={label}
-      value={typeof value === 'number' ? value : ''}
-      onChange={(next) => onChange(fieldInputValue(field, next))}
-      min={field.min}
-      max={field.max}
-      allowDecimal={false}
-      hideControls
-    />
-  }
-  if (field.kind === 'list') return <ListField label={label} value={value} placeholder={field.placeholder} onChange={onChange} />
-  return <TextInput
-    size="xs"
-    aria-label={label}
-    placeholder={field.placeholder}
-    value={value === undefined || value === null ? '' : String(value)}
-    onChange={(event) => onChange(event.currentTarget.value)}
-  />
-}
-
-/** 可观测性 selector：每个 selector 是一组「标签 = 值」，保持多标签语义。 */
-function SelectorSource({ sourceLabel, selectors, labelPrefix, onChange }) {
-  const list = Array.isArray(selectors) ? selectors : []
-  return <div className="nw-config-selector-source">
-    <div className="nw-config-nested-head">
-      <strong>{sourceLabel}</strong>
-      <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} aria-label={`新增 ${labelPrefix} ${sourceLabel} selector`} onClick={() => onChange([...list, { '': '' }])}>selector</Button>
-    </div>
-    {!list.length && <p className="nw-config-hint">未登记 selector；不会按地址自动猜测。</p>}
-    {list.map((selector, selectorIndex) => <div className="nw-config-selector" key={selectorIndex}>
-      <div className="nw-config-selector-head">
-        <span>selector {selectorIndex + 1}</span>
-        <Tooltip label="删除该 selector">
-          <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`删除 ${labelPrefix} ${sourceLabel} selector ${selectorIndex + 1}`} onClick={() => onChange(removeAt(list, [], selectorIndex))}><IconTrash size={14} /></ActionIcon>
-        </Tooltip>
-      </div>
-      <div className="nw-config-pairs">
-        {selectorEntries(selector).map(([name, current], labelIndex) => <div className="nw-config-pair" key={labelIndex}>
-          <TextInput
-            size="xs"
-            aria-label={`${labelPrefix} ${sourceLabel} selector ${selectorIndex + 1} 标签 ${labelIndex + 1}`}
-            placeholder="label"
-            value={name}
-            onChange={(event) => onChange(updateSelectorLabel(list, selectorIndex, labelIndex, event.currentTarget.value))}
-          />
-          <TextInput
-            size="xs"
-            aria-label={`${labelPrefix} ${sourceLabel} selector ${selectorIndex + 1} 值 ${labelIndex + 1}`}
-            placeholder="value"
-            value={current}
-            onChange={(event) => onChange(updateSelectorValue(list, selectorIndex, labelIndex, event.currentTarget.value))}
-          />
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            aria-label={`删除 ${labelPrefix} ${sourceLabel} selector ${selectorIndex + 1} 标签 ${labelIndex + 1}`}
-            onClick={() => onChange(removeSelectorLabel(list, selectorIndex, labelIndex))}
-          ><IconTrash size={13} /></ActionIcon>
-        </div>)}
-        {!selectorEntries(selector).length && <p className="nw-config-hint">该 selector 没有标签，补一个「标签 = 值」。</p>}
-        <Button size="compact-xs" variant="subtle" aria-label={`为 ${labelPrefix} ${sourceLabel} selector ${selectorIndex + 1} 增加标签`} onClick={() => onChange(appendSelectorLabel(list, selectorIndex))}>+ 标签</Button>
-      </div>
-    </div>)}
-  </div>
-}
-
-function ObservabilityEditor({ value, labelPrefix, onChange }) {
-  const observability = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-  return <details className="nw-config-nested">
-    <summary>可观测性 selector（Prometheus / Loki）</summary>
-    <div className="nw-config-selector-sources">
-      {SELECTOR_SOURCES.map((source) => <SelectorSource
-        key={source.id}
-        sourceLabel={source.label}
-        labelPrefix={labelPrefix}
-        selectors={observability[source.id]?.selectors}
-        onChange={(selectors) => onChange({ ...observability, [source.id]: { ...(observability[source.id] || {}), selectors } })}
-      />)}
-    </div>
+function Changes({ original, draft }) {
+  return <details className="nw-config-diff"><summary>查看 YAML 差异</summary>
+    <pre>{lineChanges(original, draft) || '原文一致'}</pre>
   </details>
 }
 
-/** 嵌套数组字段（服务端点）：一行一个对象，可增删。 */
-function RowsEditor({ field, rows, model, labelPrefix, onChange }) {
-  const list = Array.isArray(rows) ? rows : []
-  return <div className="nw-config-nested-rows">
-    <div className="nw-config-nested-head">
-      <strong>{field.label}</strong>
-      <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={12} />} aria-label={`新增 ${labelPrefix} ${field.singular}`} onClick={() => onChange([...list, field.createRow()])}>添加{field.singular}</Button>
-    </div>
-    {!list.length && <p className="nw-config-hint">未登记{field.singular}。</p>}
-    {list.map((row, index) => <div className="nw-config-pair" key={index}>
-      {field.fields.map((sub) => <FieldControl
-        key={sub.key}
-        field={sub}
-        value={row?.[sub.key]}
-        model={model}
-        label={`${labelPrefix} ${field.singular} ${index + 1} ${sub.label}`}
-        onChange={(next) => onChange(updateAt(list, [index, sub.key], next))}
-      />)}
-      <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`删除 ${labelPrefix} ${field.singular} ${index + 1}`} onClick={() => onChange(removeAt(list, [], index))}><IconTrash size={13} /></ActionIcon>
-    </div>)}
-  </div>
+function Review({ validation, acknowledged, onToggle, original, draft, onBack, onSave, busy }) {
+  const { impact, reviewKeys } = validation
+  const ready = reviewKeys.every(key => acknowledged.includes(key))
+  const changedConnections = impact.targets.filter(item => ['added', 'removed', 'connection', 'role'].includes(item.kind))
+  return <section className="nw-review" aria-label="变更预览">
+    <h2>查看变更</h2>
+    <p>巡检连接变化 {changedConnections.length} 项 · 数据保护变化 {impact.jobs.length} 项 · 本次校验未连接设备</p>
+    <p>生成清单 {validation.files.length} 份 · 数据变化 {impact.files.length} 份 · 停用 {impact.files.filter(item => item.kind === 'removed').length} 份</p>
+    {!validation.changed && <p>仅文本变化，保留当前配置版本。</p>}
+    {Object.entries(labels).map(([group, title]) => {
+      const rows = impact[group]
+      if (!rows.length) return null
+      return <div key={group}>
+        <h3>{title} · {rows.length}</h3>
+        {rows.map((item, index) => <div key={index} className="nw-change">
+          <span><b>{kinds[item.kind] || item.kind}</b> {item.key} <small>{item.fields.join(' · ')}</small></span>
+          {item.before != null && <code>− {item.before}</code>}
+          {item.after != null && <code>+ {item.after}</code>}
+        </div>)}
+      </div>
+    })}
+    <Changes original={original} draft={draft} />
+    {validation.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+    {reviewKeys.map(key => {
+      const item = Object.values(impact).flat().find(item => item.reviewKey === key)
+      return <label key={key}><input type="checkbox" checked={acknowledged.includes(key)} onChange={() => onToggle(key)} />
+        已核对 {item ? (kinds[item.kind] || item.kind) + ' · ' + item.key : key}
+      </label>
+    })}
+    <Group><Button variant="default" onClick={onBack}>返回编辑</Button>
+      <Button className="nw-primary" disabled={!ready || busy} onClick={onSave}>应用变更</Button></Group>
+  </section>
 }
 
-function ProtectionJobEditor({ job, index, model, forms, onChange, onRemove }) {
-  const form = forms.find(item => item.id === job.provider)
-  const prefix = '保护任务 ' + (index + 1)
-  const fields = protectionFields(model, forms, form)
-  const initialOpen = React.useRef(!job.provider)
-  function edit(field, next) {
-    if (field.key !== 'provider') return onChange({ ...job, [field.key]: next })
-    const selected = forms.find(item => item.id === next)
-    if (!selected || next === job.provider) return
-    const updated = switchProvider(job, selected)
-    const removed = Object.keys(job.params ?? {}).filter(key => !Object.hasOwn(updated.params ?? {}, key))
-    if (removed.length && !window.confirm('切换 Provider 将从草稿中移除参数 ' + removed.join('、') + '。继续？')) return
-    onChange(updated)
+function download(text) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/yaml;charset=utf-8' }))
+  link.download = 'inventory.yaml'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+function historyGroups(entries) {
+  const groups = []
+  for (const entry of entries) {
+    const last = groups.at(-1)
+    if (last && entry.newVersion === last[0].newVersion && entry.oldVersion === entry.newVersion) last.push(entry)
+    else groups.push([entry])
   }
-  return <details className="nw-config-job" open={initialOpen.current}>
-    <summary>
-      <strong>{job.name || job.jobId || '新保护任务'}</strong>
-      <span>{job.provider}</span>
-      {job.source && <span>{job.source} → {job.target}</span>}
-    </summary>
-    <div className="nw-config-job-body">
-      <div className="nw-config-fields">
-        {fields.map(field => <div key={field.key}>
-          <span>{field.label}</span>
-          <FieldControl field={field} model={model} label={prefix + ' ' + field.label}
-            value={job[field.key]} onChange={next => edit(field, next)} />
-        </div>)}
-      </div>
-      {form?.params.length > 0 && <div className="nw-config-fields nw-provider-fields">
-        {form.params.map(field => <div key={field.key}>
-          <span>{field.label}</span>
-          <FieldControl field={field} label={prefix + ' ' + field.label} value={job.params?.[field.key]}
-            onChange={next => onChange(updateAt(job, ['params', field.key], next))} />
-        </div>)}
-      </div>}
-      {form && <small>覆盖对象数量{form.minObjects === form.maxObjects ? '固定为 ' + form.minObjects :
-        '至少 ' + form.minObjects + (form.maxObjects == null ? '' : '，最多 ' + form.maxObjects)}</small>}
-      {COVERAGE_FIELDS.map(field => <RowsEditor key={field.key} field={field} model={model}
-        rows={job[field.key]} labelPrefix={prefix} onChange={next => edit(field, next)} />)}
-      <Button size="compact-xs" color="red" variant="subtle" aria-label={'删除第 ' + (index + 1) + ' 个保护任务'}
-        onClick={onRemove}>删除任务</Button>
-    </div>
-  </details>
+  return groups
 }
 
-function SectionPanel({ section, rows, model, issueCount, onEdit, forms }) {
-  const columns = tableFields(section)
-  const nested = nestedFields(section)
-  return <Paper component="section" className="nw-config-section" radius="lg">
-    <header className="nw-config-section-head">
-      <div>
-        <h2>{section.label}</h2>
-        <small>{rows.length} 条</small>
-        {issueCount > 0 && <Badge size="xs" color="red" variant="light">{issueCount} 个校验问题</Badge>}
-      </div>
-      <Button size="compact-sm" variant="default" leftSection={<IconPlus size={14} />} aria-label={`新增${section.singular}`} onClick={() => onEdit(appendAt(model, [section.id], section.createRow()))}>新增{section.singular}</Button>
-    </header>
-    <p className="nw-config-hint">{section.hint}</p>
-    {!rows.length
-      ? <Empty title={`还没有${section.singular}`}>可通过右上角的新增按钮添加{section.singular}。</Empty>
-      : section.id === 'protectionJobs'
-        ? rows.map((job, index) => <ProtectionJobEditor key={index} job={job ?? {}} index={index}
-            model={model} forms={forms}
-            onChange={next => onEdit(updateAt(model, [section.id, index], next))}
-            onRemove={() => onEdit(removeAt(model, [section.id], index))} />)
-        : <div className="nw-config-table-wrap">
-        <table className="nw-config-table" aria-label={`${section.label}表单`}>
-          <thead><tr>
-            {columns.map((field) => <th key={field.key} scope="col">{field.label}</th>)}
-            <th scope="col" className="nw-config-actions-head">操作</th>
-          </tr></thead>
-          <tbody>
-            {rows.map((row, index) => <React.Fragment key={index}>
-              <tr>
-                {columns.map((field) => <td key={field.key} data-field={field.key} data-label={field.label}>
-                  <FieldControl
-                    field={field}
-                    value={row?.[field.key]}
-                    model={model}
-                    label={`${section.singular} ${index + 1} ${field.label}`}
-                    onChange={(value) => onEdit(updateField(model, section.id, index, field.key, value))}
-                  />
-                </td>)}
-                <td className="nw-config-actions">
-                  <Tooltip label={`删除第 ${index + 1} 个${section.singular}`}>
-                    <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`删除第 ${index + 1} 个${section.singular}`} onClick={() => onEdit(removeAt(model, [section.id], index))}><IconTrash size={14} /></ActionIcon>
-                  </Tooltip>
-                </td>
-              </tr>
-              {nested.map((field) => <tr className="nw-config-nested-row" key={field.key}>
-                <td colSpan={columns.length + 1}>
-                  {field.kind === 'selectors'
-                    ? <ObservabilityEditor value={row?.[field.key]} labelPrefix={`${section.singular} ${index + 1}`} onChange={(value) => onEdit(updateField(model, section.id, index, field.key, value))} />
-                    : <RowsEditor field={field} rows={row?.[field.key]} model={model} labelPrefix={`${section.singular} ${index + 1}`} onChange={(value) => onEdit(updateField(model, section.id, index, field.key, value))} />}
-                </td>
-              </tr>)}
-            </React.Fragment>)}
-          </tbody>
-        </table>
-      </div>}
-  </Paper>
-}
-
-function PageHead({ demoMode, busy, canWrite, onReload, onReset, onSave }) {
-  return <WorkspaceHead title="巡检配置">
+function Advanced({ text, onChange, snapshot, config, replace, onAiDraft, aiText, setAiText, showError, onNotice, inputRef }) {
+  const [history, setHistory] = React.useState(null)
+  const [comparison, setComparison] = React.useState(null)
+  const [busy, setBusy] = React.useState(false)
+  async function action(load) {
+    setBusy(true)
+    try { await load() }
+    catch (error) { showError(error.message) }
+    finally { setBusy(false) }
+  }
+  function loadHistory(before) {
+    void action(async () => {
+      const result = await config.history(before)
+      setHistory({ ...result, entries: before ? [...history.entries, ...result.entries] : result.entries })
+    })
+  }
+  function inspect(request) {
+    void action(async () => setComparison(await config.draft(request)))
+  }
+  return <div className="nw-advanced">
+    <textarea ref={inputRef} aria-label="inventory.yaml 文本" value={text} spellCheck={false}
+      onChange={event => onChange(text.includes('\r\n') ? event.currentTarget.value.replaceAll('\n', '\r\n') : event.currentTarget.value)} />
     <Group gap="xs">
-      <Button variant="default" size="sm" leftSection={<IconRefresh size={15} />} onClick={onReload} disabled={demoMode || busy !== null}>重新读取</Button>
-      <Button variant="default" size="sm" leftSection={<IconRotate size={15} />} onClick={onReset} disabled={demoMode || busy !== null}>恢复默认</Button>
-      <Button className="nw-primary" size="sm" leftSection={<IconDeviceFloppy size={15} />} onClick={onSave} loading={busy === 'save'} disabled={!canWrite || busy !== null}>保存配置</Button>
+      <Button size="xs" variant="default" onClick={() => download(text)}>导出草稿</Button>
+      <Button size="xs" variant="default" onClick={() => download(snapshot.yaml)}>导出工作区原文</Button>
+      <Button size="xs" variant="default" disabled={busy} onClick={() => loadHistory()}>变更历史</Button>
+      <Button size="xs" variant="default" disabled={busy} onClick={() => inspect({ kind: 'template' })}>载入插件示例</Button>
     </Group>
-  </WorkspaceHead>
+    <label>导入或对比本地清单 <input type="file" accept=".yaml,.yml" disabled={busy} onChange={event => {
+      const file = event.target.files?.[0]
+      event.target.value = ''
+      if (file) void action(async () => setComparison({ kind: 'file', yaml: await file.text(), warnings: [] }))
+    }} /></label>
+    {history && <section className="nw-versions"><h3>变更历史</h3>
+      {history.entries.length === 0 && <p>没有保留的发布记录</p>}
+      {historyGroups(history.entries).map(([entry, ...restarts]) => <div key={entry.sequence}>
+        <span>#{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()} · {shortVersion(entry.newVersion)}</span>
+        {restarts.length > 0 && <details><summary>同版本重载 {restarts.length} 次</summary>
+          {restarts.map(item => <p key={item.sequence}>#{item.sequence} · {new Date(item.occurredAt).toLocaleString()}</p>)}
+        </details>}
+        <Button size="compact-xs" variant="default" disabled={busy || !entry.restorable}
+          onClick={() => inspect({ kind: 'version', version: entry.newVersion })}>{entry.restorable ? '比较版本' : '快照不可用'}</Button>
+      </div>)}
+      {history.nextBeforeSequence != null && <Button variant="subtle" onClick={() => loadHistory(history.nextBeforeSequence)}>更早记录</Button>}
+    </section>}
+    {comparison && <section className="nw-compare">
+      <h3>{{ version: '历史版本', template: '插件示例', file: '本地文件' }[comparison.kind]} {shortVersion(comparison.version)}</h3>
+      {comparison.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+      <Changes original={snapshot.yaml} draft={comparison.yaml} />
+      <Group><Button variant="default" onClick={() => setComparison(null)}>取消比较</Button>
+        <Button onClick={() => { if (replace(comparison.yaml)) setComparison(null) }}>载入草稿</Button></Group>
+    </section>}
+    <details><summary>AI 生成草稿 · 只读 Agent</summary>
+      <p>会话会带上当前 YAML。发送前可在对话里检查，生成后复制回此处校验。</p>
+      <Textarea aria-label="巡检配置变更描述" value={aiText} onChange={event => setAiText(event.currentTarget.value)} />
+      <Button size="xs" disabled={busy || !onAiDraft || !aiText.trim()} onClick={() => void action(async () => {
+        await onAiDraft(aiText.trim(), text)
+        onNotice('已打开草稿会话，尚未写入配置。')
+      })}>生成草稿</Button>
+    </details>
+  </div>
 }
 
-/**
- * 配置页的纯展示视图：只消费 `state` 与 `actions`，不持有状态、不调用 API。
- * 容器 `ConfigEditor` 负责读取/校验/保存；这里集中表单、高级 YAML 与 AI 草稿区域。
- */
-export function ConfigEditorBody({ state, actions, demoMode = false, onAiDraft }) {
-  const { snapshot, model, yamlText, dirty, tab, validation, validating, notice, loadError, busy, aiText, aiBusy } = state
-  const [sectionId, setSectionId] = React.useState(CONFIG_SECTIONS[0].id)
-  const section = sectionById(sectionId)
+export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, target, evidence, onInspect, onBack, onApplied, onRun, activeRun, onProtection }) {
+  const [snapshot, setSnapshot] = React.useState(null)
+  const [recoveryPath, setRecoveryPath] = React.useState(null)
+  const [yamlText, setText] = React.useState('')
+  const [tab, setTab] = React.useState('form')
+  const [focus, setFocus] = React.useState(null)
+  const [aiText, setAiText] = React.useState('')
+  const [validation, setValidation] = React.useState(null)
+  const [review, setReview] = React.useState(false)
+  const [acknowledged, setAcknowledged] = React.useState([])
+  const [busy, setBusy] = React.useState(false)
+  const [notice, setNotice] = React.useState(null)
+  const [applied, setApplied] = React.useState(null)
+  const [wizardOpen, setWizardOpen] = React.useState(false)
+  const [conflict, setConflict] = React.useState(null)
+  const undo = React.useRef([])
+  const redo = React.useRef([])
+  const input = React.useRef(null)
+  const lastParsed = React.useRef(null)
+  const seq = React.useRef(0)
+  const dirty = Boolean(snapshot && yamlText !== snapshot.yaml)
+  const draft = React.useMemo(() => {
+    try { return readDraft(yamlText) } catch { return null }
+  }, [yamlText])
+  const showError = text => setNotice({ text, color: 'red' })
+  const inform = text => setNotice({ text, color: 'green' })
+  const clearFocus = React.useCallback(() => setFocus(null), [])
+  React.useEffect(() => { onDraftChange(dirty || wizardOpen || Boolean(aiText.trim())) }, [dirty, aiText, wizardOpen, onDraftChange])
+  React.useEffect(() => {
+    if (target) {
+      const [type, id, tab] = target.split('/')
+      setFocus({ resource: type + '/' + id, tab })
+      setTab('form')
+      setReview(false)
+    }
+  }, [target])
+  React.useEffect(() => { if (draft) lastParsed.current = yamlText }, [draft, yamlText])
+
+  function invalidate() {
+    seq.current++
+    setValidation(null)
+    setAcknowledged([])
+    setReview(false)
+    setNotice(null)
+    setConflict(null)
+  }
+  function change(text, history = true) {
+    if (text === yamlText) return
+    if (history) {
+      undo.current.push(yamlText)
+      if (undo.current.length > 100) undo.current.shift()
+      redo.current = []
+    }
+    invalidate()
+    setText(text)
+  }
+  function applySnapshot(value) {
+    invalidate()
+    setSnapshot(value)
+    setText(value.yaml)
+    undo.current = []
+    redo.current = []
+    lastParsed.current = null
+    try { lastParsed.current = readDraft(value.yaml) && value.yaml }
+    catch { setTab('yaml') }
+  }
+  async function load() {
+    if (dirty && !window.confirm('重新读取将放弃当前草稿，继续？')) return
+    setBusy(true)
+    try { applySnapshot(await config.read()); setApplied(null) }
+    catch (error) {
+      showError(error.message)
+      if (!snapshot) {
+        try { setRecoveryPath((await config.status()).inventoryPath) }
+        catch (statusError) { showError(error.message + ' · ' + statusError.message) }
+      }
+    } finally { setBusy(false) }
+  }
+  React.useEffect(() => { if (!demoMode) void load() }, [config, demoMode])
+  React.useEffect(() => {
+    if (!snapshot || demoMode) return
+    const current = ++seq.current
+    const timer = setTimeout(async () => {
+      try {
+        const result = await config.validate(yamlText)
+        if (current !== seq.current) return
+        setValidation(result)
+        if (result.baseVersion !== snapshot.version || result.baseSourceDigest !== snapshot.sourceDigest) {
+          const disk = await config.read()
+          if (current === seq.current) setConflict(disk)
+        }
+      } catch (error) {
+        if (current === seq.current) setValidation({ ok: false, issues: [{ message: error.message }] })
+      }
+    }, VALIDATE_DEBOUNCE_MS)
+    return () => { clearTimeout(timer); seq.current++ }
+  }, [config, snapshot, yamlText, demoMode])
+
+  function edit(next) {
+    try { change(patchDraft(yamlText, draft, next)) }
+    catch (error) { showError(error.message + '。草稿原文未覆盖。'); setTab('yaml') }
+  }
+  async function save() {
+    if (!canSave(validation) || !review || busy || conflict) return
+    setBusy(true)
+    try {
+      const result = await config.save(yamlText, { baseVersion: snapshot.version, baseSourceDigest: snapshot.sourceDigest, acknowledged })
+      const { targets, jobs } = validation.impact
+      setApplied({ version: result.version, targets: targets.filter(row => ['added', 'connection', 'role'].includes(row.kind)), jobs })
+      setReview(false)
+      onApplied()
+      try {
+        applySnapshot(await config.read())
+        inform('已应用配置 ' + shortVersion(result.version) + (result.warnings.length ? ' · ' + result.warnings.join(' · ') : ''))
+      } catch (error) {
+        applySnapshot({ ...snapshot, yaml: yamlText, version: result.version, digest: result.digest, sourceDigest: result.sourceDigest, state: 'active', error: null })
+        showError('配置已应用，界面刷新失败，请重新读取。' + error.message)
+      }
+    } catch (error) {
+      setReview(false)
+      showError(error.message)
+      try {
+        const disk = await config.read()
+        if (disk.state !== snapshot.state || disk.version !== snapshot.version || disk.sourceDigest !== snapshot.sourceDigest) setConflict(disk)
+      } catch (readError) { showError(error.message + ' · 重新读取失败 ' + readError.message) }
+    } finally { setBusy(false) }
+  }
+
+  function locate(issue) {
+    if (draft && issue.path && tab === 'form') { setFocus({ path: issue.path, resource: issue.resource }); return }
+    setTab('yaml')
+    requestAnimationFrame(() => {
+      const el = input.current
+      if (!el) return
+      const lines = el.value.split('\n')
+      const offset = lines.slice(0, (issue.line || 1) - 1).reduce((sum, line) => sum + line.length + 1, 0) + (issue.column || 1) - 1
+      el.focus()
+      el.setSelectionRange(offset, offset)
+      el.scrollTop = Math.max(0, ((issue.line || 1) - 4) * 20)
+    })
+  }
+
+  if (demoMode) return <div className="nw-page nw-config-page"><WorkspaceHead title="巡检配置" />
+    <Alert color="yellow">DEMO 模式不支持修改配置</Alert></div>
+  if (!snapshot) return <div className="nw-page nw-config-page">
+    <WorkspaceHead title="巡检配置" />
+    {notice ? <Alert color="red">{notice.text}
+      <p>请先从引擎设置核对工作区路径。若没有可用快照，退出宿主并备份工作区和数据库，用已核对的 v3 清单修复 inventory.yaml，再重新打开宿主。</p>
+      {recoveryPath && <code>{recoveryPath}</code>}
+      <Button onClick={load}>重试</Button></Alert> : '正在读取配置…'}
+  </div>
   const summary = validationSummary(validation)
-  const grouped = issuesBySection(validation?.issues)
-  const issues = Array.isArray(validation?.issues) ? validation.issues : []
-  const warnings = Array.isArray(validation?.warnings) ? validation.warnings : []
-  return <div className="nw-page nw-config-page">
-    <PageHead demoMode={demoMode} busy={busy} canWrite={dirty && !validating && canSave(validation)} onReload={actions.reload} onReset={actions.reset} onSave={actions.save} />
-    <div className="nw-config-status" role="status" aria-live="polite">
-      <Badge color={summary.tone} variant="light">{validating ? '校验中…' : summary.label}</Badge>
-      {dirty && <Badge color="yellow" variant="light">未保存</Badge>}
-      {!validating && validation?.changed && <span>{summary.detail}</span>}
+  const needsReview = review && validation?.impact
+  return <div className="nw-page nw-config-page" aria-busy={busy}>
+    <WorkspaceHead title="巡检配置">
+      <Group gap="xs" className="nw-editor-actions">
+        {target?.startsWith('node/') && <Button size="xs" variant="subtle" onClick={onBack}>返回设备</Button>}
+        {!needsReview && <>
+          <Button size="xs" variant="default" disabled={busy || wizardOpen || !undo.current.length}
+            leftSection={<IconArrowBackUp size={14} />} onClick={() => { redo.current.push(yamlText); change(undo.current.pop(), false) }}>撤销</Button>
+          <Button size="xs" variant="default" disabled={busy || wizardOpen || !redo.current.length}
+            leftSection={<IconArrowForwardUp size={14} />} onClick={() => { undo.current.push(yamlText); change(redo.current.pop(), false) }}>重做</Button>
+          <Button size="xs" variant="default" leftSection={<IconRefresh size={14} />} onClick={load} disabled={busy || wizardOpen}>重新读取</Button>
+          <Button size="xs" className="nw-primary" onClick={() => setReview(true)}
+            disabled={busy || wizardOpen || !canSave(validation) || Boolean(conflict)}>查看变更</Button>
+        </>}
+      </Group>
+    </WorkspaceHead>
+    <div className="nw-config-status" role="status">
+      <Badge color={summary.tone} variant="light">{validation ? summary.label : '校验中…'}</Badge>
+      {wizardOpen ? <span>请先完成或取消当前操作</span> : dirty && <span>未保存</span>}
+      {snapshot.state !== 'active' && <strong>正在使用最后可用版本 · {snapshot.error?.message || snapshot.state}</strong>}
       <details className="nw-config-meta">
-        <summary>{snapshot?.source === 'user' ? '用户配置' : '插件默认'} · 版本与路径</summary>
-        <dl>
-          <dt>版本</dt><dd>{snapshot?.version || '—'}</dd>
-          <dt>摘要</dt><dd>{snapshot?.digest || '—'}</dd>
-          <dt>工作区</dt><dd>{snapshot?.workspacePath || '—'}</dd>
-          <dt>清单</dt><dd>{snapshot?.inventoryPath || '—'}</dd>
-        </dl>
+        <summary>{snapshot.source === 'user' ? '工作区' : '插件示例'} · {shortVersion(snapshot.version)}</summary>
+        <dl><dt>运行版本</dt><dd>{snapshot.version}</dd><dt>原文摘要</dt><dd>{snapshot.sourceDigest}</dd>
+          <dt>路径</dt><dd>{snapshot.inventoryPath}</dd>
+          <dt>数据源</dt><dd>{['prometheus', 'loki'].map(name => name + (snapshot.dataSources[name] ? ' 已配置' : ' 未配置')).join(' · ')}</dd></dl>
       </details>
     </div>
-    {notice && <InlineError
-      className="nw-config-notice"
-      color={notice.tone === 'ok' ? 'green' : notice.tone === 'warn' ? 'yellow' : 'red'}
-      title={notice.tone === 'ok' ? '操作完成' : notice.tone === 'warn' ? '提示' : '操作未完成'}
-    ><span>{notice.text}</span></InlineError>}
-    {loadError && <InlineError title="读取巡检配置失败">{loadError}</InlineError>}
-    {(issues.length > 0 || warnings.length > 0) && <Paper component="section" className="nw-config-validation" radius="lg">
-      {issues.length > 0 && <>
-        <h3>校验问题 {issues.length}</h3>
-        <ul>{issues.map((issue, index) => <li key={index}>
-          <Badge size="xs" color="red" variant="light">{sectionLabel(issueSection(issue))}</Badge>
-          {issue.path && <code>{issue.path}</code>}
-          <span>{issue.message}</span>
-        </li>)}</ul>
-      </>}
-      {warnings.length > 0 && <>
-        <h3>警告 {warnings.length}</h3>
-        <ul>{warnings.map((warning, index) => <li key={index}><Badge size="xs" color="yellow" variant="light">警告</Badge><span>{warning}</span></li>)}</ul>
-      </>}
+    {notice && <Alert color={notice.color} role="status">{notice.text}</Alert>}
+    {conflict && <section className="nw-compare"><h3>运行版本或工作区原文已变化</h3>
+      <p>原基线 {shortVersion(snapshot.version)} → 当前 {shortVersion(conflict.version)}。请核对手工修改与草稿。</p>
+      <Changes original={snapshot.yaml} draft={conflict.yaml} />
+      <Changes original={conflict.yaml} draft={yamlText} />
+      <Button size="xs" onClick={() => {
+        if (!window.confirm('以当前工作区为新基线继续，草稿可能覆盖手工改动。继续？')) return
+        invalidate()
+        setSnapshot(conflict)
+      }}>保留草稿并重新核对</Button>
+    </section>}
+    {validation?.issues?.length > 0 && <Paper component="section" className="nw-config-validation" radius="lg">
+      <h3>校验问题 {validation.issues.length}</h3>
+      <ul>{validation.issues.map((issue, i) => <li key={i}><button type="button" disabled={wizardOpen} onClick={() => locate(issue)}>
+        <code>{issue.path || (issue.line && '行 ' + issue.line)}</code> {issue.message}
+      </button></li>)}</ul>
     </Paper>}
-    <div className="nw-config-toolbar">
-      <SegmentedControl
-        value={tab}
-        onChange={actions.changeTab}
-        aria-label="配置编辑模式"
-        data={[{ value: 'form', label: '表单' }, { value: 'yaml', label: '高级 YAML' }]}
-      />
-      <small>{tab === 'form'
-        ? '所有分区一起校验和保存。'
-        : '切回表单时会使用这份 YAML，解析失败时保留原表单。'}</small>
-    </div>
-    {tab === 'form'
-      ? <div className="nw-config-sections">
-        <nav aria-label="配置分区" className="nw-section-picker">
-          {CONFIG_SECTIONS.map((item) => <button type="button" key={item.id} aria-pressed={item.id === sectionId} onClick={() => setSectionId(item.id)}>
-            {item.label}<span>{Array.isArray(model?.[item.id]) ? model[item.id].length : 0}</span>
-            {grouped[item.id]?.length > 0 && <strong>{grouped[item.id].length} 项有误</strong>}
-          </button>)}
-        </nav>
-        <SectionPanel key={section.id} section={section} forms={snapshot.providerForms}
-          rows={Array.isArray(model?.[section.id]) ? model[section.id] : []}
-          model={model}
-          issueCount={grouped[section.id]?.length || 0}
-          onEdit={actions.editModel}
-        />
+    {applied && !dirty && <div className="nw-after-save">
+      {applied.targets.map(item => {
+        const [module, ...parts] = item.key.split('/')
+        const id = parts.join('/')
+        return <Button key={item.key} variant="default" size="xs" onClick={async () => {
+          const run = await onRun(module, id)
+          if (run) setApplied(current => current === applied ? { ...current, runId: run.id } : current)
+        }}>只读验证 {item.key}</Button>
+      })}
+      {activeRun && applied.runId === activeRun.id &&
+        <span>巡检 #{activeRun.id} · {!activeRun.configVersion ? '版本待确认' : activeRun.configVersion === applied.version ? '版本一致' : '版本已变化'} · {activeRun.status}</span>}
+      {applied.jobs.length > 0 && <Button variant="subtle" size="xs" onClick={onProtection}>查看数据保护，等待来源刷新</Button>}
+    </div>}
+    {needsReview && <Review validation={validation} original={snapshot.yaml} draft={yamlText} busy={busy}
+      acknowledged={acknowledged} onToggle={key => setAcknowledged(list => list.includes(key) ? list.filter(v => v !== key) : [...list, key])}
+      onBack={() => { setReview(false); setAcknowledged([]) }} onSave={save} />}
+    <fieldset className="nw-config-body" hidden={Boolean(needsReview)} disabled={busy}>
+      <div className="nw-config-toolbar" role="group" aria-label="配置编辑模式">
+        <Button size="compact-sm" variant={tab === 'form' ? 'light' : 'subtle'} disabled={!draft} onClick={() => setTab('form')}>表单</Button>
+        <Button size="compact-sm" variant={tab === 'yaml' ? 'light' : 'subtle'} disabled={wizardOpen} onClick={() => setTab('yaml')}>高级 YAML</Button>
+        {!draft && lastParsed.current && <Button size="compact-xs" variant="default" onClick={() => change(lastParsed.current)}>回到上次可解析文本</Button>}
+        {dirty && <Button size="compact-xs" variant="subtle" color="red" disabled={wizardOpen} onClick={load}>放弃全部草稿</Button>}
       </div>
-      : <Paper component="section" className="nw-config-yaml" radius="lg">
-        <Textarea
-          className="nw-config-yaml-input"
-          aria-label="inventory.yaml 文本"
-          value={yamlText}
-          onChange={(event) => actions.changeYaml(event.currentTarget.value)}
-          autosize
-          minRows={24}
-          maxRows={44}
-          spellCheck={false}
-        />
-      </Paper>}
-    <Paper component="section" className="nw-config-ai" radius="lg">
-      <div className="nw-config-section-head">
-        <div><h2>AI 生成草稿</h2><Badge color="cyan" variant="light">只读 Agent</Badge></div>
+      <div hidden={tab !== 'form' || !draft}>
+        {draft && <ConfigWorkspace model={draft.model} evidence={evidence} onInspect={onInspect} forms={snapshot.providerForms}
+          issues={validation?.issues || []} onEdit={edit} onWizardChange={setWizardOpen} focus={focus} onFocusHandled={clearFocus}
+          capabilities={snapshot.capabilities} dataSources={snapshot.dataSources} />}
       </div>
-      <p className="nw-config-hint">在对话中生成草稿后，复制到「高级 YAML」校验。只有点击保存才会生效。</p>
-      <div className="nw-config-ai-form">
-        <Textarea
-          aria-label="巡检配置变更描述"
-          placeholder="例如：异地站新增一台 NAS，登记 proxmox-ve 与 scrutiny 巡检，prometheus selector 用 edge-nas"
-          value={aiText}
-          onChange={(event) => actions.setAiText(event.currentTarget.value)}
-          autosize
-          minRows={2}
-          disabled={demoMode}
-        />
-        <Button leftSection={<IconSparkles size={15} />} onClick={actions.requestDraft} loading={aiBusy} disabled={demoMode || !aiText.trim() || !onAiDraft}>{demoMode ? 'DEMO 不可用' : '生成草稿'}</Button>
-      </div>
-      {demoMode && <p className="nw-config-hint">DEMO 模式不支持修改配置。</p>}
-      {!demoMode && !onAiDraft && <p className="nw-config-hint">当前环境未提供 AI 会话入口。</p>}
-    </Paper>
+      {(tab === 'yaml' || !draft) && <Advanced key={snapshot.sourceDigest} snapshot={snapshot} config={config} text={yamlText}
+        inputRef={input} onChange={change} showError={showError} onNotice={inform}
+        onAiDraft={onAiDraft} aiText={aiText} setAiText={setAiText}
+        replace={text => {
+          if (dirty && !window.confirm('用所选内容替换当前草稿？')) return false
+          change(text)
+          return true
+        }} />}
+    </fieldset>
   </div>
-}
-
-/**
- * 巡检配置页：`config-read` 载入 YAML，表单基于解析出的模型编辑；任何修改后
- * debounce 校验，`ok && changed` 才允许保存。高级 YAML 兜底；AI 草稿只在对话里
- * 生成、由用户粘贴回高级 YAML，不自动写盘。demoMode 不调用 config API。
- */
-export function ConfigEditor({ config, demoMode = false, onAiDraft, onDraftChange }) {
-  const [snapshot, setSnapshot] = React.useState(null)
-  const [model, setModel] = React.useState(null)
-  const [yamlText, setYamlText] = React.useState('')
-  const [dirty, setDirty] = React.useState(false)
-  const [tab, setTab] = React.useState('form')
-  const [loading, setLoading] = React.useState(!demoMode)
-  const [loadError, setLoadError] = React.useState(null)
-  const [validation, setValidation] = React.useState(null)
-  const [validating, setValidating] = React.useState(false)
-  const [notice, setNotice] = React.useState(null)
-  const [busy, setBusy] = React.useState(null)
-  const [aiText, setAiText] = React.useState('')
-  const [aiBusy, setAiBusy] = React.useState(false)
-  const validateSeq = React.useRef(0)
-
-  const hasDraft = dirty || Boolean(aiText.trim())
-  React.useEffect(() => { onDraftChange?.(hasDraft) }, [hasDraft, onDraftChange])
-
-  const applySnapshot = React.useCallback((value) => {
-    validateSeq.current++
-    setValidation(null)
-    setSnapshot(value)
-    setModel(modelFromYaml(value.yaml))
-    setYamlText(value.yaml)
-    setDirty(false)
-  }, [])
-
-  const load = React.useCallback(async () => {
-    if (!config) { setLoadError('配置 API 不可用'); setLoading(false); return }
-    setLoading(true)
-    setLoadError(null)
-    try {
-      applySnapshot(await config.read())
-    } catch (error) {
-      setLoadError(error.message)
-    } finally {
-      setLoading(false)
-    }
-  }, [config, applySnapshot])
-
-  React.useEffect(() => { if (!demoMode) void load() }, [demoMode, load])
-
-  const runValidate = React.useCallback(async (text) => {
-    const seq = validateSeq.current + 1
-    validateSeq.current = seq
-    setValidating(true)
-    try {
-      const result = await config.validate(text)
-      if (validateSeq.current === seq) setValidation(result)
-    } catch (error) {
-      if (validateSeq.current === seq) setValidation({ ok: false, issues: [{ path: '', message: error.message }], version: null, digest: null, changed: false, files: [], warnings: [] })
-    } finally {
-      if (validateSeq.current === seq) setValidating(false)
-    }
-  }, [config])
-
-  React.useEffect(() => {
-    if (demoMode || !config || model === null) return undefined
-    const timer = setTimeout(() => { void runValidate(yamlText) }, VALIDATE_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [demoMode, config, model, yamlText, runValidate])
-
-  // 输入变化时即撤销上一次校验；等待防抖期间也不允许使用旧结果保存。
-  const changeYaml = React.useCallback((next) => {
-    if (next === yamlText) return
-    validateSeq.current++
-    setValidation(null)
-    setValidating(true)
-    setNotice(null)
-    setYamlText(next)
-    setDirty(next !== snapshot.yaml)
-  }, [yamlText, snapshot])
-
-  const editModel = React.useCallback((next) => {
-    setModel(next)
-    changeYaml(yamlFromModel(next))
-  }, [changeYaml])
-
-  const changeTab = React.useCallback((next) => {
-    if (next === tab) return
-    if (next === 'form') {
-      try {
-        setModel(modelFromYaml(yamlText))
-      } catch (error) {
-        setNotice({ tone: 'fail', text: `${error.message}；表单保留上次解析的模型，未覆盖。` })
-        return
-      }
-    }
-    setNotice(null)
-    setTab(next)
-  }, [tab, yamlText])
-
-  const save = React.useCallback(async () => {
-    if (!dirty || validating || !canSave(validation) || busy) return
-    setBusy('save')
-    setNotice(null)
-    try {
-      const result = await config.save(yamlText)
-      applySnapshot(await config.read())
-      setNotice({ tone: 'ok', text: `已保存并热重载，新版本 ${result.version}；生成 ${generatedFileCount(result)} 个目标清单文件。` })
-    } catch (error) {
-      setNotice({ tone: 'fail', text: `保存失败：${error.message}` })
-    } finally {
-      setBusy(null)
-    }
-  }, [dirty, validating, validation, busy, config, yamlText, applySnapshot])
-
-  const reset = React.useCallback(async () => {
-    if (busy || demoMode) return
-    if (typeof window !== 'undefined' && !window.confirm('恢复插件自带的默认 inventory？当前未保存的修改会丢失。')) return
-    setBusy('reset')
-    setNotice(null)
-    try {
-      const result = await config.reset()
-      applySnapshot(await config.read())
-      setNotice({ tone: 'ok', text: `已恢复默认 inventory（版本 ${result.version}）。` })
-    } catch (error) {
-      setNotice({ tone: 'fail', text: `恢复默认失败：${error.message}` })
-    } finally {
-      setBusy(null)
-    }
-  }, [busy, demoMode, config, applySnapshot])
-
-  const reload = React.useCallback(async () => {
-    if (busy) return
-    if (dirty && typeof window !== 'undefined' && !window.confirm('重新读取会丢弃当前未保存的修改，继续？')) return
-    await load()
-  }, [busy, dirty, load])
-
-  const requestDraft = React.useCallback(async () => {
-    const description = aiText.trim()
-    if (!description || aiBusy) return
-    if (demoMode || !onAiDraft) {
-      setNotice({ tone: 'warn', text: 'DEMO 模式不支持修改配置' })
-      return
-    }
-    setAiBusy(true)
-    setNotice(null)
-    try {
-      await onAiDraft(description, yamlText)
-      setNotice({ tone: 'ok', text: '已启动只读 Agent 会话：草稿会出现在对话里，请复制到「高级 YAML」后校验并保存。' })
-    } catch (error) {
-      setNotice({ tone: 'fail', text: `启动 AI 草稿失败：${error.message}` })
-    } finally {
-      setAiBusy(false)
-    }
-  }, [aiText, aiBusy, demoMode, onAiDraft])
-
-  if (demoMode) return <div className="nw-page nw-config-page">
-    <PageHead demoMode busy={null} canWrite={false} onReload={() => {}} onReset={() => {}} onSave={() => {}} />
-    <Alert color="yellow" icon={<IconAlertTriangle size={18} />} role="status" aria-live="polite">DEMO 模式不支持修改配置：演示 fixture 没有可写的 workspace，config-read/validate/save 只在真实引擎下可用。</Alert>
-    <Empty title="DEMO 模式不支持修改配置">切换到真实 Harness 后，本页会读取 workspace/inventory.yaml，并支持表单编辑、高级 YAML 与校验后保存。</Empty>
-    <Paper component="section" className="nw-config-ai" radius="lg">
-      <div className="nw-config-section-head">
-        <div><h2>AI 生成草稿</h2><Badge color="cyan" variant="light">只读 Agent</Badge></div>
-      </div>
-      <p className="nw-config-hint">DEMO 模式不支持修改配置：没有可写的 workspace，草稿生成后也无处校验保存。</p>
-      <div className="nw-config-ai-form">
-        <Textarea aria-label="巡检配置变更描述" placeholder="DEMO 模式不可用" minRows={2} disabled value="" onChange={() => {}} />
-        <Button leftSection={<IconSparkles size={15} />} disabled>DEMO 不可用</Button>
-      </div>
-    </Paper>
-  </div>
-
-  if (!model) return <div className="nw-page nw-config-page">
-    <PageHead demoMode={false} busy={busy} canWrite={false} onReload={() => void reload()} onReset={() => void reset()} onSave={() => void save()} />
-    {loading && <Empty title="读取巡检配置" state="loading">正在调用 config-read 读取 workspace/inventory.yaml。</Empty>}
-    {loadError && <InlineError title="读取巡检配置失败">{loadError}</InlineError>}
-    {loadError && <div><Button variant="default" onClick={() => void load()} leftSection={<IconRefresh size={15} />}>重试</Button></div>}
-  </div>
-
-  return <ConfigEditorBody
-    demoMode={demoMode}
-    onAiDraft={onAiDraft}
-    state={{ snapshot, model, yamlText, dirty, tab, validation, validating, notice, loadError, busy, aiText, aiBusy }}
-    actions={{
-      reload: () => void reload(),
-      reset: () => void reset(),
-      save: () => void save(),
-      changeTab,
-      changeYaml,
-      editModel,
-      setAiText,
-      requestDraft: () => void requestDraft()
-    }}
-  />
 }

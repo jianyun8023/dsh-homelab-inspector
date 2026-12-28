@@ -36,6 +36,8 @@ export interface ObjectRule {
 }
 
 export interface ProviderRule {
+  label: string
+  category: ProviderForm['category']
   params: Readonly<Partial<Record<keyof ProtectionParams, Check>>>
   objects: ObjectRule
   /**
@@ -110,6 +112,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     ]),
     providers: {
       'openwrt-rclone': {
+        label: 'OpenWrt · rclone', category: 'backup',
         params: { remote: CHECKS.remote, script: CHECKS.path, rcloneConfig: CHECKS.path },
         objects: { pattern: TOKEN, min: 1, max: 1 },
         schedule: dailyOnce
@@ -120,28 +123,34 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     inspection: SSH_INSPECTION('hosts.conf', ['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT=']),
     providers: {
       // PVE 的覆盖对象是 vmid；任务配置与日志按 vmid 核对。
-      'proxmox-pbs': { params: {}, objects: { pattern: /^[0-9]{1,9}$/, min: 0 } }
+      'proxmox-pbs': { label: 'Proxmox Backup Server', category: 'backup',
+        params: {}, objects: { pattern: /^[0-9]{1,9}$/, min: 0 } }
     }
   },
   dsm: {
     inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
       'dsm-hyper': {
+        label: 'Hyper Backup', category: 'backup',
         params: { targetDir: CHECKS.token, folders: CHECKS.paths, scheduleTask: CHECKS.positive },
         objects: { pattern: DIGITS, min: 1, max: 1 }
       },
-      'dsm-rsync': { params: { taskName: CHECKS.name }, objects: { pattern: DIGITS, min: 1, max: 1 } },
-      'dsm-cloud': { params: { database: CHECKS.path }, objects: { pattern: DIGITS, min: 1 } }
+      'dsm-rsync': { label: 'DSM · rsync', category: 'backup',
+        params: { taskName: CHECKS.name }, objects: { pattern: DIGITS, min: 1, max: 1 } },
+      'dsm-cloud': { label: 'Cloud Sync', category: 'sync',
+        params: { database: CHECKS.path }, objects: { pattern: DIGITS, min: 1 } }
     }
   },
   fnos: {
     inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
       'fnos-image': {
+        label: 'fnOS 系统镜像', category: 'backup',
         params: { directory: CHECKS.path, prefix: CHECKS.token, device: CHECKS.device },
         objects: { pattern: PARTITION, min: 1 }
       },
       'fnos-remote': {
+        label: 'fnOS 远端备份', category: 'backup',
         params: { storageName: CHECKS.name, taskName: CHECKS.name },
         objects: { pattern: DIGITS, min: 1, max: 1 },
         schedule: weeklyOnce
@@ -150,7 +159,8 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
   },
   kubernetes: {
     inspection: { renderer: 'kubectl_context_v1', conf: 'clusters.conf', env: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='], credentials: [], helpers: {} },
-    providers: { 'k3s-etcd': { params: {}, objects: { pattern: TOKEN, min: 1 } } }
+    providers: { 'k3s-etcd': { label: 'K3s · etcd', category: 'backup',
+        params: {}, objects: { pattern: TOKEN, min: 1 } } }
   },
   tplink: {
     inspection: {
@@ -166,7 +176,8 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
   nginx: { inspection: SSH_INSPECTION('hosts.conf'), providers: {} },
   'home-assistant': {
     inspection: SSH_INSPECTION('hosts.conf'),
-    providers: { 'ha-backups': { params: {}, objects: { pattern: LOCATION, min: 1 } } }
+    providers: { 'ha-backups': { label: 'Home Assistant 备份', category: 'backup',
+        params: {}, objects: { pattern: LOCATION, min: 1 } } }
   },
   nut: {
     inspection: SSH_INSPECTION('ups.conf', [
@@ -188,15 +199,19 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     providers: {
       // 遥测：source 是上传 SMART 数据的主机，target 是汇总数据的 Scrutiny 服务；覆盖对象必须显式登记，
       // 用 `host:<host_id>` 选中该主机的全部硬盘，或直接写硬盘 id。
-      scrutiny: { params: {}, objects: { pattern: SCRUTINY_OBJECT, min: 1 }, sourceComponent: null, targetComponent: 'scrutiny' },
+      scrutiny: { label: 'Scrutiny 硬盘遥测', category: 'telemetry',
+        params: {}, objects: { pattern: SCRUTINY_OBJECT, min: 1 }, sourceComponent: null, targetComponent: 'scrutiny' },
       // 备份是集群中的 CronJob，经 kubectl 读取，source 是集群的 kubectl context。
       'scrutiny-backup': {
+        label: 'Scrutiny 数据库备份', category: 'backup',
         params: { namespace: CHECKS.namespace }, objects: { pattern: K8S_NAME, min: 1, max: 1 }, sourceComponent: 'kubernetes'
       }
     }
   },
-  argocd: { inspection: null, providers: { argocd: { params: {}, objects: { min: 0 } } } },
-  reflector: { inspection: null, providers: { reflector: { params: {}, objects: { min: 0 } } } }
+  argocd: { inspection: null, providers: { argocd: { label: 'Argo CD', category: 'sync',
+        params: {}, objects: { min: 0 } } } },
+  reflector: { inspection: null, providers: { reflector: { label: 'Reflector', category: 'sync',
+        params: {}, objects: { min: 0 } } } }
 }
 
 const providerOwners = new Map<string, string>()
@@ -257,12 +272,27 @@ const PARAM_LABELS: Record<keyof ProtectionParams, string> = {
   database: '数据库路径', remote: '远端路径', script: '脚本路径', rcloneConfig: 'rclone 配置路径', namespace: '命名空间'
 }
 
+const PARAM_HINTS = new Map<Check, string>([
+  [CHECKS.name, '1–64 个字符，首字符为字母或数字'],
+  [CHECKS.path, '绝对路径，如 /volume1/backup'],
+  [CHECKS.paths, '1–32 个绝对路径，逗号分隔'],
+  [CHECKS.token, '字母或数字开头，可包含点、下划线、短横线'],
+  [CHECKS.device, '小写设备名，如 nvme0n1'],
+  [CHECKS.remote, '远端名称与路径，如 archive:backup'],
+  [CHECKS.namespace, '小写字母、数字或短横线，如 monitoring'],
+  [CHECKS.positive, '正整数']
+])
+
 export function providerForms(): ProviderForm[] {
   return PROVIDERS.map(id => {
     const rule = providerRule(id)!
     const keys = Object.keys(rule.params) as (keyof ProtectionParams)[]
     return {
       id,
+      label: rule.label,
+      category: rule.category,
+      scheduleHint: rule.schedule === dailyOnce ? '每天一次，如 01:00' :
+        rule.schedule === weeklyOnce ? '每周一次，周一至周六' : null,
       sourceComponent: providerSourceComponent(id),
       targetComponent: rule.targetComponent ?? null,
       minObjects: rule.objects.min,
@@ -270,6 +300,7 @@ export function providerForms(): ProviderForm[] {
       params: keys.map(key => ({
         key,
         label: PARAM_LABELS[key],
+        hint: PARAM_HINTS.get(rule.params[key]!)!,
         kind: rule.params[key] === CHECKS.paths ? 'list' : rule.params[key] === CHECKS.positive ? 'number' : 'text'
       }))
     }

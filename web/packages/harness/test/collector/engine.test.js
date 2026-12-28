@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createCollectorHost, waitForRun } from '../../scripts/fixtures/collector-host.js'
 import { CollectorEngine, PROTECTION_REFRESH_MS } from '../../lib/collector/engine.js'
 import { RunQueue } from '../../lib/collector/runner.js'
+import { SnapshotManager } from '../../lib/collector/config-snapshot.js'
 import { ProtectionCollector } from '../../lib/collector/sources/protection.js'
 import { Store } from '../../lib/collector/store.js'
 import { HomelabGateway } from '../../lib/index.js'
@@ -17,6 +18,12 @@ const FIXTURE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..
 async function mountEngine(ctx, settings) {
   await ctx.plugin(CollectorEngine, settings)
   return ctx.get('nestwatchCollector')
+}
+
+async function saveReviewed(engine, yaml) {
+  const { ok, issues, baseVersion, baseSourceDigest, reviewKeys } = await engine.configValidate({ yaml })
+  assert.ok(ok, JSON.stringify(issues))
+  return engine.configSave({ yaml, baseVersion, baseSourceDigest, acknowledged: reviewKeys })
 }
 
 function engineSettings(dataDir) {
@@ -326,8 +333,15 @@ test('可视化配置：读取、校验、保存并热重载', async (t) => {
   assert.match(read.yaml, /schemaVersion: 3/)
   assert.equal(read.workspacePath, workspaceOf(dataDir))
   const form = read.providerForms.find(item => item.id === 'dsm-cloud')
-  assert.deepEqual(form, { id: 'dsm-cloud', sourceComponent: 'dsm', targetComponent: null,
-    minObjects: 1, maxObjects: null, params: [{ key: 'database', label: '数据库路径', kind: 'text' }] })
+  assert.deepEqual(form, { id: 'dsm-cloud', label: 'Cloud Sync', category: 'sync', scheduleHint: null,
+    sourceComponent: 'dsm', targetComponent: null, minObjects: 1, maxObjects: null,
+    params: [{ key: 'database', label: '数据库路径', kind: 'text', hint: '绝对路径，如 /volume1/backup' }] })
+  assert.equal(read.state, 'active')
+  assert.equal(read.error, null)
+  assert.equal(read.capabilities.find(item => item.id === 'argocd').inspection, false)
+  assert.equal(read.capabilities.find(item => item.id === 'openwrt').inspection, true)
+  assert.equal(typeof read.dataSources.prometheus, 'boolean')
+  assert.equal(typeof read.dataSources.loki, 'boolean')
   assert.doesNotMatch(JSON.stringify(read.providerForms), /credentials|helpers|NESTWATCH_/)
 
   const invalid = await engine.configValidate({ yaml: 'schemaVersion: 3\nsites: []\n' })
@@ -352,7 +366,8 @@ checks:
   assert.equal(validated.changed, true)
   assert.ok(validated.files.some((file) => file.path.startsWith('checks/')))
 
-  const saved = await engine.configSave({ yaml: changed })
+  await assert.rejects(engine.configSave({ yaml: changed }), { code: 'invalid_config' })
+  const saved = await saveReviewed(engine, changed)
   assert.equal(saved.saved, true)
   assert.notEqual(saved.version, read.version)
   const after = await engine.configRead()
@@ -360,10 +375,13 @@ checks:
   assert.match(after.yaml, /对拍站点 A2/)
 
   // 无效配置不落盘：保存失败后当前配置与上次保存一致。
-  await assert.rejects(() => engine.configSave({ yaml: 'schemaVersion: 3\nsites: []\n' }), /inventory|config/)
+  await assert.rejects(engine.configSave({ yaml: 'schemaVersion: 3\nsites: []\n',
+    baseVersion: saved.version, baseSourceDigest: saved.sourceDigest, acknowledged: [] }), { code: 'invalid_config' })
   assert.equal((await engine.configRead()).digest, saved.digest)
 
-  const reset = await engine.configReset()
+  const template = await engine.configDraft({ kind: 'template' })
+  assert.equal((await engine.configRead()).yaml, changed)
+  const reset = await saveReviewed(engine, template.yaml)
   assert.equal(reset.saved, true)
   assert.equal((await engine.configRead()).source, 'bundled')
 })
@@ -541,11 +559,11 @@ protectionJobs:
     requests.push(url.port)
     throw new Error('offline fixture')
   })
-  await engine.configSave({ yaml: yaml.replace('port: 9', 'port: 8081') })
+  await saveReviewed(engine, yaml.replace('port: 9', 'port: 8081'))
   await assert.rejects(engine.storage())
   await engine.protection({ refresh: true })
   assert.deepEqual(requests, ['8081', '8081'])
-  await engine.configReset()
+  await saveReviewed(engine, (await engine.configDraft({ kind: 'template' })).yaml)
   await assert.rejects(engine.storage())
   await engine.protection({ refresh: true })
   assert.deepEqual(requests, ['8081', '8081', '9', '9'])
@@ -567,7 +585,7 @@ test('保存后排队任务按旧快照读取目标，后续任务使用新清�
   const engine = await mountEngine(ctx, engineSettings(dir))
   const { yaml, version } = await engine.configRead()
   const old = await engine.run({ module: 'openwrt' })
-  const saved = await engine.configSave({ yaml: yaml.replace('parity-node-warn', 'new-router') })
+  const saved = await saveReviewed(engine, yaml.replace('parity-node-warn', 'new-router'))
   const next = await engine.run({ module: 'openwrt' })
   assert.notEqual(saved.version, version)
   start.call(queue)
@@ -614,11 +632,130 @@ test('重启时损坏的配置保留原文，快照降级只读，恢复同一�
   await engine.protection({ refresh: true })
   assert.equal(refresh.mock.callCount(), 0)
   assert.equal((await engine.configValidate({ yaml })).changed, true)
-  await engine.configSave({ yaml })
+  await saveReviewed(engine, yaml)
   assert.equal((await engine.engineStatus()).inventory.state, 'active')
   assert.equal((await engine.engineStatus()).error, null)
   await engine.protection({ refresh: true })
   assert.equal(refresh.mock.callCount(), 1)
   const run = await engine.run({ module: 'openwrt' })
   assert.equal((await waitForRun(engine, run.id)).status, 'finished')
+})
+
+async function setupConfig(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-config-'))
+  const ctx = await createCollectorHost()
+  const settings = engineSettings(dir)
+  const engine = await mountEngine(ctx, settings)
+  const db = new DatabaseSync(settings.databasePath)
+  t.after(async () => {
+    db.close()
+    await ctx.fiber.dispose()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return { engine, db, initial: await engine.configRead() }
+}
+
+test('原文基线拒绝覆盖磁盘改动；注释变化保存不发布新语义版本', async t => {
+  const { engine, initial, db } = await setupConfig(t)
+  const yaml = '# 保留注释\n' + initial.yaml
+  const preview = await engine.configValidate({ yaml })
+  assert.equal(preview.changed, false)
+  assert.equal(preview.textChanged, true)
+  assert.equal(preview.baseSourceDigest, initial.sourceDigest)
+  assert.equal(preview.baseVersion, initial.version)
+  const external = initial.yaml + '\n# 手改\n'
+  fs.writeFileSync(initial.inventoryPath, external)
+  const request = { yaml, baseSourceDigest: initial.sourceDigest, baseVersion: initial.version, acknowledged: [] }
+  await assert.rejects(engine.configSave(request), { code: 'base_changed' })
+  assert.equal((await engine.configRead()).yaml, external)
+  const saved = await saveReviewed(engine, yaml)
+  assert.equal(saved.saved, true)
+  assert.equal(saved.version, initial.version)
+  assert.notEqual(saved.sourceDigest, initial.sourceDigest)
+  assert.equal((await engine.configRead()).yaml, yaml)
+  assert.equal(db.prepare('SELECT event FROM config_audit_events ORDER BY sequence DESC LIMIT 1').get().event, 'unchanged')
+  assert.equal((await saveReviewed(engine, yaml)).saved, false)
+  assert.equal((await engine.configHistory({})).entries.length, 1)
+})
+
+test('移除目标必须确认，变更历史按事件分页，历史只读草稿通过原保存入口实现 A → B → A', async t => {
+  const { engine, initial, db } = await setupConfig(t)
+  const yaml = initial.yaml.replace('parity-node-ok', 'replacement')
+  const { reviewKeys, baseVersion, baseSourceDigest } = await engine.configValidate({ yaml })
+  assert.ok(reviewKeys.length > 0)
+  const request = { yaml, baseVersion, baseSourceDigest }
+  await assert.rejects(engine.configSave({ ...request, acknowledged: ['unrelated'] }), { code: 'review_required' })
+  assert.equal((await engine.configRead()).yaml, initial.yaml)
+  const b = await engine.configSave({ ...request, acknowledged: reviewKeys })
+  const draft = await engine.configDraft({ kind: 'version', version: initial.version })
+  assert.match(draft.warnings[0], /注释/)
+  assert.doesNotMatch(draft.yaml, /^checks:|^config:|^#/m)
+  assert.equal((await engine.configRead()).yaml, yaml)
+  const a = await saveReviewed(engine, draft.yaml)
+  assert.equal(a.version, initial.version)
+  const first = await engine.configHistory({ limit: 2 })
+  const second = await engine.configHistory({ beforeSequence: first.nextBeforeSequence, limit: 2 })
+  assert.equal(second.nextBeforeSequence, null)
+  assert.deepEqual([...first.entries, ...second.entries].map(row => row.newVersion), [a.version, b.version, a.version])
+  assert.ok(first.entries.every(row => row.restorable && !Object.hasOwn(row, 'yaml')))
+  await assert.rejects(engine.configHistory({ limit: 0 }), { code: 'invalid_page' })
+  await assert.rejects(engine.configDraft({ kind: 'version', version: 'missing' }), { code: 'snapshot_unavailable' })
+  db.prepare('UPDATE config_snapshots SET canonical_inventory=? WHERE version=?').run(Buffer.from('{}'), b.version)
+  assert.equal((await engine.configHistory({})).entries[1].restorable, false)
+  await assert.rejects(engine.configDraft({ kind: 'version', version: b.version }), { code: 'snapshot_invalid' })
+  db.prepare('DELETE FROM config_snapshots WHERE version=?').run(b.version)
+  assert.equal((await engine.configHistory({})).entries[1].restorable, false)
+  assert.equal((await engine.configRead()).version, initial.version)
+})
+
+test('重载、构造来源或 SQLite 发布失败时原文、派生文件与活动版本一致', async t => {
+  const { engine, db, initial } = await setupConfig(t)
+  const paths = ['inventory.yaml', 'checks/openwrt/hosts.conf', 'checks/proxmox-ve/hosts.conf']
+  const contents = () => paths.map(file => fs.readFileSync(path.join(initial.workspacePath, file)))
+  const before = contents()
+  const yaml = initial.yaml.replace('对拍站点 A', '新站点')
+  async function assertUnchanged() {
+    await assert.rejects(saveReviewed(engine, yaml), { code: 'config_apply_failed' })
+    assert.deepEqual(contents(), before)
+    assert.equal((await engine.configRead()).version, initial.version)
+    assert.equal((await engine.configRead()).state, 'active')
+    assert.equal((await engine.configHistory({})).entries.length, 1)
+    assert.equal(db.prepare("SELECT version FROM config_snapshots WHERE state='active'").get().version, initial.version)
+  }
+  for (const [prototype, method] of [[SnapshotManager.prototype, 'loadSource'], [CollectorEngine.prototype, 'prepareSources']]) {
+    const mock = t.mock.method(prototype, method, () => { throw new Error('fixture failure') })
+    await assertUnchanged()
+    assert.equal(mock.mock.callCount(), 1)
+    mock.mock.restore()
+  }
+  db.exec(`CREATE TRIGGER reject_publish BEFORE INSERT ON config_audit_events
+    WHEN NEW.event='published' BEGIN SELECT RAISE(ABORT,'fixture publish failure'); END`)
+  await assertUnchanged()
+  db.exec('DROP TRIGGER reject_publish')
+  assert.notEqual((await saveReviewed(engine, yaml)).version, initial.version)
+})
+
+test('补偿失败降级并停止新巡检与保护刷新，仍能明确恢复', async t => {
+  const { engine, initial } = await setupConfig(t)
+  const refresh = t.mock.method(ProtectionCollector.prototype, 'refresh', async () => {})
+  const originalRename = fs.renameSync
+  let edits = 0
+  const rename = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === initial.inventoryPath && ++edits === 2) throw new Error('fixture compensation failure')
+    originalRename(from, to)
+  })
+  const fail = t.mock.method(CollectorEngine.prototype, 'prepareSources', () => { throw new Error('fixture binding failure') })
+  const yaml = initial.yaml.replace('对拍站点 A', '待恢复')
+  await assert.rejects(saveReviewed(engine, yaml), { code: 'recovery_required' })
+  rename.mock.restore()
+  fail.mock.restore()
+  const degraded = await engine.configRead()
+  assert.equal(degraded.state, 'degraded')
+  assert.equal(degraded.version, initial.version)
+  assert.equal(degraded.error.code, 'recovery_required')
+  await assert.rejects(engine.run({ module: 'openwrt' }), { code: 'config_degraded' })
+  await engine.protection({ refresh: true })
+  assert.equal(refresh.mock.callCount(), 0)
+  await saveReviewed(engine, initial.yaml)
+  assert.equal((await engine.configRead()).state, 'active')
 })

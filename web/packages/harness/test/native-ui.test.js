@@ -194,7 +194,8 @@ test('config API 解包 RemoteResult，失败与缺值都变成显式异常', as
     if (endpoint === 'homelab/config-read') return { ok: true, value: { yaml: 'schemaVersion: 3', source: 'bundled', version: 'inventory-v3-sha256-abc', digest: 'sha256:abc', inventoryPath: '/data/workspace/inventory.yaml', workspacePath: '/data/workspace' } }
     if (endpoint === 'homelab/config-validate') return { ok: true, value: { ok: true, issues: [], version: 'v2', digest: 'sha256:def', changed: true, files: [{ path: 'checks/proxmox-ve/hosts.conf', content: 'lab-pve\n' }], warnings: ['配置将生成 1 个文件'] } }
     if (endpoint === 'homelab/config-save') return { ok: false, error: { message: 'invalid_config: module proxmox-ve 没有目标' } }
-    if (endpoint === 'homelab/config-reset') return { ok: false, error: { message: 'config_unavailable' } }
+    if (endpoint === 'homelab/config-history') return { ok: true, value: { entries: [], nextBeforeSequence: null } }
+    if (endpoint === 'homelab/config-draft') return { ok: false, error: { message: 'config_unavailable' } }
     throw new Error(`未知 endpoint：${endpoint}`)
   } }
   const config = createConfigApi(api)
@@ -203,9 +204,12 @@ test('config API 解包 RemoteResult，失败与缺值都变成显式异常', as
   assert.equal(validation.changed, true)
   assert.equal(validation.files.length, 1)
   assert.deepEqual(calls[1], ['homelab/config-validate', { yaml: 'sites: []' }])
-  await assert.rejects(() => config.save('sites: []'), /invalid_config/)
-  assert.deepEqual(calls[2], ['homelab/config-save', { yaml: 'sites: []' }])
-  await assert.rejects(() => config.reset(), /config_unavailable/)
+  const base = { baseVersion: 'old', baseSourceDigest: 'source', acknowledged: [] }
+  await assert.rejects(() => config.save('sites: []', base), /invalid_config/)
+  assert.deepEqual(calls[2], ['homelab/config-save', { yaml: 'sites: []', ...base }])
+  assert.deepEqual((await config.history()).entries, [])
+  assert.equal(config.reset, undefined)
+  await assert.rejects(() => config.draft({kind:'template'}), /config_unavailable/)
   await assert.rejects(() => config.validate(null), /yaml 必须是字符串/)
   await assert.rejects(() => config.save(undefined), /yaml 必须是字符串/)
   const broken = createConfigApi({ call: async () => undefined })
@@ -218,32 +222,22 @@ const panelSource = fs.readFileSync(new URL('../src/client/panel-routes.js', imp
 
 test('巡检配置页表单为主、高级 YAML 兜底，并通过 props 调用配置 API', () => {
   assert.match(configEditorSource, /nw-config-page/)
-  assert.match(configEditorSource, /CONFIG_SECTIONS\.map/)
+  assert.match(configEditorSource, /<ConfigWorkspace/)
   assert.match(configEditorSource, /高级 YAML/)
-  assert.match(configEditorSource, /恢复默认/)
   assert.match(configEditorSource, /window\.confirm\(/)
-  // 修改后 debounce 400ms 校验；只有 ok && changed 才能保存。
   assert.match(configEditorSource, /VALIDATE_DEBOUNCE_MS = 400/)
   assert.match(configEditorSource, /canSave\(validation\)/)
   assert.match(configEditorSource, /config\.validate\(/)
-  assert.match(configEditorSource, /config\.save\(yamlText\)/)
-  assert.match(configEditorSource, /config\.reset\(\)/)
-  // 解析失败只提示，不覆盖模型。
-  assert.match(configEditorSource, /modelFromYaml\(yamlText\)/)
+  assert.match(configEditorSource, /config\.save\(yamlText, \{ baseVersion:/)
+  assert.match(configEditorSource, /config\.draft\(request\)/)
+  assert.doesNotMatch(configEditorSource, /config\.reset|homelab-api|typert|fetch\(|XMLHttpRequest/)
+  assert.match(configEditorSource, /patchDraft\(yamlText, draft, next\)/)
   assert.match(configEditorSource, /未覆盖/)
-  // 配置 API 由 props 注入，组件不直接访问 RPC 白名单或 Typert 产物。
-  assert.match(configEditorSource, /from '\.\.\/config-model\.js'/)
-  assert.doesNotMatch(configEditorSource, /homelab-api|typert|fetch\(|XMLHttpRequest/)
-  // demo 模式不调用配置 API。
   assert.match(configEditorSource, /DEMO 模式不支持修改配置/)
   assert.match(configEditorSource, /if \(demoMode\) return/)
   assert.match(configEditorSource, /if \(!demoMode\) void load\(\)/)
-  assert.match(configEditorSource, /DEMO 模式不可用/)
-  // AI 草稿只启动会话，不写配置。
-  assert.match(configEditorSource, /onAiDraft\(description, yamlText\)/)
+  assert.match(configEditorSource, /onAiDraft\(aiText\.trim\(\), text\)/)
   assert.match(configEditorSource, /只读 Agent/)
-  // 可访问性：表单控件都有 label / aria-label。
-  assert.match(configEditorSource, /aria-label=\{label\}/)
   assert.match(configEditorSource, /aria-label="配置编辑模式"/)
 })
 

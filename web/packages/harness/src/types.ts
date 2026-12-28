@@ -762,6 +762,11 @@ export type { EngineInventorySummary, EngineRunSummary, EngineStatus } from './c
 
 /** 配置校验错误；`path` 为字段路径（能定位时给出，否则为空）。 */
 export interface ConfigValidationIssue {
+  code: string
+  resource?: string
+  relatedPaths?: string[]
+  line?: number
+  column?: number
   path: string
   message: string
 }
@@ -774,16 +779,24 @@ export interface ConfigFilePreview {
 
 /** 仅投影表单需要的声明。参数值、命令和校验函数不属于此元数据。 */
 export interface ProviderForm {
+  label: string
+  category: ProtectionCategory
+  scheduleHint: string | null
   id: string
   sourceComponent: string | null
   targetComponent: string | null
   minObjects: number
   maxObjects: number | null
-  params: Array<{ key: string; label: string; kind: 'text' | 'list' | 'number' }>
+  params: Array<{ key: string; label: string; hint: string; kind: 'text' | 'list' | 'number' }>
 }
 
 /** `config-read`：当前生效的 inventory 文本与版本信息。 */
 export interface ConfigReadResult {
+  sourceDigest: string
+  state: string
+  error?: { code: string; message: string } | null
+  capabilities: Array<{ id: string; inspection: boolean }>
+  dataSources: { prometheus: boolean; loki: boolean }
   providerForms: ProviderForm[]
   yaml: string
   /** `bundled` 表示仍是插件默认模板，`user` 表示已被修改。 */
@@ -796,6 +809,11 @@ export interface ConfigReadResult {
 
 /** `config-validate`：不落盘的校验结果与生成文件预览。 */
 export interface ConfigValidateResult {
+  textChanged: boolean
+  baseVersion: string
+  baseSourceDigest: string
+  impact: ConfigImpact | null
+  reviewKeys: string[]
   ok: boolean
   issues: ConfigValidationIssue[]
   version: string | null
@@ -806,8 +824,52 @@ export interface ConfigValidateResult {
   warnings: string[]
 }
 
-/** `config-save` / `config-reset`：已落盘并热重载后的结果。 */
+export interface ConfigChange {
+  key: string
+  kind: string
+  fields: string[]
+  before?: string
+  after?: string
+  reviewKey?: string
+}
+
+export interface ConfigImpact {
+  resources: ConfigChange[]
+  targets: ConfigChange[]
+  jobs: ConfigChange[]
+  selectors: ConfigChange[]
+  files: ConfigChange[]
+}
+
+export interface ConfigHistoryRequest {
+  beforeSequence?: number
+  limit?: number
+}
+
+export interface ConfigHistoryResult {
+  entries: Array<{ sequence: number; occurredAt: string; oldVersion: string | null; newVersion: string; restorable: boolean }>
+  nextBeforeSequence: number | null
+}
+
+export type ConfigDraftRequest = { kind: 'version'; version: string } | { kind: 'template' }
+
+export interface ConfigDraftResult {
+  yaml: string
+  kind: 'version' | 'template'
+  version: string | null
+  warnings: string[]
+}
+
+export interface ConfigSaveRequest {
+  yaml: string
+  baseVersion: string
+  baseSourceDigest: string
+  acknowledged: string[]
+}
+
+/** 仅当文件、来源与快照一致时返回成功。 */
 export interface ConfigSaveResult {
+  sourceDigest: string
   saved: boolean
   version: string
   digest: string

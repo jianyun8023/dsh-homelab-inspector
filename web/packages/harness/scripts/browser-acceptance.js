@@ -1,3 +1,4 @@
+import { verifyConfig } from './config-acceptance.js'
 // Kept outside Node's test-* discovery pattern; this script owns a local server.
 import assert from 'node:assert/strict'
 import { verifyToolCards } from './tool-card-acceptance.js'
@@ -43,7 +44,7 @@ function startServer(env = {}) {
   serverURL = undefined
   // 采集引擎现在随宿主插件启动：UI 验收只读投影，禁止触发真实设备巡检与后台来源刷新。
   // 强制值放在 `...env` 之后，避免外部环境把它们覆盖回开启状态。
-  const child = spawn('node', ['scripts/dev.js'], { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], env: { ...process.env, ...env, DSH_HOME: dshHome, NESTWATCH_WEB_PORT: testPort, NESTWATCH_DISABLE_SCHEDULER: '1', NESTWATCH_DISABLE_PROTECTION_REFRESH: '1' } })
+  const child = spawn('node', ['scripts/dev.js'], { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], env: { ...process.env, ...env, DSH_HOME: dshHome, NESTWATCH_DATA_DIR: path.join(dshHome, 'nestwatch'), NESTWATCH_WEB_PORT: testPort, NESTWATCH_DISABLE_SCHEDULER: '1', NESTWATCH_DISABLE_PROTECTION_REFRESH: '1' } })
   let output = ''
   child.stdout.on('data', (chunk) => {
     process.stdout.write(chunk.toString().replace(/(token=)[^ &\n]+/g, '$1[local-test-token]'))
@@ -159,6 +160,11 @@ async function nativePanels(browser, viewport, scenario = 'default') {
     }
     const home = async () => navigate('设备')
     assert.equal(await page.locator('.nw-navigation, .nw-topbar, .nw-resource-links').count(), 0)
+    await panel.locator('.nw-nodes-page .nw-node-row').first().waitFor()
+    await navigate('巡检配置')
+    await expect(panel.locator('.nw-config-page')).toContainText('DEMO 模式不支持修改配置')
+    await expect(panel.getByRole('button', { name: '应用变更' })).toHaveCount(0)
+    await home()
     await panel.locator('.nw-nodes-page .nw-node-row').first().waitFor()
     if (mobile) await expect(page.getByRole('button', { name: '巢巡', exact: true })).toBeHidden()
     await expect(panel.locator('.nw-workbench-nav > button')).toHaveCount(7)
@@ -626,127 +632,17 @@ async function engineLive(browser) {
     await map.locator('.nw-search-options button').click()
     await expect(map.locator('.nw-connections header')).toContainText('TP-LINK')
     await expect(map.locator('.nw-connections header')).toContainText('主站 · 192.0.2.3')
-    // 巡检配置：真实引擎下读取 workspace/inventory.yaml，未修改时保存按钮禁用。
+    await map.getByRole('button', { name: '编辑此设备' }).click()
+    await expect(panel.getByLabel('设备 ID', { exact: true })).toHaveValue('lab-ap')
+    await panel.getByRole('button', { name: '返回设备' }).click()
+    await expect(map.locator('.nw-connections header')).toContainText('192.0.2.3')
     await panel.getByRole('navigation', { name: '巢巡内容' }).getByRole('button', { name: '巡检配置', exact: true }).click()
     await panel.locator('.nw-config-page').waitFor({ timeout: 15000 })
-    const sections = panel.getByRole('navigation', { name: '配置分区' })
-    // v3 没有单独的巡检绑定分区：巡检目标由节点与服务声明的组件推导。
-    assert.equal(await sections.getByRole('button', { name: /巡检绑定/ }).count(), 0, '不应再有巡检绑定分区')
-    await sections.getByRole('button', { name: /节点/ }).click()
-    await panel.getByRole('heading', { name: '节点', exact: true }).waitFor({ timeout: 15000 })
-    const firstNodeComponents = panel.getByRole('table', { name: '节点表单' }).getByLabel('节点 1 组件')
-    await expect(firstNodeComponents).toBeVisible()
-    // 示例清单第一个节点（主站 OpenWrt）声明 openwrt 组件。
-    await expect(panel.getByRole('table', { name: '节点表单' }).locator('tbody > tr').first()).toContainText('openwrt')
-    assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true, '未修改时保存按钮应禁用')
-    assert.deepEqual(await page.locator('.nw-global-error').allInnerTexts(), [], '配置页不应出现全局错误')
-    await panel.locator('.nw-config-status').getByText('与当前生效配置一致', { exact: true }).waitFor()
-    const meta = panel.locator('.nw-config-meta')
-    await meta.locator('summary').click()
-    await expect(meta.locator('dl')).toContainText('inventory.yaml')
-    await meta.locator('summary').click()
-    await page.screenshot({ path: path.join(evidenceDir, 'native-config.png') })
-
-    const checkProviders = async (mobile) => {
-      await sections.getByRole('button', { name: /保护任务/ }).click()
-      const cloud = panel.locator('.nw-config-job').filter({ hasText: 'dsm-cloud' })
-      await cloud.locator('summary').click()
-      const database = cloud.getByLabel(/数据库路径$/)
-      const original = await database.inputValue()
-      assert.ok(original.startsWith('/'))
-      await expect(cloud.getByLabel(/来源$/)).toHaveValue('lab-dsm')
-      await expect(cloud.getByLabel(/覆盖对象 1 ID$/)).toHaveValue('1')
-      await database.fill('relative')
-      await expect(panel.locator('.nw-config-validation')).toContainText('params.database')
-      await expect(panel.getByRole('button', { name: '保存配置' })).toBeDisabled()
-      await database.fill('/volume1/lab.sqlite')
-      await expect(panel.getByRole('button', { name: '保存配置' })).toBeEnabled()
-      await database.fill(original)
-      await expect(panel.locator('.nw-config-status')).toContainText('与当前生效配置一致')
-      await page.screenshot({ path: path.join(evidenceDir, mobile ? 'mobile-provider.png' : 'provider.png') })
-      assert.ok(await cloud.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
-      await panel.getByRole('button', { name: '新增保护任务', exact: true }).click()
-      const job = panel.locator('.nw-config-job').last()
-      await job.getByLabel(/Provider$/).click()
-      await page.getByRole('option', { name: 'dsm-hyper', exact: true }).click()
-      await expect(job.getByLabel(/计划任务编号$/)).toBeVisible()
-      await expect(job.getByLabel(/文件夹路径/)).toBeVisible()
-      await job.getByLabel(/来源$/).click()
-      await page.getByRole('option', { name: 'lab-dsm', exact: true }).click()
-      await job.getByRole('button', { name: /新增.*覆盖对象/ }).click()
-      await job.getByLabel(/覆盖对象 1 ID$/).fill('7')
-      await job.getByRole('button', { name: /删除第 .* 个保护任务/ }).click()
-      await expect(panel.locator('.nw-config-status')).toContainText('与当前生效配置一致')
-    }
-    await checkProviders(false)
-
-    await sections.getByRole('button', { name: /站点/ }).click()
-    // 配置页表单增删：新增站点后删除，不保存。
-    const siteTable = panel.getByRole('table', { name: '站点表单' })
-    const siteRows = () => siteTable.locator('tbody > tr').count()
-    const before = await siteRows()
-    await panel.getByRole('button', { name: '新增站点', exact: true }).click()
-    await siteTable.locator('tbody > tr').nth(before).waitFor()
-    const nav = panel.getByRole('navigation', { name: '巢巡内容' })
-    const configTab = nav.getByRole('button', { name: '巡检配置', exact: true })
-    await expect(configTab).toContainText('草稿')
-    await nav.getByRole('button', { name: '拓扑', exact: true }).click()
-    await expect(panel.locator('.nw-topology')).toBeVisible()
-    await expect(siteTable).toBeHidden()
-    await configTab.click()
-    await expect(siteTable.locator('tbody > tr')).toHaveCount(before + 1)
-    await sections.getByRole('button', { name: /节点/ }).click()
-    await expect(panel.getByRole('table', { name: '节点表单' })).toBeVisible()
-    await sections.getByRole('button', { name: /站点/ }).click()
-    assert.equal(await siteRows(), before + 1, '切换配置分区应保留未保存的新增站点')
-    await panel.getByRole('button', { name: `删除第 ${before + 1} 个站点`, exact: true }).click()
-    await siteTable.locator('tbody > tr').nth(before - 1).waitFor()
-    assert.equal(await siteRows(), before, '删除后应恢复行数')
-
-    // 高级 YAML 注入无效配置：应显示校验问题且保存禁用，重新读取后恢复。
-    await panel.getByText('高级 YAML', { exact: true }).click()
-    const yamlInput = panel.getByLabel('inventory.yaml 文本')
-    await yamlInput.waitFor()
-    const changed = (await yamlInput.inputValue()).replace('主站 OpenWrt', '主站 OpenWrt 草稿')
-    await yamlInput.fill(changed)
-    const save = panel.getByRole('button', { name: '保存配置' })
-    await expect(save).toBeEnabled()
-    await yamlInput.fill('schemaVersion: 3\nsites: []\n')
-    assert.equal(await save.isDisabled(), true, '输入变化时立即撤销旧的校验结果')
-    await panel.getByText(/校验问题/).first().waitFor()
-    assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true, '无效配置时保存必须禁用')
-    await page.screenshot({ path: path.join(evidenceDir, 'native-config-invalid.png') })
-    await panel.getByText('表单', { exact: true }).click()
-    const acceptDialog = (dialog) => dialog.accept()
-    page.on('dialog', acceptDialog)
-    try {
-      await panel.getByRole('button', { name: '重新读取' }).click()
-      await panel.locator('.nw-config-status').getByText('与当前生效配置一致', { exact: true }).waitFor({ timeout: 20000 })
-    } finally {
-      page.off('dialog', acceptDialog)
-    }
-    assert.equal(await panel.getByRole('button', { name: '保存配置' }).isDisabled(), true)
-    await expect(configTab).not.toContainText('草稿')
-    await page.setViewportSize({ width: 390, height: 844 })
-    // 带组件选择的节点与服务表在手机上都不能横向裁切字段。
-    for (const [section, table] of [[/节点/, '节点表单'], [/服务/, '服务表单']]) {
-      await sections.getByRole('button', { name: section }).click()
-      await expect(panel.getByRole('table', { name: table })).toBeVisible()
-      await page.waitForTimeout(350)
-      assert.ok(await panel.locator('.nw-config-table-wrap').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `手机${table}不能横向裁切字段`)
-    }
-    await meta.locator('summary').click()
-    await expect(meta.locator('dl')).toBeVisible()
-    await meta.locator('summary').click()
-    await page.screenshot({ path: path.join(evidenceDir, 'mobile-native-config.png') })
-    await checkProviders(true)
-    await panel.getByText('高级 YAML', { exact: true }).click()
-    await yamlInput.fill(changed)
-    await nav.getByRole('button', { name: '设备', exact: true }).click()
-    await expect(panel.locator('.nw-nodes-page')).toBeVisible()
-    await nav.getByRole('combobox', { name: '更多页面' }).selectOption({ label: '巡检配置 · 草稿' })
-    await expect(yamlInput).toHaveValue(changed)
-    await expect(save).toBeEnabled()
+    page.setDefaultTimeout(12000)
+    await verifyConfig(page, panel, evidenceDir)
+  } catch (error) {
+    await page.screenshot({ path: path.join(evidenceDir, 'config-failure.png') })
+    throw error
   } finally { await context.close() }
 }
 
@@ -754,12 +650,12 @@ let server
 let browser
 try {
   browser = await chromium.launch({ executablePath: chromePath, headless: true })
-  if (!process.argv.includes('--native')) {
+  if (!process.argv.includes('--native') && !process.argv.includes('--config')) {
     await verifyToolCards(browser, evidenceDir)
     await verifyStorage(browser, evidenceDir)
     await verifyInventoryTopology(browser, evidenceDir, [assertEdgesAvoidNodes, assertNoSharedEdgeSegments, assertEdgeLabelsLayered, assertEdgeLabelsAvoidOtherEdges])
   }
-  for (const scenario of ['default', 'p0-boundaries']) {
+  for (const scenario of process.argv.includes('--config') ? [] : ['default', 'p0-boundaries']) {
     server = startServer({ NESTWATCH_UI_DEMO: '1', NESTWATCH_UI_DEMO_SCENARIO: scenario })
     await waitForServer(server)
     await nativePanels(browser, { width: 1440, height: 900 }, scenario)

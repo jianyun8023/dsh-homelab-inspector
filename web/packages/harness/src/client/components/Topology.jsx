@@ -178,7 +178,7 @@ function DeviceSearch({ devices, onJump }) {
   </div>
 }
 
-function ConnectionPanel({ device, devices, inventory, onJump, onClose, onSelect }) {
+function ConnectionPanel({ device, devices, inventory, onJump, onClose, onSelect, onEdit }) {
   const links = topologyConnections(device.id, inventory, devices)
   return <section className="nw-connections" aria-label="设备连接">
     <header>
@@ -190,6 +190,7 @@ function ConnectionPanel({ device, devices, inventory, onJump, onClose, onSelect
       {onSelect && <button type="button" className="nw-primary" onClick={() => onSelect(device.id)}>设备详情<IconChevronRight size={15} /></button>}
       <button type="button" aria-label="取消选中设备" onClick={onClose}><IconX size={18} /></button>
     </header>
+    {onEdit && <button type="button" className="nw-topology-edit" onClick={() => onEdit(device.id)}>编辑此设备</button>}
     <div className="nw-peer-list">
       {links.length === 0 && <span>没有登记直接连接</span>}
       {links.map(({ peer, outgoing, kind, label }, i) => <button type="button" key={i} onClick={() => onJump(peer.id)}>
@@ -211,7 +212,7 @@ function ResourceGraphSummary({ graph }) {
   </section>
 }
 
-function TopologyContent({ inventory, overview, graph, initialSelection, onSelect, className = '' }) {
+function TopologyContent({ inventory, overview, graph, initialSelection, onSelect, onEdit, className = '' }) {
   const [focusedId, setFocusedId] = React.useState(null)
   const [pinned, setPinned] = React.useState(initialSelection)
   const [site, setSite] = React.useState()
@@ -385,7 +386,7 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
         </>}
       </aside>}
     </div>
-    {selected && <ConnectionPanel key={selected} device={devices.get(selected)} devices={devices} inventory={inventory} onClose={handlePaneClick} onJump={select} onSelect={onSelect} />}
+    {selected && <ConnectionPanel key={selected} device={devices.get(selected)} devices={devices} inventory={inventory} onClose={handlePaneClick} onJump={select} onSelect={onSelect} onEdit={onEdit} />}
     <div className="nw-topology-legend">
       <button type="button" aria-expanded={panel === 'legend'} onClick={() => setPanel(panel === 'legend' ? null : 'legend')}><IconInfoCircle size={16} />图例</button>
       <span><i className="ln" />登记链路</span>

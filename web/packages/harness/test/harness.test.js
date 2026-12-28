@@ -59,7 +59,7 @@ function lifecycleApi(statuses) {
 test('Host 使用官方 Typert Remote，不再抢占 API Gateway 拦截器', () => {
   const hostSource = fs.readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   assert.doesNotMatch(hostSource, /rpc\.intercept|connection\.rpc/)
-  const expected = ['ack-anomaly', 'config-read', 'config-reset', 'config-save', 'config-validate', 'engine-status', 'graph', 'history', 'inventory', 'logs-read', 'metrics-read', 'observability-context', 'overview', 'projection', 'protection', 'protection-execution', 'protection-history', 'protection-job', 'run', 'run-status', 'storage', 'storage-device', 'storage-read', 'target', 'unack-anomaly']
+  const expected = ['ack-anomaly', 'config-draft', 'config-history', 'config-read', 'config-save', 'config-validate', 'engine-status', 'graph', 'history', 'inventory', 'logs-read', 'metrics-read', 'observability-context', 'overview', 'projection', 'protection', 'protection-execution', 'protection-history', 'protection-job', 'run', 'run-status', 'storage', 'storage-device', 'storage-read', 'target', 'unack-anomaly']
   assert.deepEqual(TYPERT.invocations.map((item) => item.method), expected)
   assert.deepEqual(TYPERT_REMOTE.descriptors.map((item) => item.id), TYPERT.invocations.map((item) => item.id))
   for (const invocation of TYPERT.invocations) {

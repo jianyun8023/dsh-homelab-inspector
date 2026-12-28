@@ -4,6 +4,8 @@ import { IconLayoutDashboard } from '@tabler/icons-react'
 import mantineStyles from '@mantine/core/styles.css'
 import xyflowStyles from '@xyflow/react/dist/style.css'
 import styles from './styles.css'
+import configStyles from './config-editor.css'
+import workspaceStyles from './config-workspace.css'
 import { TYPERT_REMOTE } from '../../lib/typert.remote-client.js'
 import { createHomelabApi } from './homelab-api.js'
 import { createConfigApi } from './config-api.js'
@@ -25,7 +27,7 @@ const theme = createTheme({
   headings: { fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif' },
   fontFamilyMonospace: 'ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace'
 })
-const injectedStyles = `${mantineStyles}\n${xyflowStyles}\n${styles}`
+const injectedStyles = `${mantineStyles}\n${xyflowStyles}\n${styles}\n${configStyles}\n${workspaceStyles}`
 
 function ensureStyles(ctx) {
   const tag = document.createElement('style')

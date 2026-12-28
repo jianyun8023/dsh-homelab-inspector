@@ -10,6 +10,11 @@ import type {
   AckAnomalyRequest,
   Anomaly,
   ConfigReadResult,
+  ConfigSaveRequest,
+  ConfigDraftRequest,
+  ConfigDraftResult,
+  ConfigHistoryRequest,
+  ConfigHistoryResult,
   ConfigSaveResult,
   ConfigValidateResult,
   EnqueuedRun,
@@ -67,7 +72,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /** 只带 `signal` 的 Remote 方法：Agent 工具调用时没有请求体。 */
-const SIGNAL_ONLY_ENDPOINTS = new Set(['overview', 'inventory', 'graph', 'engine-status', 'config-read', 'config-reset'])
+const SIGNAL_ONLY_ENDPOINTS = new Set(['overview', 'inventory', 'graph', 'engine-status', 'config-read'])
 
 export type * from './types.js'
 export { DiagnosisContractError, DiagnosisService, DIAGNOSIS_SCHEMA_VERSION, DIAGNOSIS_STATUSES, createDiagnosisOrchestrator, createDiagnosisRequest } from './diagnosis.js'
@@ -124,16 +129,21 @@ export class HomelabGateway extends TypertRemoteService {
 
   /** 保存并热重载配置；无效配置不落盘。 */
   @Remote('config-save')
-  async configSave(request: { yaml: string }, signal: AbortSignal): Promise<ConfigSaveResult> {
+  async configSave(request: ConfigSaveRequest, signal: AbortSignal): Promise<ConfigSaveResult> {
     void signal
     return this.engine.configSave(request)
   }
 
-  /** 恢复插件自带的默认 inventory。 */
-  @Remote('config-reset')
-  async configReset(signal: AbortSignal): Promise<ConfigSaveResult> {
+  @Remote('config-history')
+  async configHistory(request: ConfigHistoryRequest, signal: AbortSignal): Promise<ConfigHistoryResult> {
     void signal
-    return this.engine.configReset()
+    return this.engine.configHistory(request)
+  }
+
+  @Remote('config-draft')
+  async configDraft(request: ConfigDraftRequest, signal: AbortSignal): Promise<ConfigDraftResult> {
+    void signal
+    return this.engine.configDraft(request)
   }
 
   @Remote('overview')

@@ -151,7 +151,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 完全退出应用后，用应用自带的 CLI 安装或升级，再重新打开应用：
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.4.5.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.5.0.tgz
 ```
 
 也可以在应用的 设置 → 插件 → 添加插件 中选择 tarball。CLI 安装时会读取 profile 中的所有插件；
@@ -161,7 +161,7 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 ### DSH Web
 
 ```sh
-dsh plugin --profile web add web/dist/homelab-harness-0.4.5.tgz
+dsh plugin --profile web add web/dist/homelab-harness-0.5.0.tgz
 ```
 
 也可以在 Web 界面的 设置 → 插件 → 添加插件 中选择 tarball。登录按上文的 token 流程。非 localhost 的
@@ -245,11 +245,9 @@ selector 的绑定，未登记的节点不会按地址自动猜测。Prometheus 
 
 ### 可视化巡检配置
 
-驾驶舱“巡检配置”页可以编辑站点、节点（含组件、坐标与可观测性 selector）、服务及其组件、
-保护任务与连线；保存时服务端校验、生成 `checks/*/*.conf` 并热重载，无效配置不落盘。
-保护任务选择 Provider 后，来源按组件过滤，具有服务约束的目标可从已登记服务选择。展开任务可编辑专属参数、覆盖和排除对象。保留策略仍在高级 YAML 维护。
-高级 YAML 编辑与“恢复默认”在同一个页面；AI 辅助会按当前 inventory 结构生成草稿，粘贴回
-高级编辑器后仍需校验保存。配置写入是 NestWatch 内部状态，不改变生产 Agent 的只读工具集。
+驾驶舱“巡检配置”页按站点与设备、服务与集群、数据保护组织。可以从设备详情或拓扑打开对应设备。在接入向导中一起添加组件、关系与保护任务。任务表单支持专属参数、RPO、保留策略和覆盖范围。
+
+先查看变更，核对连接、覆盖范围等影响，再应用。引擎重新校验配置、生成清单并热重载。应用本身不连接设备。高级 YAML 支持导入、导出、比较历史和载入插件示例。所有候选都先进入草稿，AI 草稿会话无工具权限。详见[配置工作区与恢复](../docs/inspection-config-design.md)。
 
 配置文件位于 `$DSH_HOME/nestwatch/workspace/inventory.yaml`；插件升级只刷新脚本，不覆盖用户配置。
 
