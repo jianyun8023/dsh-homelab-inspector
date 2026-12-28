@@ -42,7 +42,9 @@ test('包声明 dsh.bundle.patch 与 engines.dsh，核心声明独立于 profile
   const packageRoot = path.resolve(import.meta.dirname, '..')
   const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'))
   assert.equal(manifest.dsh.bundle.patch, './cordis.bundle.yml')
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.2')
+  // DSH 用 semver.satisfies 检查 engines.dsh；0.x 的 `^` 会拒绝下一个 minor，
+  // 所以只设下限，下限为构建和测试所用的 DSH 版本。
+  assert.equal(manifest.engines.dsh, `>=${manifest.dependencies['@deepseek-ai/dsh']}`)
   assert.ok(manifest.files.includes('cordis.bundle.yml'))
 
   const bundle = fs.readFileSync(path.join(packageRoot, 'cordis.bundle.yml'), 'utf8')

@@ -34,7 +34,7 @@ DSH Desktop（desktop profile）
 
 ## 2. 前置条件
 
-- 已安装 DSH Desktop，版本满足插件声明的 `engines.dsh`（当前为 `^0.3.0-rc.2`，以
+- 已安装 DSH Desktop，版本满足插件声明的 `engines.dsh`（当前为 `>=0.4.0-rc.1`，以
   `web/packages/harness/package.json` 为准）。
 - 宿主机提供巡检脚本用到的命令行工具：`bash`、`ssh`、`kubectl`、`jq`、`curl`、`dig`，以及 TP-Link
   采集 CLI 使用的 `node`。它们必须能在 DSH 宿主进程的 PATH 中找到。安装后手动触发一次巡检，确认结果

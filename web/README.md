@@ -81,8 +81,10 @@ mise exec -- node web/packages/harness/scripts/pack-bundle.js
 
 产物 `web/dist/homelab-harness-<version>.tgz` 包含 `lib/`、`resources/`（示例 inventory、
 `check.sh`、`lib/`、`checks/`，不含任何 `.conf`）、`scripts/tplink-collector.js` 与 `cordis.bundle.yml`。
-仓库锁定 DSH `0.3.0-rc.2`，插件声明的 `engines.dsh` 兼容范围为 `^0.3.0-rc.2`。
-独立 profile 内的 pnpm 可能提示缺少 `@deepseek-ai/dsh*` peer 依赖，这些包由 DSH 宿主在加载时提供。
+仓库锁定 DSH `0.4.0-rc.1` 构建和测试，插件声明的 `engines.dsh` 为 `>=0.4.0-rc.1`，不设上限。
+DSH 安装和启动时用 `semver.satisfies` 检查这个范围；0.x 的 `^` 会拒绝下一个 minor，所以不使用 `^`。
+0.4 起 Cordis 的 timer 服务键为 `std:timer`，插件不再支持 DSH 0.3。
+`@deepseek-ai/dsh*` 由 DSH 宿主在加载时提供，分发包把它们声明为与 `engines.dsh` 同范围的可选 peer。
 安装后不需要源码仓库。引擎把内置脚本同步到 `$DSH_HOME/nestwatch/workspace/`，
 可在驾驶舱“巡检配置”页编辑清单。安装方式见下文“安装到 DSH”。
 

@@ -203,7 +203,7 @@ function runSummaryOf(run: Run): EngineRunSummary {
  * 结束并关闭数据库。
  */
 export class CollectorEngine extends Service implements CollectorEngineApi {
-  static inject = ['timer', 'subprocess', 'credentials']
+  static inject = ['std:timer', 'subprocess', 'credentials']
 
   private state: EngineStatus['state'] = 'starting'
   private error: string | null = null

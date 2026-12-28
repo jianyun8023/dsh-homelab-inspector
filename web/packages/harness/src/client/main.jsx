@@ -173,7 +173,7 @@ function applyPanels(ctx) {
 export const inject = ['remote']
 export async function apply(ctx) {
   const disposeRemote = await ctx.remote.$mount(TYPERT_REMOTE)
-  const panels = ctx.inject(['slots', 'remote.homelab', 'theme', 'layout', 'uiWorkspace'], applyPanels)
+  const panels = ctx.inject(['slots', 'remote:homelab', 'theme', 'layout', 'uiWorkspace'], applyPanels)
   try { await panels } catch (error) { await disposeRemote(); throw error }
   return async () => { await panels.dispose(); await disposeRemote() }
 }
