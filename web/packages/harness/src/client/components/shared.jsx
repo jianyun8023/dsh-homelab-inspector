@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Alert, Badge, ThemeIcon, UnstyledButton } from '@mantine/core'
-import { IconAlertTriangle, IconChevronRight, IconInfoCircle } from '@tabler/icons-react'
+import { Alert, Badge, UnstyledButton } from '@mantine/core'
+import { IconAlertTriangle, IconChevronRight } from '@tabler/icons-react'
 import { formatTime, moduleLabel, statusColor } from '../utils.js'
 import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
 import { DeviceIcon } from './DeviceIcon.jsx'
@@ -8,7 +8,6 @@ import { DeviceIcon } from './DeviceIcon.jsx'
 export function Empty({ title, children, state = 'empty', className = '' }) {
   const loading = state === 'loading'
   return <div className={`nw-empty nw-state-${state} ${className}`.trim()} data-state={state} role="status" aria-live="polite" aria-busy={loading || undefined} aria-label={title}>
-    <ThemeIcon size={48} radius="xl" variant="light" color="gray"><IconInfoCircle size={24} /></ThemeIcon>
     <strong>{title}</strong><span>{children}</span>
   </div>
 }

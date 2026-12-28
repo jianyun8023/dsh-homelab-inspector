@@ -1,12 +1,12 @@
 import * as React from 'react'
-import { ActionIcon, Badge, Button, Paper, ThemeIcon, UnstyledButton } from '@mantine/core'
+import { ActionIcon, Badge, Button, Paper, UnstyledButton } from '@mantine/core'
 import {
-  IconActivity, IconAlertTriangle, IconArrowBackUp, IconChevronRight, IconEyeOff,
+  IconArrowBackUp, IconChevronRight, IconEyeOff,
   IconExternalLink, IconHistory, IconRefresh, IconX
 } from '@tabler/icons-react'
 import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
 import { checkEvidence, eventList, haCoreUpdateUrl } from '../inspection.js'
-import { formatDuration, formatTime, moduleLabel, statusColor } from '../utils.js'
+import { formatDuration, formatTime, moduleLabel } from '../utils.js'
 import { Empty } from './shared.jsx'
 
 const filters = { all: '全部', pending: '待处理', deferred: '暂不处理' }
@@ -89,7 +89,7 @@ export function RunStatus({ run, name, readResults, onReplay, onDismiss }) {
 export function HaCoreUpdateLink({ href, name }) {
   if (!href) return null
   return <Button component="a" href={href} target="_blank" rel="noopener noreferrer"
-    className="nw-ha-update" variant="light" size="compact-sm" rightSection={<IconExternalLink size={14} />}
+    className="nw-ha-update" variant="subtle" size="compact-sm" rightSection={<IconExternalLink size={14} />}
     aria-label={`前往 ${name} 升级 HA Core`} title="在 Home Assistant 更新页确认安装">前往升级</Button>
 }
 
@@ -112,17 +112,16 @@ export function EventsPanel({ overview, inventory, loading, filter, onFilter, on
           return <article key={event.id} className={`nw-event status-${event.lastStatus}`}>
             <div className="nw-event-row">
               <UnstyledButton type="button" className="nw-event-main" aria-expanded={open} onClick={() => setExpanded(open ? null : event.id)} aria-label={`查看 ${name} ${event.checkId} 的异常证据`}>
-                <ThemeIcon color={statusColor(event.lastStatus)} variant="light" size={36} radius="md">{event.lastStatus === 'fail' ? <IconAlertTriangle size={19} /> : <IconActivity size={19} />}</ThemeIcon>
+                <IconChevronRight size={16} aria-hidden="true" />
                 <span className="nw-event-copy">
                   <strong>{name} <span>{DEVICE_STATUS[event.lastStatus] || '未知'}</span>{node?.stale && <span className="nw-event-stale">{freshnessLabel(node)}</span>}</strong>
-                  <small title={event.checkId}>{updateUrl ? 'HA Core 有可用更新' : service ? '服务' : moduleLabel(event.module)} · {event.checkId}</small>
+                  <small title={event.checkId}>{updateUrl ? 'HA Core 有可用更新' : service ? '服务' : moduleLabel(event.module)} · <code>{event.checkId}</code></small>
                   <em title={formatTime(event.openedAt)}>持续 {formatDuration(event.openedAt)} · #{event.lastRunId}</em>
                 </span>
-                <IconChevronRight size={16} />
               </UnstyledButton>
               <div className="nw-event-actions">
                 <HaCoreUpdateLink href={updateUrl} name={name} />
-                {node && <Button size="compact-sm" variant="subtle" onClick={() => onSelect(node.id, event)}>设备详情</Button>}
+                {node && <Button className="nw-event-link" size="compact-sm" variant="subtle" onClick={() => onSelect(node.id, event)}>设备详情</Button>}
                 <Button variant="default" size="compact-sm" disabled={runActive || !bound} aria-label={`复查 ${name} 的 ${moduleLabel(event.module)}`}
                   onClick={() => { if (open) setExpanded(null); onRun(event.module, event.target, event) }}
                   leftSection={<IconRefresh size={15} />}>{bound ? '复查模块' : '未绑定'}</Button>

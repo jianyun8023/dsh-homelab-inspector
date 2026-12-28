@@ -9,8 +9,7 @@ import {
   Modal,
   Paper,
   SegmentedControl,
-  Textarea,
-  ThemeIcon
+  Textarea
 } from '@mantine/core'
 import { deviceList, DEVICE_FILTERS, DEVICE_STATUS, freshnessLabel } from '../devices.js'
 import { DeviceIcon } from './DeviceIcon.jsx'
@@ -18,7 +17,6 @@ import { focusFirst, haCoreUpdateUrl } from '../inspection.js'
 import { EventsPanel, HaCoreUpdateLink, RunStatus } from './Inspections.jsx'
 import { PANEL_GROUPS, PANEL_PAGES } from '../panel-routes.js'
 import {
-  IconActivity,
   IconAlertTriangle,
   IconArrowBackUp,
   IconClock,
@@ -216,7 +214,7 @@ function ReplayAnomalyList({ anomalies = [], nodes = [] }) {
     {!sorted.length ? <Empty title="该时刻没有未恢复异常">仅显示当时已经出现且尚未恢复的异常。</Empty> : <div className="nw-event-list nw-replay-events">
       {sorted.map((anomaly) => <div key={anomaly.id} className={`nw-event status-${anomaly.lastStatus}`}>
         <span className="nw-event-main">
-          <ThemeIcon color={statusColor(anomaly.lastStatus)} variant="light" size={38} radius="md">{anomaly.lastStatus === 'fail' ? <IconAlertTriangle size={19} /> : <IconActivity size={19} />}</ThemeIcon>
+          <i className="nw-status-mark" aria-hidden="true" />
           <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId}</strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
         </span>
       </div>)}
@@ -387,7 +385,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
 
   return <div className="nw-cockpit" data-demo={demoMode ? 'true' : 'false'} data-nw-scheme={scheme}>
     <header className="nw-panel-toolbar">
-      <div><ActionIcon variant="subtle" color="gray" aria-label="切换 DSH 侧栏" onClick={onToggleSidebar}><IconLayoutSidebarLeftCollapse size={18} /></ActionIcon><strong>巢巡</strong>{demoMode && <Badge className="nw-demo-badge" color="yellow">DEMO</Badge>}</div>
+      <div><ActionIcon variant="subtle" color="gray" aria-label="切换 DSH 侧栏" onClick={onToggleSidebar}><IconLayoutSidebarLeftCollapse size={18} /></ActionIcon><strong>巢巡</strong>{demoMode && <Badge className="nw-demo-badge" color="yellow" variant="light">DEMO</Badge>}</div>
       <div><small title={data?.generatedAt ? formatTime(data.generatedAt) : undefined}>{data?.generatedAt ? `刷新于 ${formatClock(data.generatedAt)}` : '等待当前投影'}</small><ActionIcon variant="subtle" color="gray" aria-label="刷新当前状态" onClick={refresh}><IconRefresh size={17} /></ActionIcon><Button variant="subtle" color="gray" size="compact-sm" onClick={onBackToChat}>返回对话</Button></div>
     </header>
     <nav className="nw-workbench-nav" aria-label="巢巡内容">

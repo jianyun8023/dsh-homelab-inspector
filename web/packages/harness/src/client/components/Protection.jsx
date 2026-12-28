@@ -9,7 +9,6 @@ import {
   Paper,
   SegmentedControl,
   ScrollArea,
-  ThemeIcon,
   UnstyledButton
 } from '@mantine/core'
 import {
@@ -118,7 +117,7 @@ function ServiceRow({ job, selected, onSelect }) {
   const artifact = latest?.evidence?.[0]?.artifactAt
   const summary = latest?.evidence?.[0]?.summary
   return <UnstyledButton type="button" className={`nw-protection-service-row status-${job.status}${selected ? ' is-selected' : ''}`} onClick={() => onSelect(job.jobId)} aria-pressed={selected} aria-label={`${job.name} 详情，${statusLabel(job.status)}${selected ? '，已选中' : ''}`}>
-    <div className="nw-protection-service-name"><ThemeIcon size={38} radius="md" variant="light" color={job.category === 'backup' ? 'cyan' : job.category === 'sync' ? 'violet' : 'orange'}><CategoryIcon size={19} /></ThemeIcon><span><strong>{job.name}</strong><small>{job.source} → {job.target}</small></span></div>
+    <div className="nw-protection-service-name"><CategoryIcon className="nw-row-glyph" size={18} stroke={1.7} aria-hidden="true" /><span><strong>{job.name}</strong><small>{job.source} → {job.target}</small></span></div>
     <div className="nw-protection-service-status">{artifact && job.condition === 'observed' ? <Badge color="cyan" variant="light">有副本</Badge> : <StatusBadge status={job.status} condition={job.condition} stale={job.stale} />}<small title={reasonOf(job)}>{reasonOf(job)}</small></div>
     <div className="nw-protection-service-last"><strong>{backupTime(latest)}</strong><span title={summary}>{summary || formatObjectResult(latest)}</span></div>
     <div className="nw-protection-service-plan"><strong>{job.schedule || '计划未知'}</strong><span>下一次 {job.nextAt ? formatTime(job.nextAt) : '未计算'}</span><small>{formatRpo(job.rpoSeconds)}</small></div>
@@ -135,7 +134,7 @@ function Timeline({ entries = [], window }) {
 }
 
 function FailureCard({ failure, onSelect }) {
-  return <UnstyledButton type="button" className="nw-protection-failure" onClick={() => onSelect(failure.jobId)} aria-label={`查看失败任务 ${failure.jobName}`}><div><ThemeIcon size={32} radius="md" variant="light" color="red"><IconAlertTriangle size={17} /></ThemeIcon><span><strong>{failure.jobName}</strong><small>{failure.finishedAt ? formatTime(failure.finishedAt) : '完成时间未知'} · {conditionLabel(failure.condition)}</small></span></div><p>{failure.error || failure.items?.find((item) => item.error)?.error || '执行失败，未提供错误详情'}</p><IconChevronRight size={16} /></UnstyledButton>
+  return <UnstyledButton type="button" className="nw-protection-failure" onClick={() => onSelect(failure.jobId)} aria-label={`查看失败任务 ${failure.jobName}`}><div><IconAlertTriangle className="nw-row-glyph" size={17} stroke={1.7} aria-hidden="true" /><span><strong>{failure.jobName}</strong><small>{failure.finishedAt ? formatTime(failure.finishedAt) : '完成时间未知'} · {conditionLabel(failure.condition)}</small></span></div><p>{failure.error || failure.items?.find((item) => item.error)?.error || '执行失败，未提供错误详情'}</p><IconChevronRight size={16} /></UnstyledButton>
 }
 
 function CoverageGap({ gap, onSelect }) {
@@ -189,7 +188,7 @@ export function ProtectionPage({ filter, onFilter, protection, loading, error, w
   const included = jobs.reduce((sum, job) => sum + (job.coverage?.includedCount || 0), 0)
   const covered = jobs.reduce((sum, job) => sum + (job.coverage?.coveredCount || 0), 0)
   return <div className="nw-page nw-protection-page">
-    <WorkspaceHead title="备份与同步"><Group gap="sm" wrap="nowrap"><SegmentedControl value={window} onChange={onWindow} aria-label="保护时间窗" data={[{ value: '24h', label: '24H' }, { value: '7d', label: '7D' }, { value: '30d', label: '30D' }]} /><Button variant="default" leftSection={<IconRefresh size={16} />} onClick={onRefresh} loading={loading}>刷新来源</Button></Group></WorkspaceHead>
+    <WorkspaceHead title="备份与同步"><Group gap="sm" wrap="nowrap"><SegmentedControl value={window} onChange={onWindow} aria-label="保护时间窗" data={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }]} /><Button variant="default" leftSection={<IconRefresh size={16} />} onClick={onRefresh} loading={loading}>刷新来源</Button></Group></WorkspaceHead>
     {error && <InlineError className="nw-inline-error" color="yellow">部分保护来源刷新失败：{error}。对应任务已保持 unknown 或原有失败状态。</InlineError>}
     <div className="nw-protection-metrics">
       <ProtectionMetric label="备份任务" value={protection ? backups.length : '—'} hint={protection ? `共 ${jobs.length} 项任务` : '等待读取'} />

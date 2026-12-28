@@ -19,7 +19,7 @@ function CheckRow({ label, check }) {
   return <div className="nw-dns-check-row" data-check-label={label}>
     <span className="nw-dns-check-name">{label}</span>
     {check
-      ? <><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><code title={check.checkId}>{check.message || '无检查说明'}</code></>
+      ? <><Badge className={`nw-check-status status-${check.status}`} size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><code title={check.checkId}>{check.message || '无检查说明'}</code></>
       : <em>未采集</em>}
   </div>
 }
