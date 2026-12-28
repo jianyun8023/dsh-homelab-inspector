@@ -12,7 +12,7 @@ function nodeOf(overview, id) {
 
 function NodeStatus({ node }) {
   if (!node) return <Badge size="xs" color="gray" variant="outline">不在投影中</Badge>
-  return <Badge size="xs" color={statusColor(node.status)} variant="light">{DEVICE_STATUS[node.status] || '未知'}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
+  return <Badge className={node.stale ? undefined : `nw-check-status status-${node.status}`} size="xs" color={statusColor(node.status)} variant="light">{DEVICE_STATUS[node.status] || '未知'}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
 }
 
 function CheckRow({ label, check }) {

@@ -110,7 +110,7 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
             {result.error && <p className="nw-error-text">采集错误：{result.error}</p>}
             {checkId && checkId !== 'target.error' && checks[0]?.checkId !== checkId && <p className="nw-warn-text">本次未返回 {checkId}，无法确认恢复。</p>}
             {!checks.length && <p className="nw-muted">无可用检查项；请查看采集错误或原始输出。</p>}
-            <div className="nw-checks">{checks.map((check) => <Paper component="details" className={`nw-check status-${check.status}`} open={check.checkId === checkId || undefined} data-focus={check.checkId === checkId || undefined} key={check.checkId} radius="md"><summary><Badge size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><span><strong>{check.label}</strong><small>{check.message}</small></span></summary><code>{check.checkId}</code></Paper>)}</div>
+            <div className="nw-checks">{checks.map((check) => <Paper component="details" className={`nw-check status-${check.status}`} open={check.checkId === checkId || undefined} data-focus={check.checkId === checkId || undefined} key={check.checkId} radius="md"><summary><Badge className={`nw-check-status status-${check.status}`} size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><span><strong>{check.label}</strong><small>{check.message}</small></span></summary><code>{check.checkId}</code></Paper>)}</div>
             <details className="nw-raw"><summary>原始输出</summary>{result.configVersion && <p>配置版本 {result.configVersion}</p>}{result.rawOutput ? <pre>{result.rawOutput}</pre> : <p>未保留或未采集</p>}</details>
           </Card>
         })}
@@ -129,7 +129,7 @@ function NodesPage({ overview, sites, filters, setFilters, onSelect, grouped, vi
     <div className="nw-status-filters" role="group" aria-label="按状态筛选">
       {Object.entries(FILTER_ICONS).map(([value, Icon]) => {
         if (value === 'unknown' && !counts.unknown && filters.status !== value) return null
-        return <button key={value} type="button" className={`status-${value}`} aria-pressed={filters.status === value} disabled={!overview} onClick={() => setFilters({ ...filters, status: value })}>
+        return <button key={value} type="button" className={`status-${value}${overview && value !== 'all' && !counts[value] ? ' is-zero' : ''}`} aria-pressed={filters.status === value} disabled={!overview} onClick={() => setFilters({ ...filters, status: value })}>
           <Icon size={22} stroke={1.8} aria-hidden="true" />
           <span>{value === 'all' ? '全部' : DEVICE_STATUS[value]}</span>
           <strong>{overview ? counts[value] : '—'}</strong>
