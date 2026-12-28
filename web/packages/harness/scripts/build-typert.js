@@ -5,7 +5,7 @@ import { WorkspaceTypertGenerator } from '@deepseek-ai/dsh-typert-generator'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workspaceRoot = path.resolve(packageRoot, '../..')
-const [artifact] = new WorkspaceTypertGenerator(workspaceRoot).generate(['@homelab/harness'], ['host'])
+const [artifact] = new WorkspaceTypertGenerator(workspaceRoot).generate(['dsh-homelab-inspector'], ['host'])
 
 if (!artifact || artifact.face !== 'host' || !artifact.remote) {
   throw new Error('Typert generator did not emit the Homelab Host Remote contract')

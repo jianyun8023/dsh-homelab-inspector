@@ -1,15 +1,20 @@
-// 生成可分发的 @homelab/harness dsh bundle（tgz）。
+// 生成可分发的 dsh-homelab-inspector dsh bundle（tgz）。
 // 复制构建产物与 cordis.bundle.yml，生成把宿主 dsh 包装成 peerDependencies 的
 // package.json，避免安装到目标 profile 时重复拉取整套 dsh 运行时。
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { hostPeerDependencies, runtimeDependencies } from './bundle-deps.js'
+import { hostPeerDependencies, repositoryMetadata, runtimeDependencies } from './bundle-deps.js'
 
 const packageRoot = path.resolve(import.meta.dirname, '..')
 const outDir = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(packageRoot, '../../dist')
+const repoRoot = path.resolve(packageRoot, '../../..')
 
 const source = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'))
+// CI 里用 GITHUB_REPOSITORY（发布所在仓库，与 provenance 一致），本机用 origin 远端。
+const remote = process.env.GITHUB_REPOSITORY
+  || execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: repoRoot, encoding: 'utf8' })
+const repository = repositoryMetadata(remote, path.relative(repoRoot, packageRoot).split(path.sep).join('/'))
 
 fs.mkdirSync(outDir, { recursive: true })
 const staging = fs.mkdtempSync(path.join(outDir, '.bundle-'))
@@ -21,11 +26,18 @@ try {
   fs.mkdirSync(path.join(staging, 'scripts'))
   fs.copyFileSync(path.join(packageRoot, 'scripts/tplink-collector.js'), path.join(staging, 'scripts/tplink-collector.js'))
   fs.copyFileSync(path.join(packageRoot, 'cordis.bundle.yml'), path.join(staging, 'cordis.bundle.yml'))
+  // npm 包页展示 README，Apache-2.0 要求随分发附带许可证。
+  fs.copyFileSync(path.join(repoRoot, 'README.md'), path.join(staging, 'README.md'))
+  fs.copyFileSync(path.join(repoRoot, 'LICENSE'), path.join(staging, 'LICENSE'))
 
+  // 源码 package.json 保持 private，防止误发布工作区清单；npm 发布的是这里生成的清单。
   const bundle = {
     name: source.name,
     version: source.version,
-    description: 'NestWatch Homelab 只读插件：原生主区工作台、工具卡片与 homelab-readonly preset',
+    description: source.description,
+    keywords: source.keywords,
+    license: source.license,
+    ...repository,
     type: 'module',
     exports: source.exports,
     files: ['lib/', 'resources/', 'scripts/tplink-collector.js', 'cordis.bundle.yml'],

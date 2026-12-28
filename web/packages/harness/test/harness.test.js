@@ -418,7 +418,7 @@ test('只读运维 preset 只挂载 persona、仅搜索的 Web 与 Homelab 只�
   // 模型只能看到下面这些工具，没有 Shell、文件、编辑、Web Fetch、子 Agent 或后台作业。
   const section = presetSection(bundleSource, 'preset-homelab-readonly')
   assert.deepEqual(presetPlugins(section), [
-    '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-persona', '@deepseek-ai/dsh-tool-web', '@homelab/harness/tools'
+    '@deepseek-ai/dsh-agent-preset', '@deepseek-ai/dsh-persona', '@deepseek-ai/dsh-tool-web', 'dsh-homelab-inspector/tools'
   ])
   assert.match(section, /- id: tool-web\n\s+name: '@deepseek-ai\/dsh-tool-web'\n\s+config:\n\s+search: true\n\s+fetch: false\n\s+searchTimeoutMs: 60000/m)
   assert.doesNotMatch(bundleSource, /fetch: true/)
@@ -448,7 +448,7 @@ test('preset 通过包 id 引用 Homelab 工具，不依赖镜像绝对路径', 
   // 只看 preset 声明段，避免把其它插件清单误判为 preset 插件。
   const section = preset.slice(preset.indexOf('- id: preset-homelab-readonly'))
   assert.doesNotMatch(section, /\/app\/web\/packages\/harness\/lib\/tools\.js/)
-  assert.match(section, /@homelab\/harness\/tools/)
+  assert.match(section, /dsh-homelab-inspector\/tools/)
   // 只读 preset 不得引入任何写入/子 Agent/Web Fetch 能力插件；仅搜索的
   // tool-web 挂载由上方 Web Search 测试单独断言。
   assert.doesNotMatch(section, /dsh-tool-bash|dsh-tool-fs|dsh-subagent|dsh-tool-workflow|dsh-tool-str-replace-editor/i)

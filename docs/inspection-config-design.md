@@ -4,7 +4,7 @@
 
 ## 目标
 
-- **插件自带巡检**：`@homelab/harness` 安装后不需要外部仓库、Docker 或独立采集服务；
+- **插件自带巡检**：`dsh-homelab-inspector` 安装后不需要外部仓库、Docker 或独立采集服务；
   巡检脚本、默认 inventory 与生成器随插件分发。
 - **可视化配置**：在 DeepSeek 桌面端或 Web 驾驶舱里编辑站点、节点、服务及其组件、
   可观测性 selector、保护任务与连线；表单为主，高级 YAML 兜底，AI 辅助生成草稿。

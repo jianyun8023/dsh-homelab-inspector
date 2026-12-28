@@ -9,7 +9,7 @@
 ## 1. 目标
 
 把现在独立运行的 Go Collector（独立进程、独立容器、Unix Socket API、18400 桥接）
-变成 `@homelab/harness` 插件内部的一部分：安装/部署一个 DSH 插件即拥有采集、存储、
+变成 `dsh-homelab-inspector` 插件内部的一部分：安装/部署一个 DSH 插件即拥有采集、存储、
 投影和 API，不再有第二个服务。
 
 可验收的判断标准：
@@ -261,7 +261,7 @@ AGENTS.md 现行条款是“SSH/kubeconfig 只提供给 Collector；Harness 不�
 
 ```text
 浏览器 → Harness Browser Bundle → Typert Remote（trusted-host 栅栏）
-       → Harness Host 插件 @homelab/harness
+       → Harness Host 插件 dsh-homelab-inspector
            ├─ HomelabGateway（25 个 Remote 方法，含 engine-status）
            └─ CollectorEngine（Service: ctx.nestwatchCollector）
                ├─ SnapshotManager（inventory 加载 / 规范化 / 配置快照与审计）

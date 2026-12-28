@@ -1,0 +1,82 @@
+name: Release
+# 推送 v* 标签时，把插件包发布到 npm（可信发布，不用 token）和 GitHub Release。
+# DSH 只对按 npm 包名安装的插件提供应用内更新。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 创建 GitHub Release
+      id-token: write   # npm 可信发布与 provenance
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@v4
+
+      - name: Check npm supports trusted publishing
+        run: |
+          npm_version=$(npm --version)
+          if ! node -e "const [a,b,c]=process.argv[1].split('.').map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$npm_version"; then
+            echo "::error::npm $npm_version is older than 11.5.1, which trusted publishing needs"
+            exit 1
+          fi
+
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./web/packages/harness/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - name: Install Web workspace dependencies
+        run: mise run install
+
+      # verify-ci 包含静态检查、站点数据扫描、build、test，以及打包到 web/dist/ 和检查打包内容。
+      - name: Run CI gate and pack the bundle
+        run: mise run verify-ci
+
+      - name: Publish to npm
+        run: |
+          name=$(node -p "require('./web/packages/harness/package.json').name")
+          version=$(node -p "require('./web/packages/harness/package.json').version")
+          # 后续步骤失败后重跑时，不再重复发布。
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping publish"
+            exit 0
+          fi
+          # 预发布版本打 next，latest 只给正式版，DSH 把 latest 当作可用更新。
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          npm publish "web/dist/$name-$version.tgz" --access public --tag "$tag"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(node -p "require('./web/packages/harness/package.json').name")
+          version=${GITHUB_REF_NAME#v}
+          archive="web/dist/$name-$version.tgz"
+          notes="安装：完全退出 DSH Desktop 后运行 \`dsh plugin --profile desktop add $name\`（从 npm 安装，以后可在 DSH 的 插件 页更新），或在 插件 → 添加插件 里输入 \`$name\`。也可以下载下面的 \`$name-$version.tgz\` 离线安装。需要 DSH 满足 \`engines.dsh\`（见包内 package.json）。"
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+              --notes "$notes" --generate-notes --verify-tag $prerelease
+          fi

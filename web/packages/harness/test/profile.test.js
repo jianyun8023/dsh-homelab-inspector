@@ -17,16 +17,16 @@ test('prepareProfile 生成标准 bundle profile 与包符号链接', () => {
   const profileDir = path.join(dshHome, 'profiles/web')
   const manifest = JSON.parse(fs.readFileSync(path.join(profileDir, 'package.json'), 'utf8'))
   assert.deepEqual(manifest.dsh.profile.bundles, PROFILE_BUNDLES)
-  assert.deepEqual(PROFILE_BUNDLES, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@homelab/harness'])
-  assert.equal(manifest.dependencies['@homelab/harness'], `link:${packageRoot}`)
-  assert.equal(fs.readlinkSync(path.join(profileDir, 'node_modules/@homelab/harness')), packageRoot)
+  assert.deepEqual(PROFILE_BUNDLES, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-homelab-inspector'])
+  assert.equal(manifest.dependencies['dsh-homelab-inspector'], `link:${packageRoot}`)
+  assert.equal(fs.readlinkSync(path.join(profileDir, 'node_modules/dsh-homelab-inspector')), packageRoot)
   assert.equal(fs.readFileSync(path.join(profileDir, 'cordis.patch.yml'), 'utf8'), 'trustedHosts: []\n')
 })
 
 test('prepareProfile 重复执行会替换旧插件目录并保留 profile 覆盖', () => {
   const dshHome = tempHome()
   const packageRoot = path.resolve(import.meta.dirname, '..')
-  const stale = path.join(dshHome, 'profiles/web/node_modules/@homelab/harness')
+  const stale = path.join(dshHome, 'profiles/web/node_modules/dsh-homelab-inspector')
   fs.mkdirSync(stale, { recursive: true })
   fs.writeFileSync(path.join(stale, 'stale.txt'), 'old copy')
 
@@ -48,7 +48,7 @@ test('包声明 dsh.bundle.patch 与 engines.dsh，核心声明独立于 profile
   assert.ok(manifest.files.includes('cordis.bundle.yml'))
 
   const bundle = fs.readFileSync(path.join(packageRoot, 'cordis.bundle.yml'), 'utf8')
-  assert.match(bundle, /- id: homelab-harness\n\s+name: '@homelab\/harness'/m)
+  assert.match(bundle, /- id: homelab-harness\n\s+name: 'dsh-homelab-inspector'/m)
   assert.match(bundle, /- id: preset-homelab-readonly\n\s+name: '@deepseek-ai\/dsh-agent-preset'/m)
   // 部署环境的启用/禁用覆盖留在 profile，不进入产品 bundle。
   assert.doesNotMatch(bundle, /disabled: true|trustedHosts|webserver|agent-preset-registry/)

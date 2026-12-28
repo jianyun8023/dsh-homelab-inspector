@@ -2,7 +2,7 @@
 
 本文件记录 Agent 在仓库中工作的长期约定、代码入口和验证要求。设计与运维说明放在 `docs/`，不在这里维护 TODO 或重复历史报告。这是公开仓库：真实站点清单、部署快照和带环境信息的验收证据保存在私有配置库，不进入本仓库。
 
-产品内部名称仍为 NestWatch（巢巡）：环境变量前缀 `NESTWATCH_*`、数据目录 `/data/nestwatch` 与包名 `@homelab/harness` 为兼容已有部署保持不变。
+产品内部名称仍为 NestWatch（巢巡）：环境变量前缀 `NESTWATCH_*`、数据目录 `$DSH_HOME/nestwatch` 与插件行 id `homelab-harness` 为兼容已有部署保持不变。npm 包名为 `dsh-homelab-inspector`（0.5.1 起，此前为 `@homelab/harness`）。
 
 ## 工作约定
 
@@ -39,7 +39,7 @@
 
 ```text
 浏览器 → Harness Browser Bundle → Typert Remote（trusted-host 栅栏）
-       → Harness Host 插件：@homelab/harness
+       → Harness Host 插件：dsh-homelab-inspector
            ├─ HomelabGateway：Remote → CollectorEngine（无 HTTP/Socket 中转）
            └─ CollectorEngine：调度 / 队列 / SQLite / 投影 / 来源采集
        → inventory 白名单巡检脚本（checks/<module>/check.sh）
@@ -70,7 +70,9 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `web/packages/harness/src/client/` | React 驾驶舱、projection store、RPC 白名单与展示组件 |
 | `web/packages/harness/test/`、`scripts/browser-acceptance.js` | Harness 单元/边界测试、采集引擎测试与浏览器验收 |
 | `tests/`、`web/tests/` | 根巡检入口与 JSONL 契约测试 |
-| `web/packages/harness/scripts/pack-bundle.js` | 打包插件 bundle `web/dist/homelab-harness-<version>.tgz` |
+| `web/packages/harness/scripts/pack-bundle.js`、`bundle-deps.js` | 生成分发用 `package.json` 并打包 `web/dist/dsh-homelab-inspector-<version>.tgz`（npm 与 GitHub Release 发布的就是它） |
+| `web/packages/harness/scripts/check-package.js` | 检查 tgz：入口、bundle patch、资源、导入、无 `.conf`、`engines.dsh` 为范围、dsh 包只作 peer、`repository.url` |
+| `.github/workflows/release.yml` | `v*` 标签：跑 verify-ci 与打包检查，用 npm 可信发布发布 tgz 并创建 GitHub Release |
 | `docs/` | 设计与运维说明（示例使用虚构站点） |
 
 ## 修改规则
@@ -90,7 +92,7 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 
 ### 采集引擎与 Harness
 
-- 引擎是 `@homelab/harness` 插件的一部分：`apply()` 总是启动 `CollectorEngine`，网关 Remote 方法直接委托 `ctx.nestwatchCollector`。不存在 HTTP/Socket 采集路径、`engine` 迁移开关或 `collectorEndpoint` 设置。
+- 引擎是 `dsh-homelab-inspector` 插件的一部分：`apply()` 总是启动 `CollectorEngine`，网关 Remote 方法直接委托 `ctx.nestwatchCollector`。不存在 HTTP/Socket 采集路径、`engine` 迁移开关或 `collectorEndpoint` 设置。
 - 配置只走插件 `Config` 与环境变量：`repoRoot`/`NESTWATCH_REPO_ROOT`、`dataDir`/`NESTWATCH_DATA_DIR`、`inventoryPath`（仅插件配置，默认 `<repoRoot>/inventory.yaml`）、`checkTimeoutSeconds`、`disableScheduler`、`disableProtectionRefresh`/`NESTWATCH_DISABLE_PROTECTION_REFRESH`、`NESTWATCH_GRAFANA_URL`（可选，节点详情的 Grafana Explore 跳转）与数据源凭据。密钥只走环境变量，不进配置文件、日志或错误信息。
 - 调度开关：插件配置 `disableScheduler: true` 或环境变量 `NESTWATCH_DISABLE_SCHEDULER=1` 都会关闭调度；环境变量只加严，显式 `false` 不能覆盖它（`src/collector/config.ts` 与 `test/collector-config.test.js` 覆盖该行为）。
 - 数据展示和诊断保留 `runId`、采集时间、`checkId`、`configVersion` 等证据；明确区分当前投影、历史数据、stale、缺失与采集失败，不能将无数据默认成正常。引擎错误用显式错误（`EngineUnavailableError`、`EngineRequestError`）表达，不静默返回空数据。
@@ -117,8 +119,9 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 | `mise run inventory-dry-run` / `inventory-write` / `inventory-check` | 预览 / 写入 / 校验目标清单（依赖 `mise run build` 产物） |
 | `mise run test-ui` | Playwright 桌面与手机验收；依赖本机 Chrome，可用 `PLAYWRIGHT_CHROME_PATH` 指定 |
 | `mise run scan-site-data` | 站点数据与密钥扫描 |
-| `mise run verify-ci` | 静态检查、站点数据扫描、build、test；不含浏览器验收 |
-| `mise run verify` | 部署前完整门禁：静态检查、站点数据扫描、build、test、test-ui |
+| `mise run package` | 打包到 `web/dist/` 并运行 `check-package.js`（依赖 `mise run build` 产物） |
+| `mise run verify-ci` | 静态检查、站点数据扫描、build、test、package；不含浏览器验收 |
+| `mise run verify` | 部署前完整门禁：静态检查、站点数据扫描、build、test、package、test-ui |
 | `make check` / `make openwrt-check` | 真实全量 / 单模块巡检 |
 | `./checks/openwrt/check.sh lab-router` | 真实单目标巡检；加 `--format=jsonl` 可验证 JSONL 模式 |
 
@@ -127,16 +130,16 @@ Node.js 负责 Harness Host、Typert Remote、采集引擎、存储、投影与�
 - **纯文档**：核对路径、命令、事实依据与 diff，不必运行构建或设备巡检。
 - **采集引擎、共享契约或 Harness**：至少运行 `mise run build` 和 `mise run test`。
 - **UI 交互、布局或视觉结果**：追加 `mise run test-ui`，新增交互应补充对应桌面/手机断言。
-- **插件打包或安装配置**（`package.json` 的 `files`/`dsh` 字段、`cordis.bundle.yml`、`scripts/pack-bundle.js`、`sync-resources.js`）：打包后检查 tarball 内容（`lib/`、`resources/`、无 `.conf`、无站点数据），并在 DSH Desktop 中安装验证引擎启动；无法安装时记录为未验证。
+- **插件打包或安装配置**（`package.json` 的 `files`/`dsh`/`engines` 字段、`cordis.bundle.yml`、`scripts/pack-bundle.js`、`bundle-deps.js`、`check-package.js`、`sync-resources.js`）：运行 `mise run package` 检查 tarball 内容，并在 DSH Desktop 中安装验证引擎启动；无法安装时记录为未验证。`engines.dsh` 只设下限（构建和测试所用的 DSH 版本），不用 `^`：DSH 用 `semver.satisfies` 检查它，0.x 的 `^` 会拒绝下一个 minor。
 - **巡检脚本**：对修改脚本执行 `bash -n`；对模块清单全部真实目标验证文本/JSONL；临时调整阈值验证 WARN/FAIL，并确认根入口不会短路。设备不可达或无法执行时，明确列出未验证项，不能用 fixture 替代真机结论。
 - **inventory / 生成器**：先 `mise run build`（生成 `lib/collector`），再执行 `mise run inventory-check`。
 
-CI 配置以 `.github/workflows/verify.yml` 为准，不发布镜像。安装到 DSH Desktop 前先跑完整门禁 `mise run verify`；验证失败不得安装。常规迭代无需额外生成报告和截图归档，按里程碑或用户要求记录证据即可。
+CI 配置以 `.github/workflows/verify.yml` 与 `release.yml` 为准，不发布镜像。发布只经 `v*` 标签触发 `release.yml`（版本号须与 `web/packages/harness/package.json` 一致），推送标签前先跑 `mise run verify`；不要从本机手动 `npm publish`，首次发布引导除外。安装到 DSH Desktop 前先跑完整门禁 `mise run verify`；验证失败不得安装。常规迭代无需额外生成报告和截图归档，按里程碑或用户要求记录证据即可。
 
 ## 凭据与部署
 
 - 不提交密钥、密码、模型凭据、kubeconfig 或含秘密的输出；inventory 只存声明性配置。
-- 部署方式只有插件 bundle：`mise run build` 后用 `scripts/pack-bundle.js` 打包，完全退出 DSH Desktop，再用应用自带 CLI `dsh plugin --profile desktop add <tgz>` 安装（或在应用 设置 → 插件 中添加）。不使用 Docker、Compose 或镜像。
+- 部署方式只有插件 bundle：完全退出 DSH Desktop，用应用自带 CLI `dsh plugin --profile desktop add dsh-homelab-inspector` 从 npm 安装（以后可在插件页更新）；验证未发布的构建时用 `mise run package` 打包，再 `add <tgz 绝对路径>`。不使用 Docker、Compose 或镜像。
 - 数据在 `$DSH_HOME/nestwatch`（默认 `~/.dsh/nestwatch`）：`collector.db` 与 `workspace/`。数据库不兼容 NestWatch 旧库；从旧版本切换时退出应用，把旧目录整个移走备份，再把转换好的配置放进新 `workspace/`。不得删除用户数据目录。
 - TP-Link 密码用 DSH 凭据引用 `NESTWATCH_TPLINK_PASSWORD`；Prometheus/Loki/Grafana 与调度开关等设置从宿主进程环境读取，DSH 启动时会加载 `$DSH_HOME/.env`。模型凭据由 DSH 自身管理，与采集凭据分开。
 - 宿主机需要巡检脚本用到的 `bash`、`ssh`、`kubectl`、`jq`、`curl`、`dig` 与 PATH 上的 `node`；SSH 使用当前用户的配置与 `known_hosts`，不得为了让巡检通过而关闭主机密钥校验。

@@ -7,7 +7,7 @@
  */
 export function wrapClientBundle(bundled) {
   return `window.__ModuleLoader__.load({
-  id: "@homelab/harness",
+  id: "dsh-homelab-inspector",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;

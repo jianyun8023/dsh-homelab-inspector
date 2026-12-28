@@ -1,6 +1,6 @@
 # 插件内采集引擎
 
-把原 Go Collector 的职责搬进 `@homelab/harness` 宿主进程。设计见
+把原 Go Collector 的职责搬进 `dsh-homelab-inspector` 宿主进程。设计见
 [`docs/collector-in-plugin-design.md`](../../../../../docs/collector-in-plugin-design.md)，
 实施计划与模块契约见
 [`docs/collector-in-plugin-implementation.md`](../../../../../docs/collector-in-plugin-implementation.md)。
@@ -21,7 +21,7 @@
   只在该模块执行前解析固定的 DSH 凭据引用 `NESTWATCH_TPLINK_PASSWORD`，不缓存密码。
   保护来源的 SSH、kubectl 和短时元数据代理同样由宿主启动、终止，子进程只接收白名单环境变量。
 - 所有对外响应必须符合 `src/types.ts` 的 Typert 契约；测试以 `../lib/collector/`
-  产物为准（`pnpm --filter @homelab/harness test` 会先构建）。
+  产物为准（`pnpm --filter dsh-homelab-inspector test` 会先构建）。
 
 ## 目录
 

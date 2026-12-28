@@ -3,15 +3,16 @@
 家庭实验室只读智能运维台：巡检脚本、状态采集、Web 界面、配置与文档。项目原名
 NestWatch（巢巡），工作台入口和文档中仍沿用这个名字。
 
-插件以 DeepSeek Harness（DSH）双端插件 `@homelab/harness` 分发。宿主内的
+插件以 DeepSeek Harness（DSH）双端插件 `dsh-homelab-inspector` 分发。宿主内的
 `CollectorEngine` 使用 DSH 的定时器和子进程服务执行只读巡检，状态与历史保存在 SQLite。
 驾驶舱和只读 Agent 通过同一个 Typert 网关读取结果。插件只在 DSH 宿主中运行，没有容器部署，
 也没有独立的采集服务；生产是 DSH Desktop 的 `desktop` profile。详见[插件安装与运行](web/README.md)、
 [DSH Desktop 部署、备份、升级与回滚](docs/ops-deployment-backup-upgrade-rollback.md)
 和[采集引擎 API](docs/collector-api.md)。
 
-环境变量前缀 `NESTWATCH_*`、数据目录名 `nestwatch`（`$DSH_HOME/nestwatch`）和包名
-`@homelab/harness` 沿用原名。
+环境变量前缀 `NESTWATCH_*` 和数据目录名 `nestwatch`（`$DSH_HOME/nestwatch`）沿用原名。
+0.5.1 起 npm 包名由 `@homelab/harness` 改为 `dsh-homelab-inspector`，从旧包切换的步骤见
+[运行手册](docs/ops-deployment-backup-upgrade-rollback.md#35-从-homelabharness-切换)。
 
 ## 示例拓扑
 
@@ -79,20 +80,26 @@ DNS 上游、集群入口和存储依赖都在 inventory 中用显式连线登�
 
 ## 快速开始
 
-安装到 DSH 时先在仓库根目录构建插件包，产物为 `web/dist/homelab-harness-<version>.tgz`。
+需要 DSH 0.4.0-rc.1 或更新版本（`engines.dsh` 为 `>=0.4.0-rc.1`，不设上限）。推荐从 npm 安装，
+以后可以直接在 DSH 的 **插件** 页更新。完全退出 DSH Desktop，用应用自带的 CLI 安装，再打开应用：
+
+```sh
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-homelab-inspector
+```
+
+也可以在 **插件 → 添加插件** 里输入 `dsh-homelab-inspector`。新版本发布后，插件页会显示「可更新」；
+pnpm 默认要等新版本发布满一天才安装它（`minimumReleaseAge`）。安装后从「巢巡」进入工作台，
+在「巡检配置」中把示例清单改成自己的站点。
+
+不经过 npm 时，安装本仓库 GitHub Releases 页里的 tgz，
+或在仓库根目录自己打包（产物为 `web/dist/dsh-homelab-inspector-<version>.tgz`），再用
+`dsh plugin --profile desktop add <tgz>` 安装。从 tgz 安装的插件不会出现应用内更新。
 
 ```sh
 mise install
 mise run install
 mise run build
-mise exec -- node web/packages/harness/scripts/pack-bundle.js
-```
-
-完全退出 DSH Desktop，用应用自带的 CLI 安装，再打开应用（也可以在 设置 → 插件 → 添加插件 中选择
-tarball）。安装后从「巢巡」进入工作台，在「巡检配置」中把示例清单改成自己的站点。
-
-```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add <tgz>
+mise run package    # 打包并检查打包内容
 ```
 
 宿主机需要的命令行工具、SSH 与凭据、环境变量和升级步骤见

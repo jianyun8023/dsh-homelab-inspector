@@ -1,7 +1,7 @@
 # Homelab Harness Web（阶段一基础 + 阶段二只读能力）
 
 功能覆盖与验证边界见[全面验证计划](../docs/verification-plan.md)。
-采集器已并入 `@homelab/harness` 插件（Phase 4）：Go Collector、`/v1` Unix Socket API、
+采集器已并入 `dsh-homelab-inspector` 插件（Phase 4）：Go Collector、`/v1` Unix Socket API、
 collector 容器与 18400 回环桥接全部删除，历史留在 git。容器部署（Compose、镜像与部署脚本）
 也已删除：插件只在 DSH 宿主中运行，生产是 DSH Desktop 的 `desktop` profile。
 
@@ -45,7 +45,7 @@ dsh 0.1.5 起（0.2.1 保持）回环入口也需要 token 认证：`mise run de
 
 ## Harness 插件集成
 
-`@homelab/harness` 使用 dsh 官方双端插件和 Typert Remote 链路。Host 的
+`dsh-homelab-inspector` 使用 dsh 官方双端插件和 Typert Remote 链路。Host 的
 `HomelabGateway` 继承 `TypertRemoteService`，每个 Remote 方法直接委托插件内引擎
 `ctx.nestwatchCollector`（没有 HTTP/Unix Socket 中转）；构建时由
 `@deepseek-ai/dsh-typert-generator` 生成 `./typert` 与 `./remote` 产物，Host 侧由
@@ -64,10 +64,10 @@ typert-loader 登记严格契约，Browser 侧通过 `ctx.remote.$mount()` 挂�
 引擎在宿主内维护 inventory 快照、串行队列和 SQLite（schema `homelab-inspector` v1）。卸载时取消并等待在途采集结束，
 再关闭数据库。执行不依赖模型会话，生产 Agent 无法直接调用上述服务。插件配置和 inventory 不保存密钥。
 
-`@homelab/harness` 以标准 dsh bundle 安装：包内 `cordis.bundle.yml` 通过
+`dsh-homelab-inspector` 以标准 dsh bundle 安装：包内 `cordis.bundle.yml` 通过
 `package.json` 的 `dsh.bundle.patch` 声明宿主插件与 `homelab-readonly`、`homelab-config-draft`
 两个 preset。开发时 `scripts/dev.js` 在 `$DSH_HOME/profiles/web` 写入 profile 的 `package.json`
-（`dsh.profile.bundles` 按 `dsh-base` → `dsh-web-app` → `@homelab/harness` 排序），把包链接到
+（`dsh.profile.bundles` 按 `dsh-base` → `dsh-web-app` → `dsh-homelab-inspector` 排序），把包链接到
 `node_modules`，再用 `cordis.dev.yml` 加上已保存的插件配置生成 profile 自己的 patch 层
 `cordis.patch.yml`。安装到 DSH Desktop 或 DSH Web 时由 `dsh plugin add` 维护目标 profile，
 插件不附带额外的 profile 补丁。
@@ -75,12 +75,16 @@ typert-loader 登记严格契约，Browser 侧通过 `ctx.remote.$mount()` 挂�
 ### 分发为 bundle
 
 ```sh
-mise exec -- pnpm --dir web --filter @homelab/harness build
-mise exec -- node web/packages/harness/scripts/pack-bundle.js
+mise run build
+mise run package
 ```
 
-产物 `web/dist/homelab-harness-<version>.tgz` 包含 `lib/`、`resources/`（示例 inventory、
-`check.sh`、`lib/`、`checks/`，不含任何 `.conf`）、`scripts/tplink-collector.js` 与 `cordis.bundle.yml`。
+产物 `web/dist/dsh-homelab-inspector-<version>.tgz` 包含 `lib/`、`resources/`（示例 inventory、
+`check.sh`、`lib/`、`checks/`，不含任何 `.conf`）、`scripts/tplink-collector.js`、`cordis.bundle.yml`、
+README 与 LICENSE。`pack-bundle.js` 生成分发用的 `package.json`；源码 `package.json` 保持 `private`，
+防止把工作区清单误发布。`check-package.js` 解开 tgz，检查导出入口、bundle patch、运行时资源和相对导入
+都已打包，裸导入都已声明，没有 `.conf`，没有 `private`，`engines.dsh` 是范围而非固定版本，
+`@deepseek-ai/dsh*` 不在 `dependencies` 中，`repository.url` 指向 GitHub 仓库。
 仓库锁定 DSH `0.4.0-rc.1` 构建和测试，插件声明的 `engines.dsh` 为 `>=0.4.0-rc.1`，不设上限。
 DSH 安装和启动时用 `semver.satisfies` 检查这个范围；0.x 的 `^` 会拒绝下一个 minor，所以不使用 `^`。
 0.4 起 Cordis 的 timer 服务键为 `std:timer`，插件不再支持 DSH 0.3。
@@ -90,7 +94,7 @@ DSH 安装和启动时用 `semver.satisfies` 检查这个范围；0.x 的 `^` �
 
 Agent 的只读边界由插件 bundle 中的 `homelab-readonly` preset 提供。dsh 0.2.1 起模型工具由
 `dsh-agent-preset-registry` 的显式声明提供：该 preset 只挂 persona、以仅搜索配置启用的 `tool-web`
-（`web_search` 开启、`web_fetch` 关闭），以及通过包 id `@homelab/harness/tools` 引用的 Homelab
+（`web_search` 开启、`web_fetch` 关闭），以及通过包 id `dsh-homelab-inspector/tools` 引用的 Homelab
 只读工具；没有 Shell、文件、编辑、Web Fetch、子 Agent 或后台作业。`homelab-config-draft` preset
 只挂 persona。这不是整机锁定：用户 profile 里的其它 preset 仍有完整工具，做 Homelab 运维时应选择
 `homelab-readonly`。旧的生产 profile 逐行禁用 base 工具并隐藏其它 preset，已随容器部署删除。
@@ -103,7 +107,7 @@ Agent 的只读边界由插件 bundle 中的 `homelab-readonly` preset 提供。
 （`web-search-deepseek`，provider id `deepseek-official`），通过 DeepSeek Anthropic 兼容
 端点的 `web_search_20250305` 原生 server tool 获取结构化结果。它复用设置页 Models 中
 存储的 `DEEPSEEK_API_KEY` 凭据引用，无需为搜索单独配置密钥。DSH Desktop 与 DSH Web 的搜索
-provider 由所在 profile 决定，插件 bundle 不覆盖。此前由 `@homelab/harness/web-search-anthropic`
+provider 由所在 profile 决定，插件 bundle 不覆盖。此前由 `dsh-homelab-inspector/web-search-anthropic`
 插件承载 MiniMax 参数的方案已于 2026-09-19 移除。
 
 NestWatch 自 0.3.0 起使用 DSH 原生主区工作台，通过 `sidebar.panellist` 与 `main` 注册。
@@ -150,23 +154,24 @@ profile。备份、升级、回滚与从旧版本切换的完整步骤见
 
 ### DSH Desktop
 
-完全退出应用后，用应用自带的 CLI 安装或升级，再重新打开应用：
+完全退出应用后，用应用自带的 CLI 从 npm 安装，再重新打开应用。以后可以在 DSH 的 **插件** 页更新：
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add web/dist/homelab-harness-0.5.0.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-homelab-inspector
 ```
 
-也可以在应用的 设置 → 插件 → 添加插件 中选择 tarball。CLI 安装时会读取 profile 中的所有插件；
+验证本地构建时把包名换成 `web/dist/dsh-homelab-inspector-<version>.tgz` 的绝对路径；从 tgz 安装的插件
+没有应用内更新。也可以在应用的 设置 → 插件 → 添加插件 中输入包名或选择 tarball。CLI 安装时会读取 profile 中的所有插件；
 如果其中有链接到受 macOS 隐私保护目录（如“文稿”）的本地插件，终端需要先在 系统设置 → 隐私与安全性 →
 文件与文件夹 中获得访问权限，否则会报 `EPERM` 并中止，profile 不变。
 
 ### DSH Web
 
 ```sh
-dsh plugin --profile web add web/dist/homelab-harness-0.5.0.tgz
+dsh plugin --profile web add dsh-homelab-inspector
 ```
 
-也可以在 Web 界面的 设置 → 插件 → 添加插件 中选择 tarball。登录按上文的 token 流程。非 localhost 的
+也可以在 Web 界面的 设置 → 插件 → 添加插件 中输入包名或选择 tarball。登录按上文的 token 流程。非 localhost 的
 HTTP 源不是浏览器安全上下文，`crypto.randomUUID`/`crypto.subtle` 缺失会导致 dsh 连接握手失败。
 本仓库不提供 LAN 或公网入口方案，任何对外入口都必须先完成 TLS 与认证设计。
 
@@ -221,10 +226,29 @@ mise run test-ui
   UI 验收同时关闭定时巡检与保护来源后台刷新，不触发真实设备巡检。
 - CI（`.github/workflows/verify.yml`）在 push 与 PR 时执行 `mise run verify-ci`：
   静态检查（根 `check.sh`、`checks/*/check.sh`、`lib/*.sh`、`scripts/*.sh` 的 `bash -n`）、
-  站点数据扫描、build、test。浏览器验收依赖本机 Chrome，不进 CI。
+  站点数据扫描、build、test，以及 `mise run package`（打包并检查打包内容）。浏览器验收依赖本机 Chrome，不进 CI。
 - `mise run verify` 是安装到生产 profile 前的完整门禁（verify-ci + test-ui），由人手动执行；
   安装与升级没有自动化命令，也不会代跑门禁。开发态 Agent 的自主进化迭代流程见
   [自主进化闭环](../docs/autonomous-evolution-loop.md)。
+
+### 发布新版本
+
+先在本机跑完 `mise run verify`，再改版本号、提交并推送标签：
+
+```sh
+# 修改 web/packages/harness/package.json 的 version，例如 0.5.2 或 0.6.0-rc.1
+git commit -am "chore(release): 0.5.2"
+git tag v0.5.2
+git push origin main v0.5.2
+```
+
+Release 工作流（`.github/workflows/release.yml`）核对标签与版本一致，重跑 `mise run verify-ci`
+（含打包检查），用 npm 可信发布（trusted publishing，不需要 token）把 `web/dist/` 里的 tgz 发布到 npm，
+再把同一个文件发到 GitHub Release。正式版打 `latest` 标签，DSH 只把它当作更新；带 `-` 的版本
+（如 `0.6.0-rc.1`）打 `next` 标签，并在 GitHub 上标为预发布。重跑工作流时，npm 上已有的版本会跳过。
+
+npm 上的可信发布者配置为本仓库的 `release.yml`（npmjs.com 包页
+**Settings → Trusted Publisher**）。改仓库名或工作流文件名时要同步改这个配置，否则发布会失败。
 
 阶段二的异常确认和只读趋势分桶已经实现；`history` 返回最多 365 天窗口、服务端稳定时间桶、
 `complete`/`truncated`/计数元数据及 run/check/config 证据，Time Machine 使用该结果绘制趋势并保留

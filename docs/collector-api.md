@@ -1,6 +1,6 @@
 # 插件内采集引擎 API
 
-采集器已并入 `@homelab/harness` 插件（Phase 4）。引擎是宿主进程内的 Cordis Service
+采集器已并入 `dsh-homelab-inspector` 插件（Phase 4）。引擎是宿主进程内的 Cordis Service
 `CollectorEngine`（`ctx.nestwatchCollector`），对外只通过 Typert Remote 暴露；
 **不存在** `/v1` HTTP 路由、Unix Socket、collector 容器、`NESTWATCH_COLLECTOR_*` 环境变量
 或 18400 回环桥接。历史实现在 git 中保留。

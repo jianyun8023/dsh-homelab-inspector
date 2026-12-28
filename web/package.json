@@ -3,11 +3,11 @@
   "private": true,
   "packageManager": "pnpm@11.7.0",
   "scripts": {
-    "dev": "pnpm --filter @homelab/harness dev",
+    "dev": "pnpm --filter dsh-homelab-inspector dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test && bash tests/jsonl-contract.sh",
-    "test:ui": "pnpm --filter @homelab/harness test:ui",
-    "start": "pnpm --filter @homelab/harness start"
+    "test:ui": "pnpm --filter dsh-homelab-inspector test:ui",
+    "start": "pnpm --filter dsh-homelab-inspector start"
   },
   "devDependencies": {
     "typescript": "5.9.2"

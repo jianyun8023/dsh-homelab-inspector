@@ -10,7 +10,7 @@
 
 ## 1. 项目规范（DSH 插件标准）
 
-引擎是 `@homelab/harness` 插件的一部分，不是新包：
+引擎是 `dsh-homelab-inspector` 插件的一部分，不是新包：
 
 - 入口仍是 `src/index.ts` 的 `name` / `Config` / `apply`；引擎以 Cordis Service 挂载：
   `CollectorEngine extends Service`，`super(ctx, 'nestwatchCollector')`，并用
@@ -22,7 +22,7 @@
 - 新源码放 `src/collector/`，`tsconfig.json` 的 `include` 已加 `src/collector/**/*.ts`，
   构建产物在 `lib/collector/`；`package.json` 的 `files` 已包含 `lib/collector/**`。
 - 测试放 `test/collector/*.test.js`，导入构建产物（`../lib/collector/*.js`），
-  用 `node:test` + `node:assert/strict`；`pnpm --filter @homelab/harness test` 会先构建。
+  用 `node:test` + `node:assert/strict`；`pnpm --filter dsh-homelab-inspector test` 会先构建。
 - 注释与错误消息用中文，标识符用英文；只处理真实错误路径，不加假想兜底。
 - 时间统一 UTC ISO 字符串；数据库时间列按字符串比较。
 
@@ -258,7 +258,7 @@ export function write(repoRoot: string): Promise<number>
 
 ## 4. 对拍与验收
 
-1. **模块测试**：每个模块移植对应 Go 测试，`pnpm --filter @homelab/harness test` 通过。
+1. **模块测试**：每个模块移植对应 Go 测试，`pnpm --filter dsh-homelab-inspector test` 通过。
 2. **对拍（parity）**：`scripts/collector-oracle.js` 用 Go Collector 在夹具仓库上跑一次
    真实巡检并导出所有端点 JSON 与 SQLite 行；`scripts/collector-parity.js` 让 TS 引擎
    读取同一个 DB 输出同样 JSON，归一化 `generatedAt` 后必须完全一致。

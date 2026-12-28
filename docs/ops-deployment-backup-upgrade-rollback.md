@@ -1,6 +1,6 @@
 # DSH Desktop 部署、备份、升级与回滚
 
-本文是 NestWatch 插件 `@homelab/harness` 在 DSH Desktop 上安装、配置、备份、升级与回滚的人工
+本文是 NestWatch 插件 `dsh-homelab-inspector` 在 DSH Desktop 上安装、配置、备份、升级与回滚的人工
 操作手册。插件只在 DSH 宿主进程中运行，采集引擎随插件加载；没有容器、镜像或独立的采集服务。
 本文不授予运行态 Agent Shell、文件编辑、重启、恢复或配置写入能力。
 
@@ -14,7 +14,7 @@
 
 ```text
 DSH Desktop（desktop profile）
-  -> 插件 bundle @homelab/harness：驾驶舱、Typert 网关、homelab-readonly preset
+  -> 插件 bundle dsh-homelab-inspector：驾驶舱、Typert 网关、homelab-readonly preset
   -> CollectorEngine（宿主进程内）：调度、队列、SQLite、投影、来源采集
   -> workspace 中的白名单巡检脚本 checks/<组件>/check.sh 与固定的保护来源命令
   -> 当前用户的 ssh / kubectl 配置，以及设备 HTTP API
@@ -48,31 +48,38 @@ DSH Desktop（desktop profile）
 
 ## 3. 构建与安装
 
-### 3.1 构建安装包
+### 3.1 安装包来源
 
-在仓库根目录执行：
+npm 包 `dsh-homelab-inspector`、GitHub Release 附件和本地打包产物是同一种 tgz：推送 `v*` 标签后，
+Release 工作流跑完 CI 门禁，用 `mise run package` 打包并检查，再把这个文件发布到 npm 和 GitHub Release。
+只有按 npm 包名安装的插件，DSH 才会在插件页提示更新。
+
+本地打包在仓库根目录执行：
 
 ```sh
 mise run build
-mise exec -- node web/packages/harness/scripts/pack-bundle.js
+mise run package
 ```
 
-产物为 `web/dist/homelab-harness-<version>.tgz`，包含 `lib/`、`resources/`（示例清单、
-`check.sh`、`lib/`、`checks/`）、`scripts/tplink-collector.js` 与 `cordis.bundle.yml`。包内只有示例
-清单，不含任何 `.conf`。安装到生产前先通过第 5.1 节的门禁，并保留上一版 tgz 用于回滚。
+产物为 `web/dist/dsh-homelab-inspector-<version>.tgz`，包含 `lib/`、`resources/`（示例清单、
+`check.sh`、`lib/`、`checks/`）、`scripts/tplink-collector.js`、`cordis.bundle.yml`、README 与 LICENSE。
+包内只有示例清单，不含任何 `.conf`；`scripts/check-package.js` 会检查这一点以及入口文件、依赖声明和
+`engines.dsh`。安装到生产前先通过第 5.1 节的门禁，并保留上一版 tgz 用于回滚。
 
 ### 3.2 安装到 DSH Desktop
 
 1. 完全退出 DSH Desktop（退出应用，不只是关闭窗口）。
-2. 用应用自带的 CLI 安装：
+2. 用应用自带的 CLI 从 npm 安装（需要固定版本时写 `dsh-homelab-inspector@<version>`）：
 
    ```sh
-   "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add <tgz>
+   "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-homelab-inspector
    ```
 
+   离线或验证未发布的构建时，把包名换成 tgz 的绝对路径。从 tgz 安装的插件没有应用内更新。
 3. 重新打开应用。
 
-也可以不用 CLI，在应用的 设置 → 插件 → 添加插件 中选择 tarball。
+也可以不用 CLI，在应用的 设置 → 插件 → 添加插件 中输入包名或选择 tarball。pnpm 默认要等新版本
+发布满一天才安装它（`minimumReleaseAge`）。
 
 CLI 安装时会读取 profile 中的全部插件。如果 profile 里有链接到受 macOS 隐私保护目录（例如“文稿”）的
 本地插件，运行 CLI 的终端需要先在 系统设置 → 隐私与安全性 → 文件与文件夹 中获得对应访问权限，否则
@@ -96,6 +103,27 @@ localhost 的 HTTP 源不是浏览器安全上下文，dsh 连接握手会失败
   无效配置不落盘。也可以直接修改 `workspace/inventory.yaml`，改完重启应用生效。
 - 在 设置 → NestWatch 查看引擎状态：`state` 为 `ready`，数据目录与 inventory 路径正确，inventory 摘要
   （version/digest、节点、目标、模块数）与预期一致，没有引擎错误。
+
+### 3.5 从 @homelab/harness 切换
+
+0.5.0 及以前的安装包名为 `@homelab/harness`，0.5.1 起为 `dsh-homelab-inspector`。两个包注册同一个
+插件行 `homelab-harness` 和同一个 Remote，不能同时安装；DSH 也不会把不同名字的包当作升级。
+
+1. 按第 6 节备份，并完全退出 DSH Desktop。
+2. 移除旧包，再从 npm 安装新包：
+
+   ```sh
+   dsh="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+   "$dsh" plugin --profile desktop remove @homelab/harness
+   "$dsh" plugin --profile desktop add dsh-homelab-inspector
+   ```
+
+3. 打开应用，按第 5.3 节核对。
+
+数据目录 `~/.dsh/nestwatch`、`collector.db`、`workspace/` 与插件行 id `homelab-harness` 都不变，引擎
+沿用原有清单、历史和人工确认；profile `cordis.patch.yml` 中按 `homelab-harness` 写的覆盖继续生效。
+旧包声明 `engines.dsh` 为 `^0.3.0-rc.2`，DSH 0.4 会拒绝它，所以在 DSH 0.4 上回滚只能装回
+`dsh-homelab-inspector` 的上一版（第 7.2 节）。
 
 ## 4. 配置
 
@@ -162,13 +190,14 @@ NESTWATCH_GRAFANA_URL=https://grafana.example.com
 ### 5.2 执行
 
 1. 完全退出 DSH Desktop。
-2. 安装新版本：
+2. 安装新版本。从 npm 安装的插件可以在 设置 → 插件 页点更新，或用 CLI 指定版本：
 
    ```sh
-   "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add <tgz>
+   "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-homelab-inspector@<version>
    ```
 
-   也可以在 设置 → 插件 → 添加插件 中选择新版 tarball。
+   从 tgz 安装的插件用新版 tgz 的路径替换包名，或在 设置 → 插件 → 添加插件 中选择新版 tarball。
+   当前装的还是 `@homelab/harness` 时，按第 3.5 节切换。
 3. 打开应用。
 
 升级只刷新 `workspace/` 中的脚本，不覆盖 `workspace/inventory.yaml` 与手写忽略规则。
@@ -209,7 +238,7 @@ mkdir -p ~/.dsh/nestwatch/workspace/checks/fnos ~/.dsh/nestwatch/workspace/check
 | --- | --- | --- |
 | 采集数据 | `~/.dsh/nestwatch/`（`collector.db` 与 `workspace/`） | 整个目录一起复制。`collector.db` 含配置快照与 LKG、配置审计、run 历史和异常确认；`workspace/` 含真实清单、生成的 conf 与手写忽略规则 |
 | profile 声明 | `~/.dsh/profiles/desktop/` 下的 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`cordis.yml`、`cordis.patch.yml` | 记录已安装的插件与 profile 配置 |
-| 安装包 | 当前版本与上一版的 `homelab-harness-<version>.tgz` | 回滚时重新安装 |
+| 安装包 | 当前版本与上一版的 `dsh-homelab-inspector-<version>.tgz` | 回滚时重新安装 |
 | `~/.dsh/.env`（如果有） | DSH 主目录 | 可能含 token，按密钥保管流程单独保存，不放进普通备份 |
 
 已审查的 inventory 版本另存私有配置库。私钥、kubeconfig、token、`.env`、原始设备输出和数据库文件
@@ -268,10 +297,10 @@ shasum -a 256 "$BACKUP_DIR/nestwatch/collector.db" > "$BACKUP_DIR/SHA256SUMS"
 2. 任选一种方式：
    - 恢复第 6 节备份的 `~/.dsh/nestwatch`，以及 profile 的 `package.json`、`pnpm-lock.yaml`、
      `pnpm-workspace.yaml`、`cordis.yml`、`cordis.patch.yml`；
-   - 用 CLI 重新安装上一版 tgz：
+   - 用 CLI 重新安装上一版（npm 版本号，或上一版 tgz 的路径）：
 
      ```sh
-     "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add <上一版 tgz>
+     "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-homelab-inspector@<上一版>
      ```
 
 3. 打开应用，按第 5.3 节核对。
