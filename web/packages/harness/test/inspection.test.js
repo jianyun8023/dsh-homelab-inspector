@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { analysisPrompt } from '../src/client/panel-routes.js'
 import { deviceList, DEVICE_FILTERS } from '../src/client/devices.js'
 import { demoFixture } from '../src/client/demo-fixture.js'
-import { eventList, focusFirst, checkEvidence, runResults, haCoreUpdateUrl } from '../src/client/inspection.js'
+import { eventList, focusFirst, checkEvidence, runResults, haCoreUpdateUrl, isRunFinished } from '../src/client/inspection.js'
 import { createProjectionStore } from '../src/client/projection-store.js'
 
 const { overview, inventory } = demoFixture
@@ -120,4 +120,9 @@ test('复查只向已有巡检入口传递模块和目标，异常编号、备�
   } })
   const run = await store.run(event.module, event.target, event)
   assert.deepEqual(run.review, { checkId: 'nut.charge', lastStatus: 'warn', lastRunId: 7001 })
+})
+
+test('巡检只把 finished 与 failed 当作终态', () => {
+  assert.deepEqual(['queued', 'running', 'finished', 'failed'].map((status) => isRunFinished({ status })), [false, false, true, true])
+  assert.equal(isRunFinished(null), false)
 })

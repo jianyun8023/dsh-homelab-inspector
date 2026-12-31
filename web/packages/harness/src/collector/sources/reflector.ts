@@ -7,9 +7,9 @@ import path from 'node:path'
 import type { ProtectionDefinition, ProtectionObservation } from '../model.js'
 import { scriptEnv } from '../executor.js'
 import type { ProtectionSource } from './protection.js'
-import { formatInstant, nextAt } from './protection-time.js'
+import { nextAt } from './protection-time.js'
+import { formatInstant } from '../time.js'
 import {
-  messageOf,
   pointerString,
   abortReason,
   attachAggregateError,
@@ -18,6 +18,7 @@ import {
   observedItem,
   aggregateObservedStatus
 } from './protection-evidence.js'
+import { messageOf } from '../util.js'
 import { type KubeList, parseKubeList, rawKubeEvidence } from './kubernetes-objects.js'
 
 /** 单页元数据响应上限，对应 Go `io.LimitReader(response.Body, 8<<20)`。 */
@@ -212,6 +213,8 @@ export async function readReflectorMetadata(
 }
 
 export class ReflectorSource implements ProtectionSource {
+  readonly listEvidenceKinds = ['kubectl-reflector-object-list']
+
   constructor(private readonly metadata: ReflectorMetadataReader) {}
 
   async collect(

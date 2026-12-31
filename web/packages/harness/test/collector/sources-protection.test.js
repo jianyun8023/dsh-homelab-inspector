@@ -1434,6 +1434,38 @@ test('Collector：并发刷新拒绝，完成后可再次刷新', async (t) => {
   assert.equal(store.protectionExecutions('reflector', new Date(0), 10).length, 1)
 })
 
+test('Collector：来源声明的列表证据 runId 变化不开新执行记录', async (t) => {
+  const definition = job({ jobId: 'reflector', provider: 'reflector', schedule: 'event-driven' })
+  const run = async (listEvidenceKinds) => {
+    const store = memoryStore(t)
+    let listVersion = 'list-1'
+    let now = new Date('2026-09-07T00:00:00Z')
+    const collector = new ProtectionCollector(
+      store,
+      inventory(definition),
+      {
+        reflector: {
+          listEvidenceKinds,
+          async collect(def, at) {
+            const observation = snapshotObservation(def, at, 'v1')
+            observation.execution.evidence[0].runId = listVersion
+            return observation
+          }
+        }
+      },
+      () => now
+    )
+    for (const version of ['list-1', 'list-2']) {
+      listVersion = version
+      await collector.refresh()
+      now = new Date(now.getTime() + 15 * 60_000)
+    }
+    return store.protectionExecutions('reflector', new Date(0), 10).length
+  }
+  assert.equal(await run(['kubectl-reflector-object-list']), 1)
+  assert.equal(await run(undefined), 2)
+})
+
 test('Collector：连续相同快照复用执行记录，A→B→A 保留三段', async (t) => {
   const store = memoryStore(t)
   const definition = job({ jobId: 'reflector', provider: 'reflector', schedule: 'event-driven' })

@@ -16,6 +16,7 @@ import type { EngineSettings } from './contracts.js'
 import type { Inventory } from '../types.js'
 import { canonicalInventory, loadInventory, parseInventoryText } from './inventory.js'
 import { buildPlan, renderTargetsFor, writePlan } from './inventorygen.js'
+import { messageOf } from './util.js'
 
 /** 配置读写错误；`code` 供 Remote 层区分模板缺失与内容无效。 */
 export class ConfigError extends Error {
@@ -201,6 +202,3 @@ function applyInventory(paths: WorkspacePaths): ConfigApplyResult {
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}

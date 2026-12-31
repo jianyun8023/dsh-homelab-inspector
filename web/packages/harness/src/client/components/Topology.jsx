@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { IconChevronRight, IconTag, IconFocus2, IconInfoCircle, IconMapPin, IconMinus, IconPlus, IconSearch, IconServer, IconX } from '@tabler/icons-react'
 import { DeviceIcon } from './DeviceIcon.jsx'
-import { DEVICE_STATUS, matchesDevice, freshnessLabel } from '../devices.js'
+import { DEVICE_STATUS, matchesDevice, freshnessLabel, nodeStatus, statusLabel } from '../devices.js'
 import { ReactFlow, ReactFlowProvider, EdgeLabelRenderer, Handle, Position, useReactFlow, useViewport } from '@xyflow/react'
-import { inventoryToFlowModel, CARD_W, CARD_H, TILE_H, nodeStatus, LINK_KINDS, localNeighbors, topologyConnections } from '../topology-model.js'
+import { inventoryToFlowModel, topologyStatusKey, CARD_W, CARD_H, TILE_H, LINK_KINDS, localNeighbors, topologyConnections } from '../topology-model.js'
 import { routeTopology } from '../topology-routing.js'
 import { formatTime, moduleLabel } from '../utils.js'
 
@@ -17,12 +17,12 @@ function activateOnKey(e) {
 
 function nodeAriaLabel(data) {
   const health = nodeStatus(data)
-  const label = DEVICE_STATUS[health] || '未知'
+  const label = statusLabel(health)
   return `${data.name || '节点'}，${label}${data.stale ? `，${freshnessLabel(data)}` : ''}`
 }
 
 function StatusChip({ status, stale = '' }) {
-  const label = DEVICE_STATUS[status] || '未知'
+  const label = statusLabel(status)
   return <span className="nw-rf-status"><span className={`nw-rf-chip ${status}`}><i className="nw-rf-dot" /><span>{label}</span></span>{stale && <span className="nw-rf-chip stale">{stale}</span>}</span>
 }
 
@@ -233,7 +233,9 @@ function TopologyContent({ inventory, overview, graph, initialSelection, onSelec
       }
     }
   }, [inventory, preferPortrait])
-  const model = React.useMemo(() => inventoryToFlowModel(inventory, overview, graph, portrait), [inventory, overview, graph, portrait])
+  // 概览每次轮询都是新对象；只在模型读取的节点状态变化时重建，避免 React Flow 重新测量。
+  const statusKey = topologyStatusKey(overview, graph)
+  const model = React.useMemo(() => inventoryToFlowModel(inventory, overview, graph, portrait), [inventory, statusKey, portrait])
   const devices = React.useMemo(() => new Map(model.nodes.filter((n) => n.type !== 'siteGroup').map((n) => [n.id, n.data])), [model])
   const groups = model.nodes.filter((node) => node.type === 'siteGroup')
   const selected = devices.has(pinned) ? pinned : null

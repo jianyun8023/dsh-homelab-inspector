@@ -23,7 +23,7 @@ import type {
   Result,
   Run as RunDTO
 } from '../../types.js'
-import type { Anomaly, CheckResult, Run, Status, TargetResult } from '../model.js'
+import { STALE_AFTER_MS, type Anomaly, type CheckResult, type Run, type Status, type TargetResult } from '../model.js'
 import { modulesForTarget } from '../inventory.js'
 import type { Store } from '../store.js'
 import {
@@ -31,14 +31,12 @@ import {
   formatOptional,
   formatTimeString,
   formatTimestamp,
-  goDurationString,
   parseTime,
   subtractTime,
   timeFromDate
 } from './time.js'
 
-/** Go `staleAfter`。 */
-const STALE_AFTER_NANOSECONDS = 2 * 60 * 60 * 1_000_000_000
+const STALE_AFTER_NANOSECONDS = STALE_AFTER_MS * 1_000_000
 
 interface NodeAggregation {
   nodes: OverviewNode[]
@@ -118,18 +116,8 @@ function buildOverviewCore(store: Store, inventory: Inventory, now: Date): Overv
   }
 }
 
-/** 当前总览（带配置元数据），对应 Go `BuildOverview` / `BuildOverviewWithConfig`。 */
+/** 当前总览（带配置元数据），对应 Go `BuildOverviewWithConfig`；config 必须是真实快照元数据。 */
 export function buildOverview(
-  store: Store,
-  inventory: Inventory,
-  now: Date,
-  config: ConfigMetadata
-): Overview {
-  return buildOverviewWithConfig(store, inventory, now, config)
-}
-
-/** 与 `buildOverview` 同名语义（Go 保留两个入口）；config 必须是真实快照元数据。 */
-export function buildOverviewWithConfig(
   store: Store,
   inventory: Inventory,
   now: Date,
@@ -187,6 +175,10 @@ export function buildNodeDetail(store: Store, inventory: Inventory, nodeId: stri
   return { ...node, modules, latest }
 }
 
+/** 历史分桶粒度与秒数。 */
+export const HISTORY_BUCKETS = { '1h': 3600, '1d': 86_400, '1w': 604_800 } as const
+export type HistoryGranularity = keyof typeof HISTORY_BUCKETS
+
 /**
  * 历史窗口回放 + 全窗口分桶，对应 Go `BuildHistoryWindow`。
  * 分桶独立于回放分页：`totalCount` 来自全窗口聚合，`complete/truncated` 表示是否被 limit 截断。
@@ -197,13 +189,13 @@ export function buildHistoryWindow(
   target: string | null,
   since: Date,
   end: Date,
-  bucketSeconds: number,
+  granularity: HistoryGranularity,
   limit: number
 ): HistoryResponse {
+  const seconds = HISTORY_BUCKETS[granularity]
   const values = store.historyWindow(module, target, since, end, limit)
-  const aggregates = store.historyBuckets(module, target, since, end, bucketSeconds)
+  const aggregates = store.historyBuckets(module, target, since, end, seconds)
   const results = values.map((value) => presentResult(value, null, value.checks, value.configVersion))
-  const seconds = Math.trunc(bucketSeconds)
   let total = 0
   const buckets: HistoryBucket[] = []
   for (const aggregate of aggregates) {
@@ -231,11 +223,6 @@ export function buildHistoryWindow(
       evidence: [evidence]
     })
   }
-  let granularity: string
-  if (seconds === 3600) granularity = '1h'
-  else if (seconds === 86_400) granularity = '1d'
-  else if (seconds === 604_800) granularity = '1w'
-  else granularity = goDurationString(seconds)
   return {
     bucketsComplete: true,
     start: formatTimestamp(timeFromDate(since)),

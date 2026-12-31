@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { readDraft, patchDraft } from '../src/client/config-document.js'
-import { createEmptyModel } from '../src/client/config-model.js'
+import { normalizeModel } from '../src/client/config-model.js'
 import { connections, duration, locate, moveMember, references, rehost, resolveRemoval, roots } from '../src/client/config-workspace-model.js'
 
 const text = fs.readFileSync(new URL('../../../../inventory.example.yaml', import.meta.url), 'utf8')
@@ -44,7 +44,7 @@ test('集群成员迁移只改目标成员的父节点，原宿主与同端点�
 
 test('移除引用时必须显式解决依赖，平行边与相同文本的自由目标独立处理', () => {
   const fixture = {
-    ...createEmptyModel(),
+    ...normalizeModel({}),
     nodes: [{ id: 'source', components: ['dsm'] }, { id: 'replacement', components: ['dsm'] }, { id: 'other' }],
     edges: [{ from: 'source', to: 'other', kind: 'host' }, { from: 'source', to: 'other', kind: 'storage' }],
     services: [{ id: 'svc', runsOn: 'source' }],

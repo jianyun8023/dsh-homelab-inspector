@@ -1,8 +1,8 @@
 import type { ProtectionDefinition, ProtectionObservation, ProtectionStatus } from '../model.js'
 import type { ProtectionSource } from './protection.js'
-import { formatInstant, nextAt } from './protection-time.js'
+import { nextAt } from './protection-time.js'
+import { formatInstant } from '../time.js'
 import {
-  messageOf,
   pointerString,
   attachAggregateError,
   newObservationExecution,
@@ -10,10 +10,13 @@ import {
   observedItem,
   aggregateObservedStatus
 } from './protection-evidence.js'
+import { messageOf } from '../util.js'
 import type { CommandRunner } from './protection-command.js'
 import { type KubeList, parseKubeList, rawKubeEvidence } from './kubernetes-objects.js'
 
 export class ArgoCDSource implements ProtectionSource {
+  readonly listEvidenceKinds = ['kubectl-application-list']
+
   constructor(private readonly run: CommandRunner) {}
 
   async collect(

@@ -108,3 +108,47 @@ test('回放抛出传输异常仍保留请求的 run 与可见错误', async () 
   assert.equal(store.getSnapshot().projectionLoading, false)
   assert.equal(store.getSnapshot().projectionError, 'socket closed')
 })
+
+test('加载失败按投影区分：概览、清单与图保留旧值，其余投影清空，异常与 RPC 失败同样显示消息', async () => {
+  let fail = false
+  const values = {
+    'homelab/overview': { generatedAt: '2026-08-24T00:00:00Z', nodes: [] },
+    'homelab/inventory': { sites: [], nodes: [], edges: [] },
+    'homelab/graph': { nodes: [], services: [], relations: [] },
+    'homelab/history': { results: [{ runId: 1 }], totalCount: 1 },
+    'homelab/storage': { devices: [] },
+    'homelab/protection-job': { job: { jobId: 'a' } }
+  }
+  const store = createProjectionStore({
+    async call(endpoint) {
+      if (!fail) return { ok: true, value: values[endpoint] }
+      if (endpoint === 'homelab/graph' || endpoint === 'homelab/storage') throw new Error(`${endpoint} 断开`)
+      return { ok: false, error: { message: `${endpoint} 失败` } }
+    }
+  })
+  await store.refresh()
+  await store.refreshInventory()
+  await store.loadGraph()
+  assert.deepEqual(await store.loadHistory(), [{ runId: 1 }])
+  await store.loadStorage()
+  await store.loadProtectionDetail('a')
+  assert.equal(store.getSnapshot().historyMeta.totalCount, 1)
+
+  fail = true
+  await store.refresh()
+  await store.refreshInventory()
+  assert.equal(await store.loadGraph(), null)
+  assert.deepEqual(await store.loadHistory(), [])
+  assert.equal(await store.loadStorage(), null)
+  assert.equal(await store.loadProtectionDetail('a'), null)
+  const snapshot = store.getSnapshot()
+  assert.equal(snapshot.data, values['homelab/overview'])
+  assert.equal(snapshot.error, 'homelab/overview 失败')
+  assert.equal(snapshot.inventory, values['homelab/inventory'])
+  assert.equal(snapshot.inventoryError, 'homelab/inventory 失败')
+  assert.equal(snapshot.graph, values['homelab/graph'])
+  assert.equal(snapshot.graphError, 'homelab/graph 断开')
+  assert.deepEqual([snapshot.history, snapshot.historyMeta, snapshot.historyError], [[], null, 'homelab/history 失败'])
+  assert.deepEqual([snapshot.storage, snapshot.storageError], [null, 'homelab/storage 断开'])
+  assert.deepEqual([snapshot.protectionDetail, snapshot.protectionDetailError], [null, 'homelab/protection-job 失败'])
+})

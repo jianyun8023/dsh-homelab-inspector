@@ -28,6 +28,8 @@ import type {
   TemperaturePoint,
   WorkloadSnapshot
 } from '../../types.js'
+import { messageOf } from '../util.js'
+import { NANOS_PER_SECOND, formatNanos, parseNanos } from '../time.js'
 
 /** 单次上游请求超时，对应 Go `defaultTimeout`。 */
 export const DEFAULT_TIMEOUT_MS = 20_000
@@ -81,7 +83,7 @@ const BUCKET_NANOS: Record<Exclude<ReadBucket, 'auto'>, bigint> = {
 
 const STORAGE_DURATIONS: readonly StorageDuration[] = ['week', 'month', 'year', 'forever']
 
-/** 错误分类供引擎映射到 API 状态码（见 `scrutinyStatus`）。 */
+/** 错误分类，引擎原样作为 Remote 错误码。 */
 export type ScrutinyErrorCode = 'invalid_binding' | 'invalid_query' | 'device_not_found' | 'source_unavailable'
 
 export class ScrutinyError extends Error {
@@ -92,20 +94,6 @@ export class ScrutinyError extends Error {
   ) {
     super(message, options)
     this.name = 'ScrutinyError'
-  }
-}
-
-/** 与 Go API 层 `storage*` 处理器的状态码映射一致。 */
-export function scrutinyStatus(code: ScrutinyErrorCode): number {
-  switch (code) {
-    case 'invalid_query':
-      return 400
-    case 'device_not_found':
-      return 404
-    case 'invalid_binding':
-      return 500
-    default:
-      return 502
   }
 }
 
@@ -178,63 +166,8 @@ interface DatedValue {
 // RFC3339Nano 时间处理
 // ---------------------------------------------------------------------------
 
-const RFC3339_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})$/
-const NANOS_PER_SECOND = 1_000_000_000n
 /** Go time.Time 零值（0001-01-01T00:00:00Z）的 Unix 纳秒。 */
 const GO_ZERO_INSTANT = -62_135_596_800n * NANOS_PER_SECOND
-
-/** 严格解析 RFC3339（与 Go time.RFC3339Nano 接受的范围一致），返回 Unix 纳秒。 */
-function parseInstant(raw: string): bigint | null {
-  const match = RFC3339_PATTERN.exec(raw)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const hour = Number(match[4])
-  const minute = Number(match[5])
-  const second = Number(match[6])
-  const fraction = match[7]
-  const zone = match[8]
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null
-  const date = new Date(0)
-  date.setUTCFullYear(year, month - 1, day)
-  date.setUTCHours(hour, minute, second, 0)
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day ||
-    date.getUTCHours() !== hour ||
-    date.getUTCMinutes() !== minute ||
-    date.getUTCSeconds() !== second
-  ) {
-    return null
-  }
-  let offsetSeconds = 0
-  if (zone !== 'Z' && zone !== 'z') {
-    const offsetHour = Number(zone.slice(1, 3))
-    const offsetMinute = Number(zone.slice(4, 6))
-    if (offsetHour > 23 || offsetMinute > 59) return null
-    offsetSeconds = (zone[0] === '-' ? -1 : 1) * (offsetHour * 3600 + offsetMinute * 60)
-  }
-  const fractionNanos = fraction === undefined ? 0n : BigInt((fraction + '000000000').slice(0, 9))
-  const seconds = BigInt(Math.trunc(date.getTime() / 1000)) - BigInt(offsetSeconds)
-  return seconds * NANOS_PER_SECOND + fractionNanos
-}
-
-/** 格式化为 UTC RFC3339Nano（小数秒去尾零，整秒不带小数点）。 */
-function formatInstant(nanos: bigint): string {
-  let seconds = nanos / NANOS_PER_SECOND
-  let fraction = nanos % NANOS_PER_SECOND
-  if (fraction < 0n) {
-    seconds -= 1n
-    fraction += NANOS_PER_SECOND
-  }
-  const date = new Date(Number(seconds) * 1000)
-  const base = date.toISOString().slice(0, 19)
-  if (fraction === 0n) return `${base}Z`
-  const digits = fraction.toString().padStart(9, '0').replace(/0+$/, '')
-  return `${base}.${digits}Z`
-}
 
 // ---------------------------------------------------------------------------
 // JSON 字段解码（比 Go 宽松的地方只有数字精度，见模块注释）
@@ -308,7 +241,7 @@ export class ScrutinyClient {
     try {
       content = fs.readFileSync(filename, 'utf8')
     } catch (error) {
-      throw new ScrutinyError('invalid_binding', `读取 scrutiny 实例清单失败：${describeError(error)}`, { cause: error })
+      throw new ScrutinyError('invalid_binding', `读取 scrutiny 实例清单失败：${messageOf(error)}`, { cause: error })
     }
     const sources = new Map<string, URL>()
     for (const line of content.split(/\r?\n/)) {
@@ -350,7 +283,7 @@ export class ScrutinyClient {
     if (!isStorageDuration(duration)) {
       throw new ScrutinyError('invalid_query', 'duration 必须是 week、month、year 或 forever')
     }
-    const generatedAt = formatInstant(this.nowInstant())
+    const generatedAt = formatNanos(this.nowInstant())
     const disks: StorageDisk[] = []
     for (const target of [...this.sources.keys()].sort()) {
       const base = this.sources.get(target) as URL
@@ -498,7 +431,7 @@ export class ScrutinyClient {
       try {
         response = await this.fetchImpl(endpoint, { method: 'GET', headers: { Accept: 'application/json' }, signal: controller.signal })
       } catch (error) {
-        const reason = controller.signal.aborted ? '请求超时' : describeError(error)
+        const reason = controller.signal.aborted ? '请求超时' : messageOf(error)
         throw new ScrutinyError('source_unavailable', `${context} 请求失败：${reason}`, { cause: error })
       }
       if (!response.ok) {
@@ -508,7 +441,7 @@ export class ScrutinyClient {
       try {
         text = await readCappedText(response, MAX_RESPONSE_BYTES)
       } catch (error) {
-        const reason = controller.signal.aborted ? '请求超时' : describeError(error)
+        const reason = controller.signal.aborted ? '请求超时' : messageOf(error)
         throw new ScrutinyError('source_unavailable', `${context} 读取响应失败：${reason}`, { cause: error })
       }
     } finally {
@@ -517,17 +450,13 @@ export class ScrutinyClient {
     try {
       return JSON.parse(text) as T
     } catch (error) {
-      throw new ScrutinyError('source_unavailable', `${context} 解码失败：${describeError(error)}`, { cause: error })
+      throw new ScrutinyError('source_unavailable', `${context} 解码失败：${messageOf(error)}`, { cause: error })
     }
   }
 }
 
 function isStorageDuration(value: string): value is StorageDuration {
   return (STORAGE_DURATIONS as readonly string[]).includes(value)
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 async function readCappedText(response: Response, limit: number): Promise<string> {
@@ -552,8 +481,8 @@ async function readCappedText(response: Response, limit: number): Promise<string
 function parseOptionalTime(value: unknown): string | null {
   if (value === null || value === undefined || value === '') return null
   if (typeof value !== 'string') return null
-  const parsed = parseInstant(value)
-  return parsed === null ? null : formatInstant(parsed)
+  const parsed = parseNanos(value)
+  return parsed === null ? null : formatNanos(parsed)
 }
 
 function stringOrNull(value: unknown, context: string, field: string): string | null {
@@ -572,20 +501,20 @@ function parseTemperatureHistory(value: unknown, context: string, id: string): T
     if (date === null || date === undefined) {
       instant = GO_ZERO_INSTANT
     } else if (typeof date === 'string') {
-      const parsed = parseInstant(date)
+      const parsed = parseNanos(date)
       if (parsed === null) throw decodeError(context, `data.temp_history.${id} 时间不是 RFC3339`)
       instant = parsed
     } else {
       throw decodeError(context, `data.temp_history.${id} 时间必须是字符串`)
     }
-    return { date: formatInstant(instant), temp: integerOr(record.temp, 0, context, `data.temp_history.${id}.temp`) }
+    return { date: formatNanos(instant), temp: integerOr(record.temp, 0, context, `data.temp_history.${id}.temp`) }
   })
 }
 
 function parseSnapshotDate(value: unknown, context: string): bigint | null {
   if (value === null || value === undefined) return null
   if (typeof value !== 'string') throw decodeError(context, 'smart_results[].date 必须是字符串')
-  const parsed = parseInstant(value)
+  const parsed = parseNanos(value)
   if (parsed === null) throw decodeError(context, 'smart_results[].date 不是 RFC3339')
   return parsed
 }
@@ -623,8 +552,8 @@ function queryDevice(detail: RawDeviceDetail, request: StorageReadRequest, now: 
     source: detail.source,
     id: detail.id,
     mode: query.mode,
-    start: formatInstant(query.start),
-    end: formatInstant(query.end),
+    start: formatNanos(query.start),
+    end: formatNanos(query.end),
     fields: [...query.fields],
     ranges: query.ranges,
     matchedCount: matched.length,
@@ -632,12 +561,12 @@ function queryDevice(detail: RawDeviceDetail, request: StorageReadRequest, now: 
     truncated: false,
     dataStart: null,
     dataEnd: null,
-    generatedAt: formatInstant(now)
+    generatedAt: formatNanos(now)
   }
   if (detail.logicalBlockSize > 0) result.logicalBlockSize = detail.logicalBlockSize
   if (matched.length > 0) {
-    result.dataStart = formatInstant(matched[0].date)
-    result.dataEnd = formatInstant(matched[matched.length - 1].date)
+    result.dataStart = formatNanos(matched[0].date)
+    result.dataEnd = formatNanos(matched[matched.length - 1].date)
   }
   if (query.mode === 'summary') {
     result.bucket = query.bucket
@@ -655,7 +584,7 @@ function queryDevice(detail: RawDeviceDetail, request: StorageReadRequest, now: 
   result.samples = ordered.map((snapshot) => {
     const values: Record<string, number | null> = {}
     for (const field of query.fields) values[field] = snapshotValue(snapshot, field)
-    return { date: formatInstant(snapshot.date), values }
+    return { date: formatNanos(snapshot.date), values }
   })
   result.returnedCount = result.samples.length
   return result
@@ -714,7 +643,7 @@ function normalizeDeviceQuery(request: StorageReadRequest, now: bigint): Normali
 
 function parseQueryInstant(value: string, field: string): bigint {
   if (typeof value !== 'string') throw new ScrutinyError('invalid_query', `${field} 必须是 RFC3339`)
-  const parsed = parseInstant(value)
+  const parsed = parseNanos(value)
   if (parsed === null) throw new ScrutinyError('invalid_query', `${field} 必须是 RFC3339`)
   return parsed
 }
@@ -873,7 +802,7 @@ function summarizeValues(
   for (const index of [0, minIndex, maxIndex, points.length - 1]) {
     if (seen.has(index)) continue
     seen.add(index)
-    evidence.push({ date: formatInstant(points[index].date), value: points[index].value })
+    evidence.push({ date: formatNanos(points[index].date), value: points[index].value })
   }
   evidence.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0))
   summary.evidence = evidence
@@ -914,8 +843,8 @@ function buildBuckets(
     .map((key) => {
       const item = groups.get(key) as BucketAggregate
       return {
-        start: formatInstant(item.start),
-        end: formatInstant(item.start + bucket),
+        start: formatNanos(item.start),
+        end: formatNanos(item.start + bucket),
         first: item.first,
         last: item.last,
         min: item.min,
@@ -928,7 +857,7 @@ function buildBuckets(
 
 function presentSnapshot(snapshot: RawSnapshot): ScrutinySnapshot {
   return {
-    date: formatInstant(snapshot.date),
+    date: formatNanos(snapshot.date),
     temp: snapshot.temp,
     deviceStatus: snapshot.deviceStatus,
     powerOnHours: snapshot.powerOnHours,

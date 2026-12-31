@@ -20,6 +20,7 @@ import path from 'node:path'
 import type { CheckBinding, ConfigValidationIssue, Edge, Inventory, InventoryNode, Service } from '../types.js'
 import { parseInventoryText } from './inventory.js'
 import { inspectionRuntime, SOURCE_PATTERN, type Renderer } from '../registry/runtime.js'
+import { messageOf } from './util.js'
 
 export type { Renderer }
 
@@ -61,10 +62,6 @@ interface TargetRecord {
   address: string
   url: string
   context: string
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function sha256Hex(value: string | Buffer): string {

@@ -21,6 +21,7 @@ import { checkProvider } from './protection-params.js'
 import { componentById } from '../registry/components.js'
 import { INSPECTION_COMPONENTS, inspectionRuntime, providerRule, providerSourceComponent } from '../registry/runtime.js'
 import type { CheckBinding } from '../types.js'
+import { isPlainObject, messageOf } from './util.js'
 
 export const SCHEMA_VERSION = 3
 const CHECKS_DIR = 'checks'
@@ -43,8 +44,6 @@ export interface LoadedInventory {
   canonical: string
   digest: string
   version: string
-  targetCount: number
-  moduleCount: number
 }
 
 /** `RunRequest` 同时接受公开 API 的可选字段与引擎内部的 nullable 字段。 */
@@ -63,10 +62,6 @@ function parseFailure(message: string): InventoryError {
 
 function ioFailure(message: string): InventoryError {
   return new InventoryError('inventory_io', message)
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -298,7 +293,8 @@ export function canonicalInventory(value: Inventory): string {
   return JSON.stringify(encoded).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
 }
 
-function digestFor(schemaVersion: number, canonical: string): { digest: string; version: string } {
+/** 摘要与版本：`sha256:<hex>` / `inventory-v<schema>-sha256-<hex>`，快照与审计共用。 */
+export function digestFor(schemaVersion: number, canonical: string): { digest: string; version: string } {
   const hex = createHash('sha256').update(canonical, 'utf8').digest('hex')
   return { digest: `sha256:${hex}`, version: `inventory-v${schemaVersion}-sha256-${hex}` }
 }
@@ -306,10 +302,6 @@ function digestFor(schemaVersion: number, canonical: string): { digest: string; 
 /* -------------------------------------------------------------------------- */
 /* YAML 解析与严格类型检查（对应 yaml.v3 + KnownFields(true)）                 */
 /* -------------------------------------------------------------------------- */
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 type Report = (path: string, code: string, message: string, relatedPaths?: string[]) => void
 
@@ -321,7 +313,7 @@ function decodeInventoryText(text: string, issues?: InventoryIssue[]): Record<st
   try {
     documents = parseAllDocuments(text, { uniqueKeys: true })
   } catch (error) {
-    throw parseFailure(`解析 inventory 失败：${errorMessage(error)}`)
+    throw parseFailure(`解析 inventory 失败：${messageOf(error)}`)
   }
   if (documents.length === 0) throw parseFailure('inventory 文件为空')
   // 与表单的单文档语义一致。保留旧工作区的读取能力，禁止提交只有第一份会生效的草稿。
@@ -344,7 +336,7 @@ function decodeInventoryText(text: string, issues?: InventoryIssue[]): Record<st
   try {
     raw = document.toJS({ maxAliasCount: 100 })
   } catch (error) {
-    throw parseFailure(`解析 inventory 失败：${errorMessage(error)}`)
+    throw parseFailure(`解析 inventory 失败：${messageOf(error)}`)
   }
   // Go 把 YAML null 解码为零值 Inventory，随后由校验拒绝；这里保留同样行为。
   if (raw === undefined || raw === null) return {}
@@ -533,7 +525,7 @@ function safeExistingPath(root: string, relative: string): string {
   try {
     candidate = fs.realpathSync(path.join(root, relative))
   } catch (error) {
-    throw invalid(`路径不存在：${relative}（${errorMessage(error)}）`)
+    throw invalid(`路径不存在：${relative}（${messageOf(error)}）`)
   }
   const resolved = path.relative(rootReal, candidate)
   if (resolved === '..' || resolved.startsWith(`..${path.sep}`) || path.isAbsolute(resolved)) {
@@ -660,7 +652,7 @@ function validate(repoRoot: string, document: Record<string, unknown>, requireCo
       if (!stat.isFile() || (stat.mode & 0o111) === 0) throw invalid(`组件 ${module} 的脚本不是可执行文件`)
     } catch (error) {
       const field = resourceIDs.get(targets[0])?.replace(/\.id$/, '.components') ?? ''
-      report(field, 'inspection.script', errorMessage(error))
+      report(field, 'inspection.script', messageOf(error))
     }
   }
 
@@ -764,6 +756,13 @@ export function withInspectionBindings(document: Record<string, unknown>): Inven
 /* 公开 API                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** 校验通过的文档 → 推导巡检绑定、canonical JSON 与版本。 */
+function finishLoad(document: Record<string, unknown>): LoadedInventory {
+  const inventory = withInspectionBindings(document)
+  const canonical = canonicalInventory(inventory)
+  return { inventory, canonical, ...digestFor(asInteger(document.schemaVersion), canonical) }
+}
+
 /** 读取并严格校验 inventory；`requireConfMatch` 语义对应 Go `Load`。 */
 export function loadInventory(repoRoot: string, inventoryPath = 'inventory.yaml'): LoadedInventory {
   const filename = path.resolve(repoRoot, inventoryPath)
@@ -771,24 +770,12 @@ export function loadInventory(repoRoot: string, inventoryPath = 'inventory.yaml'
   try {
     text = fs.readFileSync(filename, 'utf8')
   } catch (error) {
-    throw ioFailure(`打开 inventory 失败：${errorMessage(error)}`)
+    throw ioFailure(`打开 inventory 失败：${messageOf(error)}`)
   }
   const document = decodeInventoryText(text)
   normalizeObservability(document)
   validate(repoRoot, document, true)
-  const inventory = withInspectionBindings(document)
-  const canonical = canonicalInventory(inventory)
-  const { digest, version } = digestFor(asInteger(document.schemaVersion), canonical)
-  const targets = new Set<string>()
-  for (const binding of inventory.checks) for (const target of binding.targets) targets.add(target)
-  return {
-    inventory,
-    canonical,
-    digest,
-    version,
-    targetCount: targets.size,
-    moduleCount: inventory.checks.length
-  }
+  return finishLoad(document)
 }
 
 /**
@@ -840,12 +827,7 @@ export function parseInventoryText(text: string, repoRoot = '', issues?: Invento
     issues.push({ path, code, message, ...(resource && { resource }), ...(relatedPaths && { relatedPaths }) })
   } : fail)
   if (issues?.length) return null
-  const inventory = withInspectionBindings(document)
-  const canonical = canonicalInventory(inventory)
-  const { digest, version } = digestFor(asInteger(document.schemaVersion), canonical)
-  const targets = new Set<string>()
-  for (const binding of inventory.checks) for (const target of binding.targets) targets.add(target)
-  return { inventory, canonical, digest, version, targetCount: targets.size, moduleCount: inventory.checks.length }
+  return finishLoad(document)
 }
 
 /** 目标绑定的巡检组件，按推导顺序返回。 */

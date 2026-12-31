@@ -124,7 +124,6 @@ test('Agent 工具与 UI 通过同一个插件内引擎读取数据', async () =
   const status = definitions.find((tool) => tool.name === 'homelab_run_status')
   assert.deepEqual(JSON.parse(await status.execute({ id: 42 }, {})), { id: 42, status: 'finished' })
   assert.deepEqual(seen, [['overview'], ['engine-status'], ['run-status', { id: 42 }]])
-  await assert.rejects(() => gateway.request('unknown-endpoint'), /未知 Homelab RPC/)
 })
 
 test('引擎未启动时网关显式失败，不返回空数据', async () => {

@@ -196,8 +196,8 @@ test('canonicalInventory 复现 Go canonical-json-v1 的 fixture golden', () => 
   assert.equal(loaded.canonical, GOLDEN_FIXTURE_CANONICAL)
   assert.equal(loaded.version, GOLDEN_FIXTURE_VERSION)
   assert.equal(loaded.digest, `sha256:${GOLDEN_FIXTURE_VERSION.split('sha256-')[1]}`)
-  assert.equal(loaded.targetCount, 1)
-  assert.equal(loaded.moduleCount, 1)
+  assert.equal(new Set(loaded.inventory.checks.flatMap((binding) => binding.targets)).size, 1)
+  assert.equal(loaded.inventory.checks.length, 1)
   assert.equal(canonicalInventory(loaded.inventory), loaded.canonical)
   // 推导出的巡检绑定挂在加载结果上，但不属于文件内容，不进入 canonical/digest。
   assert.deepEqual(loaded.inventory.checks, FIXTURE_BINDINGS)
@@ -253,8 +253,8 @@ test('示例 inventory 的 canonical digest 与登记的保护任务一致', (t)
   assert.equal(loaded.digest, `sha256:${GOLDEN_EXAMPLE_VERSION.split('sha256-')[1]}`)
   assert.match(loaded.digest, /^sha256:[0-9a-f]{64}$/)
   assert.match(loaded.version, /^inventory-v3-sha256-[0-9a-f]{64}$/)
-  assert.equal(loaded.targetCount, 17)
-  assert.equal(loaded.moduleCount, 11)
+  assert.equal(new Set(loaded.inventory.checks.flatMap((binding) => binding.targets)).size, 17)
+  assert.equal(loaded.inventory.checks.length, 11)
   assert.equal(canonicalInventory(loaded.inventory), loaded.canonical)
   const parsed = JSON.parse(loaded.canonical)
   assert.equal(parsed.schemaVersion, 3)
@@ -356,8 +356,8 @@ test('巡检绑定由组件推导：组件按注册表顺序，目标按出现�
     { module: 'scrutiny', conf: 'checks/scrutiny/instances.conf', targets: ['smart-b', 'smart-a'] },
     { module: 'nut', conf: 'checks/nut/ups.conf', targets: ['pve-b'] }
   ])
-  assert.equal(loaded.moduleCount, 5)
-  assert.equal(loaded.targetCount, 6)
+  assert.equal(loaded.inventory.checks.length, 5)
+  assert.equal(new Set(loaded.inventory.checks.flatMap((binding) => binding.targets)).size, 6)
   assert.deepEqual(modulesForTarget(loaded.inventory, 'pve-b'), ['proxmox-ve', 'nut'])
   assert.ok(!loaded.canonical.includes('"checks"'))
 

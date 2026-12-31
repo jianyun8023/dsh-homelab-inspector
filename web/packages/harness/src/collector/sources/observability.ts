@@ -10,8 +10,7 @@
  *   raw 永远不 complete（`limit` 命中即可能被截断）。
  * - 上游错误分类：invalid / unconfigured（503 语义）/ query / timeout / upstream / unavailable。
  *
- * HTTP 使用全局 fetch，单次查询超时 10s，上游响应上限 2 MiB；请求体上限 16 KiB
- * 由 `decodeReadRequest` 校验（对应 Go API 层 `MaxRequestBytes`）。
+ * HTTP 使用全局 fetch，单次查询超时 10s，上游响应上限 2 MiB。
  */
 import type {
   LogsReadRequest,
@@ -23,9 +22,9 @@ import type {
   NumberRange,
   ReadMode
 } from '../../types.js'
+import { messageOf } from '../util.js'
+import { NANOS_PER_SECOND, formatNanos, parseNanos } from '../time.js'
 
-/** 请求体上限，对应 Go `MaxRequestBytes`（API 层 413 语义）。 */
-export const MAX_REQUEST_BYTES = 16 * 1024
 /** 生成查询上限，对应 Go `MaxQueryBytes`。 */
 export const MAX_QUERY_BYTES = 8 * 1024
 /** 单次上游查询超时，对应 Go `QueryTimeout`。 */
@@ -47,16 +46,14 @@ const MAX_METRICS_WINDOW_NANOS = BigInt(MAX_METRICS_WINDOW_MS) * 1_000_000n
 const MAX_LOG_TREND_WINDOW_NANOS = BigInt(MAX_LOG_TREND_WINDOW_MS) * 1_000_000n
 const MAX_LOG_RAW_WINDOW_NANOS = BigInt(MAX_LOG_RAW_WINDOW_MS) * 1_000_000n
 const MIN_METRICS_STEP_NANOS = BigInt(MIN_METRICS_STEP_MS) * 1_000_000n
-const NANOS_PER_SECOND = 1_000_000_000n
 const NANOS_PER_MINUTE = 60n * NANOS_PER_SECOND
 const NANOS_PER_HOUR = 60n * NANOS_PER_MINUTE
 const NANOS_PER_DAY = 24n * NANOS_PER_HOUR
 
 const METRIC_NAME_PATTERN = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/
 const LABEL_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/
-const RFC3339_PATTERN = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})$/
 
-/** 错误分类供引擎映射到 API 状态码（见 `observabilityStatus`）。 */
+/** 错误分类，引擎原样作为 Remote 错误码。 */
 export type ObservabilityErrorKind = 'invalid' | 'unconfigured' | 'query' | 'timeout' | 'upstream' | 'unavailable'
 
 export class ObservabilityError extends Error {
@@ -67,22 +64,6 @@ export class ObservabilityError extends Error {
   ) {
     super(message, options)
     this.name = 'ObservabilityError'
-  }
-}
-
-/** 与 Go API 层 `writeObservabilityError` 的状态码映射一致。 */
-export function observabilityStatus(kind: ObservabilityErrorKind): number {
-  switch (kind) {
-    case 'invalid':
-      return 400
-    case 'unconfigured':
-      return 503
-    case 'query':
-      return 422
-    case 'timeout':
-      return 504
-    default:
-      return 502
   }
 }
 
@@ -139,59 +120,6 @@ interface BucketAggregate {
 // ---------------------------------------------------------------------------
 // RFC3339Nano 与 Go duration 处理
 // ---------------------------------------------------------------------------
-
-/** 严格解析 RFC3339（与 Go time.RFC3339Nano 接受的范围一致），返回 Unix 纳秒。 */
-function parseInstant(raw: string): bigint | null {
-  const match = RFC3339_PATTERN.exec(raw)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const hour = Number(match[4])
-  const minute = Number(match[5])
-  const second = Number(match[6])
-  const fraction = match[7]
-  const zone = match[8]
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null
-  const date = new Date(0)
-  date.setUTCFullYear(year, month - 1, day)
-  date.setUTCHours(hour, minute, second, 0)
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day ||
-    date.getUTCHours() !== hour ||
-    date.getUTCMinutes() !== minute ||
-    date.getUTCSeconds() !== second
-  ) {
-    return null
-  }
-  let offsetSeconds = 0
-  if (zone !== 'Z' && zone !== 'z') {
-    const offsetHour = Number(zone.slice(1, 3))
-    const offsetMinute = Number(zone.slice(4, 6))
-    if (offsetHour > 23 || offsetMinute > 59) return null
-    offsetSeconds = (zone[0] === '-' ? -1 : 1) * (offsetHour * 3600 + offsetMinute * 60)
-  }
-  const fractionNanos = fraction === undefined ? 0n : BigInt((fraction + '000000000').slice(0, 9))
-  const seconds = BigInt(Math.trunc(date.getTime() / 1000)) - BigInt(offsetSeconds)
-  return seconds * NANOS_PER_SECOND + fractionNanos
-}
-
-/** 格式化为 UTC RFC3339Nano（小数秒去尾零，整秒不带小数点）。 */
-function formatInstant(nanos: bigint): string {
-  let seconds = nanos / NANOS_PER_SECOND
-  let fraction = nanos % NANOS_PER_SECOND
-  if (fraction < 0n) {
-    seconds -= 1n
-    fraction += NANOS_PER_SECOND
-  }
-  const date = new Date(Number(seconds) * 1000)
-  const base = date.toISOString().slice(0, 19)
-  if (fraction === 0n) return `${base}Z`
-  const digits = fraction.toString().padStart(9, '0').replace(/0+$/, '')
-  return `${base}.${digits}Z`
-}
 
 const DURATION_UNITS: Record<string, bigint> = {
   ns: 1n,
@@ -332,8 +260,8 @@ export class ObservabilityClient {
       '/api/v1/query_range',
       {
         query: normalized.query,
-        start: formatInstant(normalized.start),
-        end: formatInstant(normalized.end),
+        start: formatNanos(normalized.start),
+        end: formatNanos(normalized.end),
         step: formatSeconds(normalized.step)
       },
       this.config.prometheusBearerToken ?? '',
@@ -352,8 +280,8 @@ export class ObservabilityClient {
       selector: request.selector ?? {},
       mode: normalized.mode,
       query: normalized.query,
-      start: formatInstant(normalized.start),
-      end: formatInstant(normalized.end),
+      start: formatNanos(normalized.start),
+      end: formatNanos(normalized.end),
       step: formatGoDuration(normalized.step),
       range: numberRange(request.min, request.max),
       matchedCount: 0,
@@ -361,7 +289,7 @@ export class ObservabilityClient {
       series: [],
       warnings,
       truncated: parsed.truncated,
-      queriedAt: formatInstant(this.nowInstant())
+      queriedAt: formatNanos(this.nowInstant())
     }
     if (normalized.mode === 'summary') result.bucket = formatGoDuration(normalized.bucket)
 
@@ -419,13 +347,13 @@ export class ObservabilityClient {
       selector: request.selector ?? {},
       mode: normalized.mode,
       query: normalized.query,
-      start: formatInstant(normalized.start),
-      end: formatInstant(normalized.end),
+      start: formatNanos(normalized.start),
+      end: formatNanos(normalized.end),
       returnedCount: 0,
       complete: false,
       warnings,
       truncated: false,
-      queriedAt: formatInstant(this.nowInstant())
+      queriedAt: formatNanos(this.nowInstant())
     }
     if (normalized.mode === 'trend') {
       const parsed = parseMetricMatrix(data, MAX_METRIC_SERIES, MAX_METRIC_POINTS)
@@ -472,7 +400,7 @@ export class ObservabilityClient {
         response = await this.fetchImpl(endpoint, { method: 'GET', headers, signal: controller.signal })
       } catch (error) {
         if (controller.signal.aborted) throw new ObservabilityError('timeout', '查询上游超时', { cause: error })
-        throw new ObservabilityError('unavailable', `查询上游失败：${describeError(error)}`, { cause: error })
+        throw new ObservabilityError('unavailable', `查询上游失败：${messageOf(error)}`, { cause: error })
       }
       status = response.status
       statusText = response.statusText
@@ -483,7 +411,7 @@ export class ObservabilityClient {
           throw new ObservabilityError('upstream', '上游响应超过 2 MiB')
         }
         if (controller.signal.aborted) throw new ObservabilityError('timeout', '查询上游超时', { cause: error })
-        throw new ObservabilityError('unavailable', `读取上游响应失败：${describeError(error)}`, { cause: error })
+        throw new ObservabilityError('unavailable', `读取上游响应失败：${messageOf(error)}`, { cause: error })
       }
     } finally {
       clearTimeout(timer)
@@ -495,7 +423,7 @@ export class ObservabilityClient {
     try {
       parsed = JSON.parse(raw)
     } catch (error) {
-      throw new ObservabilityError('upstream', `上游响应不是合法 JSON：${describeError(error)}`, { cause: error })
+      throw new ObservabilityError('upstream', `上游响应不是合法 JSON：${messageOf(error)}`, { cause: error })
     }
     const envelope = parseEnvelope(parsed)
     if (status < 200 || status >= 300 || envelope.status !== 'success') {
@@ -571,10 +499,6 @@ function sourceUrl(raw: string | undefined, name: 'prometheus' | 'loki'): string
     throw new ObservabilityError('invalid', `${name} URL 无效`)
   }
   return parsed.toString().replace(/\/+$/, '')
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 class ResponseTooLargeError extends Error {}
@@ -771,9 +695,9 @@ function isValidRegex(raw: string): boolean {
 }
 
 function parseRange(rawStart: string, rawEnd: string, now: bigint, maximum: bigint): { start: bigint; end: bigint } {
-  const start = typeof rawStart === 'string' ? parseInstant(rawStart) : null
+  const start = typeof rawStart === 'string' ? parseNanos(rawStart) : null
   if (start === null) throw invalid('start 必须是 RFC3339')
-  const end = typeof rawEnd === 'string' ? parseInstant(rawEnd) : null
+  const end = typeof rawEnd === 'string' ? parseNanos(rawEnd) : null
   if (end === null) throw invalid('end 必须是 RFC3339')
   const window = end - start
   if (window < 0n || window > maximum || end > now + 60n * NANOS_PER_SECOND) {
@@ -859,7 +783,7 @@ function parseMetricMatrix(data: unknown, seriesLimit: number, pointLimit: numbe
       if (typeof rawValue !== 'string') continue
       const value = Number(rawValue)
       if (rawValue.trim() === '' || !Number.isFinite(value)) continue
-      current.points.push({ time: formatInstant(BigInt(Math.trunc(timestamp * 1e9))), value })
+      current.points.push({ time: formatNanos(BigInt(Math.trunc(timestamp * 1e9))), value })
       points += 1
     }
     series.push(current)
@@ -948,7 +872,7 @@ function summarizeMetric(points: MetricPoint[], bucket: bigint): MetricSummary {
 function metricBuckets(points: MetricPoint[], bucket: bigint): MetricSummary['buckets'] {
   const groups = new Map<bigint, BucketAggregate>()
   for (const point of points) {
-    const instant = parseInstant(point.time)
+    const instant = parseNanos(point.time)
     if (instant === null) continue
     const key = instant / NANOS_PER_SECOND / (bucket / NANOS_PER_SECOND)
     let item = groups.get(key)
@@ -967,8 +891,8 @@ function metricBuckets(points: MetricPoint[], bucket: bigint): MetricSummary['bu
     .map((key) => {
       const item = groups.get(key) as BucketAggregate
       return {
-        start: formatInstant(item.start),
-        end: formatInstant(item.start + bucket),
+        start: formatNanos(item.start),
+        end: formatNanos(item.start + bucket),
         first: item.first,
         last: item.last,
         min: item.min,
@@ -1030,7 +954,7 @@ function parseLogStreams(
         break
       }
       size += lineBytes
-      entries.push({ time: formatInstant(nanoseconds), labels, line: line.value })
+      entries.push({ time: formatNanos(nanoseconds), labels, line: line.value })
     }
     if (entries.length >= limit || size >= MAX_LOG_RESULT_BYTES) break
   }
@@ -1052,119 +976,4 @@ function truncateUtf8(value: string, limit: number): { value: string; cut: boole
   let end = limit
   while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1
   return { value: utf8Decoder.decode(bytes.subarray(0, end)), cut: true }
-}
-
-// ---------------------------------------------------------------------------
-// 请求体解码（Go API 层 `decodeObservabilityBody` + `MaxRequestBytes`）
-// ---------------------------------------------------------------------------
-
-export type ObservabilityReadKind = 'metrics' | 'logs'
-
-export type ObservabilityRequestErrorCode = 'body_too_large' | 'invalid_json'
-
-export class ObservabilityRequestError extends Error {
-  constructor(
-    readonly code: ObservabilityRequestErrorCode,
-    message: string
-  ) {
-    super(message)
-    this.name = 'ObservabilityRequestError'
-  }
-}
-
-type RequestFieldKind = 'string' | 'number' | 'string-map' | 'string-list'
-
-const METRICS_REQUEST_FIELDS: Record<string, RequestFieldKind> = {
-  target: 'string',
-  selector: 'string-map',
-  metric: 'string',
-  labels: 'string-map',
-  transform: 'string',
-  lookback: 'string',
-  mode: 'string',
-  start: 'string',
-  end: 'string',
-  step: 'string',
-  bucket: 'string',
-  min: 'number',
-  max: 'number',
-  limit: 'number',
-  order: 'string'
-}
-
-const LOGS_REQUEST_FIELDS: Record<string, RequestFieldKind> = {
-  target: 'string',
-  selector: 'string-map',
-  labels: 'string-map',
-  contains: 'string',
-  regex: 'string',
-  groupBy: 'string-list',
-  mode: 'string',
-  start: 'string',
-  end: 'string',
-  bucket: 'string',
-  limit: 'number',
-  direction: 'string'
-}
-
-/**
- * 解析并校验可观测性查询请求体：上限 16 KiB、必须是单个 JSON 对象、拒绝未知字段。
- * 对应 Go API 层 `decodeObservabilityBody`（Content-Type 检查由 HTTP 适配层负责）。
- */
-export function decodeReadRequest(
-  kind: ObservabilityReadKind,
-  raw: string | Uint8Array
-): MetricsReadRequest | LogsReadRequest {
-  const bytes = typeof raw === 'string' ? utf8Encoder.encode(raw) : raw
-  if (bytes.byteLength > MAX_REQUEST_BYTES) {
-    throw new ObservabilityRequestError('body_too_large', '请求体超过 16 KiB')
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(typeof raw === 'string' ? raw : utf8Decoder.decode(raw))
-  } catch {
-    throw new ObservabilityRequestError('invalid_json', '请求体不是合法 JSON')
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ObservabilityRequestError('invalid_json', '请求体必须是 JSON 对象')
-  }
-  const schema = kind === 'metrics' ? METRICS_REQUEST_FIELDS : LOGS_REQUEST_FIELDS
-  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-    const expected = schema[key]
-    if (expected === undefined) {
-      throw new ObservabilityRequestError('invalid_json', `请求体包含未知字段：${key}`)
-    }
-    validateRequestField(key, value, expected)
-  }
-  return parsed as MetricsReadRequest | LogsReadRequest
-}
-
-function validateRequestField(key: string, value: unknown, kind: RequestFieldKind): void {
-  if (value === null || value === undefined) return
-  switch (kind) {
-    case 'string':
-      if (typeof value !== 'string') throw new ObservabilityRequestError('invalid_json', `${key} 必须是字符串`)
-      return
-    case 'number':
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new ObservabilityRequestError('invalid_json', `${key} 必须是数字`)
-      }
-      return
-    case 'string-list':
-      if (!Array.isArray(value)) throw new ObservabilityRequestError('invalid_json', `${key} 必须是数组`)
-      for (const item of value) {
-        if (typeof item !== 'string') throw new ObservabilityRequestError('invalid_json', `${key} 必须是字符串数组`)
-      }
-      return
-    case 'string-map':
-      if (typeof value !== 'object' || Array.isArray(value)) {
-        throw new ObservabilityRequestError('invalid_json', `${key} 必须是对象`)
-      }
-      for (const [name, item] of Object.entries(value as Record<string, unknown>)) {
-        if (item !== null && item !== undefined && typeof item !== 'string') {
-          throw new ObservabilityRequestError('invalid_json', `${key}.${name} 必须是字符串`)
-        }
-      }
-      return
-  }
 }

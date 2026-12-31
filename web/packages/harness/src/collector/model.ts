@@ -7,6 +7,9 @@ export type Status = 'ok' | 'warn' | 'fail'
 export type RunSource = 'manual' | 'scheduled'
 export type RunStatus = 'queued' | 'running' | 'finished' | 'failed'
 
+/** 采集结果超过该时长未更新即视为 stale：节点、保护任务与图观测共用（Go `staleAfter`）。 */
+export const STALE_AFTER_MS = 2 * 60 * 60 * 1000
+
 export function statusRank(value: Status): number {
   return value === 'fail' ? 2 : value === 'warn' ? 1 : 0
 }

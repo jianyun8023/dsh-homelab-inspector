@@ -8,6 +8,7 @@
  */
 
 import { statusRank, type Event, type ParsedModule, type Status } from './model.js'
+import { isPlainObject } from './util.js'
 
 /** 契约错误：`code` 用于上层区分具体失败原因，`message` 是中文说明。 */
 export class ContractError extends Error {
@@ -74,10 +75,6 @@ function parseUtcTimestamp(value: string): Timestamp | null {
   const fractionNanos = fraction === undefined ? 0n : BigInt(fraction.padEnd(9, '0').slice(0, 9))
   const nanos = BigInt(date.getTime()) * 1_000_000n + fractionNanos
   return { text: value, nanos }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function requiredString(fields: Record<string, unknown>, key: string): string {

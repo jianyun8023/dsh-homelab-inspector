@@ -1,19 +1,13 @@
 /**
  * 巡检配置（inventory.yaml v3）的客户端模型与表单 schema。
  *
- * 这里只放纯函数：YAML ↔ 模型转换、分区/字段 schema、不可变路径更新、selector
- * 键值对编辑与校验结果映射。组件只负责渲染，所有可测行为都在本模块里。
+ * 这里只放纯函数：模型规范化、分区/字段 schema、不可变路径更新、selector
+ * 键值对编辑与校验结果映射。YAML 读写见 `config-document.js`。
  * 字段结构以 `src/types.ts` 的 Site / InventoryNode / Service / CheckBinding /
  * Edge / Relation / ProtectionDefinition 与 `inventory.example.yaml` 为准，不臆造字段。
  * 巡检绑定由节点与服务的 components 推导，表单不再单独编辑 checks。
  */
-import { parse, stringify } from 'yaml'
-import { COMPONENTS } from '../registry/components.js'
-
 export const SCHEMA_VERSION = 3
-
-/** `src/collector/inventory.ts` 只接受这三类保护任务分类。 */
-export const PROTECTION_CATEGORIES = ['backup', 'sync', 'telemetry']
 
 /** inventory 中可观测性只登记这两类来源。 */
 export const SELECTOR_SOURCES = [
@@ -32,16 +26,10 @@ const ENDPOINT_FIELDS = [
 
 const ENDPOINT_ROW = () => ({ protocol: 'https', host: '', port: 443 })
 
-/**
- * 分区 schema。`optionSource` 由 `optionValues()` 解析成下拉选项：
- * `sites` / `nodes` / `targets`（节点 + 服务）/ `categories`。
- */
+/** 分区 schema：字段定义与新增行的默认值。 */
 export const CONFIG_SECTIONS = [
   {
     id: 'sites',
-    label: '站点',
-    singular: '站点',
-    hint: '节点必须引用已存在的站点 id。',
     fields: [
       { key: 'id', label: 'ID', kind: 'text', placeholder: 'main' },
       { key: 'name', label: '名称', kind: 'text', placeholder: '主站' },
@@ -51,15 +39,12 @@ export const CONFIG_SECTIONS = [
   },
   {
     id: 'nodes',
-    label: '节点',
-    singular: '节点',
-    hint: '组件决定巡检目标与保护来源，第一个组件决定图标；坐标用于拓扑布局；可观测性只登记显式 selector，不按地址猜测。',
     fields: [
       { key: 'id', label: 'ID', kind: 'text', placeholder: 'lab-pve' },
       { key: 'name', label: '名称', kind: 'text', placeholder: '主站 PVE' },
-      { key: 'site', label: '站点', kind: 'select', optionSource: 'sites' },
+      { key: 'site', label: '站点', kind: 'select' },
       { key: 'address', label: '地址', kind: 'text', placeholder: '192.0.2.10' },
-      { key: 'components', label: '组件', kind: 'multi', optionSource: 'nodeComponents', placeholder: '选择组件' },
+      { key: 'components', label: '组件', kind: 'multi', placeholder: '选择组件' },
       { key: 'x', label: 'X', kind: 'number' },
       { key: 'y', label: 'Y', kind: 'number' },
       { key: 'observability', label: '可观测性 selector', kind: 'selectors' }
@@ -68,26 +53,20 @@ export const CONFIG_SECTIONS = [
   },
   {
     id: 'services',
-    label: '服务',
-    singular: '服务',
-    hint: '服务声明的组件决定它是否被巡检；服务也可作为关系端点。',
     fields: [
       { key: 'id', label: 'ID', kind: 'text', placeholder: 'smart' },
       { key: 'name', label: '名称', kind: 'text', placeholder: 'Scrutiny' },
-      { key: 'runsOn', label: '运行于', kind: 'select', optionSource: 'nodes' },
-      { key: 'components', label: '组件', kind: 'multi', optionSource: 'serviceComponents', placeholder: '选择组件' },
+      { key: 'runsOn', label: '运行于', kind: 'select' },
+      { key: 'components', label: '组件', kind: 'multi', placeholder: '选择组件' },
       { key: 'endpoints', label: '端点', kind: 'rows', singular: '端点', fields: ENDPOINT_FIELDS, createRow: ENDPOINT_ROW }
     ],
     createRow: () => ({ id: '', name: '', runsOn: '', components: [], endpoints: [] })
   },
   {
     id: 'protectionJobs',
-    label: '保护任务',
-    singular: '保护任务',
-    hint: '选择 Provider 后填写来源、参数与覆盖对象。保留策略可在高级 YAML 中维护。',
     fields: [
       { key: 'jobId', label: 'Job ID', kind: 'text', placeholder: 'pve-main-pbs' },
-      { key: 'category', label: '分类', kind: 'select', optionSource: 'categories' },
+      { key: 'category', label: '分类', kind: 'select' },
       { key: 'provider', label: 'Provider', kind: 'select' },
       { key: 'name', label: '名称', kind: 'text', placeholder: '主站 PVE → PBS' },
       { key: 'source', label: '来源', kind: 'select' },
@@ -100,12 +79,9 @@ export const CONFIG_SECTIONS = [
   },
   {
     id: 'edges',
-    label: '连线',
-    singular: '连线',
-    hint: '连线两端必须是节点；kind 表达物理/虚拟/隧道等真实关系。',
     fields: [
-      { key: 'from', label: '起点', kind: 'select', optionSource: 'nodes' },
-      { key: 'to', label: '终点', kind: 'select', optionSource: 'nodes' },
+      { key: 'from', label: '起点', kind: 'select' },
+      { key: 'to', label: '终点', kind: 'select' },
       { key: 'kind', label: '类型', kind: 'text', placeholder: 'lan' },
       { key: 'label', label: '标签', kind: 'text', placeholder: '10GbE' }
     ],
@@ -113,12 +89,9 @@ export const CONFIG_SECTIONS = [
   },
   {
     id: 'relations',
-    label: '关系',
-    singular: '关系',
-    hint: '关系可连接节点与服务，通常带 protocol。',
     fields: [
-      { key: 'from', label: '起点', kind: 'select', optionSource: 'targets' },
-      { key: 'to', label: '终点', kind: 'select', optionSource: 'targets' },
+      { key: 'from', label: '起点', kind: 'select' },
+      { key: 'to', label: '终点', kind: 'select' },
       { key: 'kind', label: '类型', kind: 'text', placeholder: 'hosts' },
       { key: 'protocol', label: '协议', kind: 'text', placeholder: 'kubernetes' }
     ],
@@ -128,15 +101,6 @@ export const CONFIG_SECTIONS = [
 
 export function sectionById(id) {
   return CONFIG_SECTIONS.find((section) => section.id === id) || null
-}
-
-/** 分区里需要整行渲染的字段（表格列）与嵌套字段（可观测性、端点）。 */
-export function tableFields(section) {
-  return section.fields.filter((field) => field.kind !== 'selectors' && field.kind !== 'rows')
-}
-
-export function nestedFields(section) {
-  return section.fields.filter((field) => field.kind === 'selectors' || field.kind === 'rows')
 }
 
 /* -------------------------------------------------------------------------- */
@@ -160,10 +124,6 @@ export function formatList(values) {
 export function selectorEntries(selector) {
   if (!selector || typeof selector !== 'object' || Array.isArray(selector)) return []
   return Object.entries(selector).map(([label, value]) => [label, value === null || value === undefined ? '' : String(value)])
-}
-
-export function formatSelector(selector) {
-  return selectorEntries(selector).map(([label, value]) => `${label}=${value}`).join(', ')
 }
 
 function selectorList(selectors) {
@@ -240,11 +200,6 @@ export function removeAt(target, path, index) {
   return { ...base, [head]: removeAt(base[head], rest, index) }
 }
 
-/** 表单字段写入：`updateField(model, 'nodes', 1, 'name', 'x')`。 */
-export function updateField(model, sectionId, index, key, value) {
-  return updateAt(model, [sectionId, index, key], value)
-}
-
 /** 文本/数字控件输入 → 模型值。 */
 export function fieldInputValue(field, raw) {
   if (field.kind === 'list') return parseList(raw)
@@ -257,13 +212,8 @@ export function fieldInputValue(field, raw) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 模型 / YAML                                                                */
+/* 模型                                                                       */
 /* -------------------------------------------------------------------------- */
-
-/** 空模型：只保留 v3 必需分区，用于「新增全部」与测试。 */
-export function createEmptyModel() {
-  return { schemaVersion: SCHEMA_VERSION, sites: [], nodes: [], edges: [], services: [], relations: [], protectionJobs: [] }
-}
 
 /**
  * 把解析结果规范成表单模型：缺失的数组分区补空数组，非映射结构直接报错。
@@ -277,39 +227,8 @@ export function normalizeModel(raw) {
   return model
 }
 
-/** 解析 YAML 文本为模型；解析失败抛错，由组件提示且不覆盖现有模型。 */
-export function modelFromYaml(text) {
-  let parsed
-  try {
-    parsed = parse(text)
-  } catch (error) {
-    throw new Error(`YAML 解析失败：${error?.message || error}`)
-  }
-  return normalizeModel(parsed)
-}
-
-/** 模型序列化为 YAML 文本（不折行，保持逐字段一行）。 */
-export function yamlFromModel(model) {
-  return stringify(model, { lineWidth: 0 })
-}
-
-/* -------------------------------------------------------------------------- */
-/* 下拉选项                                                                   */
-/* -------------------------------------------------------------------------- */
-
 function idsOf(rows) {
   return (Array.isArray(rows) ? rows : []).map((row) => row?.id).filter((id) => typeof id === 'string' && id !== '')
-}
-
-/** 下拉选项来源：站点 id、节点 id、节点+服务 id、可挂在节点或服务上的组件、保护任务分类。 */
-export function optionValues(model, source) {
-  if (source === 'sites') return idsOf(model?.sites)
-  if (source === 'nodes') return idsOf(model?.nodes)
-  if (source === 'targets') return [...idsOf(model?.nodes), ...idsOf(model?.services)]
-  if (source === 'nodeComponents') return COMPONENTS.filter((entry) => entry.attach.includes('node')).map((entry) => entry.id)
-  if (source === 'serviceComponents') return COMPONENTS.filter((entry) => entry.attach.includes('service')).map((entry) => entry.id)
-  if (source === 'categories') return [...PROTECTION_CATEGORIES]
-  return []
 }
 
 /* -------------------------------------------------------------------------- */
@@ -357,17 +276,8 @@ export function canSave(validation) {
   return Boolean(validation && validation.ok && (validation.changed || validation.textChanged))
 }
 
-export function generatedFileCount(validation) {
+function generatedFileCount(validation) {
   return Array.isArray(validation?.files) ? validation.files.length : 0
-}
-
-/** 保存按钮的禁用原因；返回 null 表示可以保存。 */
-export function saveDisabledReason(validation, demoMode = false) {
-  if (demoMode) return 'DEMO 模式不支持修改配置'
-  if (!validation) return '等待校验结果'
-  if (!validation.ok) return '校验未通过，不能保存'
-  if (!validation.changed && !validation.textChanged) return '与当前生效配置一致，没有需要保存的变更'
-  return null
 }
 
 /** 校验状态摘要，供状态条与测试使用。 */
@@ -380,8 +290,4 @@ export function validationSummary(validation) {
   if (!validation.changed && validation.textChanged) return { tone: 'blue', label: '仅文本变化', detail: '' }
   if (!validation.changed) return { tone: 'gray', label: '与当前生效配置一致', detail: '没有需要保存的变更' }
   return { tone: 'green', label: '校验通过，待核对', detail: `将生成 ${generatedFileCount(validation)} 个目标清单文件` }
-}
-
-export function sectionLabel(sectionId) {
-  return sectionById(sectionId)?.label || '全局'
 }

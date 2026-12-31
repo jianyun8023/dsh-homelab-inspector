@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { DEVICE_STATUS } from '../devices.js'
+import { statusLabel } from '../devices.js'
 import {
   Alert,
   Badge,
@@ -54,10 +54,6 @@ function backupTime(execution) {
 }
 
 const CATEGORY_ICONS = { backup: IconDatabaseExport, sync: IconGitBranch, telemetry: IconEyeCheck }
-
-function statusLabel(status) {
-  return DEVICE_STATUS[status] || '未知'
-}
 
 function conditionLabel(condition) {
   return CONDITION_LABELS[condition] || condition || '未知条件'

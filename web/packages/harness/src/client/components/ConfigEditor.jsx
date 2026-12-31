@@ -5,9 +5,9 @@ import { WorkspaceHead } from './shared.jsx'
 import { ConfigWorkspace } from './ConfigWorkspace.jsx'
 import { canSave, validationSummary } from '../config-model.js'
 import { lineChanges, patchDraft, readDraft } from '../config-document.js'
+import { shortConfigVersion } from '../utils.js'
 
 const VALIDATE_DEBOUNCE_MS = 400
-const shortVersion = version => version?.replace(/^inventory-v\d+-sha256-/, '').slice(0, 12)
 const labels = { targets: '巡检目标', jobs: '数据保护', selectors: '查询范围', resources: '设备与关系', files: '目标清单' }
 const kinds = { added: '新增', removed: '移除', changed: '修改', connection: '连接变化', role: '角色变化', order: '顺序变化', display: '说明变化' }
 
@@ -105,7 +105,7 @@ function Advanced({ text, onChange, snapshot, config, replace, onAiDraft, aiText
     {history && <section className="nw-versions"><h3>变更历史</h3>
       {history.entries.length === 0 && <p>没有保留的发布记录</p>}
       {historyGroups(history.entries).map(([entry, ...restarts]) => <div key={entry.sequence}>
-        <span>#{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()} · {shortVersion(entry.newVersion)}</span>
+        <span>#{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()} · {shortConfigVersion(entry.newVersion, 12)}</span>
         {restarts.length > 0 && <details><summary>同版本重载 {restarts.length} 次</summary>
           {restarts.map(item => <p key={item.sequence}>#{item.sequence} · {new Date(item.occurredAt).toLocaleString()}</p>)}
         </details>}
@@ -115,7 +115,7 @@ function Advanced({ text, onChange, snapshot, config, replace, onAiDraft, aiText
       {history.nextBeforeSequence != null && <Button variant="subtle" onClick={() => loadHistory(history.nextBeforeSequence)}>更早记录</Button>}
     </section>}
     {comparison && <section className="nw-compare">
-      <h3>{{ version: '历史版本', template: '插件示例', file: '本地文件' }[comparison.kind]} {shortVersion(comparison.version)}</h3>
+      <h3>{{ version: '历史版本', template: '插件示例', file: '本地文件' }[comparison.kind]} {shortConfigVersion(comparison.version, 12)}</h3>
       {comparison.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
       <Changes original={snapshot.yaml} draft={comparison.yaml} />
       <Group><Button variant="default" onClick={() => setComparison(null)}>取消比较</Button>
@@ -245,7 +245,7 @@ export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, targe
       onApplied()
       try {
         applySnapshot(await config.read())
-        inform('已应用配置 ' + shortVersion(result.version) + (result.warnings.length ? ' · ' + result.warnings.join(' · ') : ''))
+        inform('已应用配置 ' + shortConfigVersion(result.version, 12) + (result.warnings.length ? ' · ' + result.warnings.join(' · ') : ''))
       } catch (error) {
         applySnapshot({ ...snapshot, yaml: yamlText, version: result.version, digest: result.digest, sourceDigest: result.sourceDigest, state: 'active', error: null })
         showError('配置已应用，界面刷新失败，请重新读取。' + error.message)
@@ -305,7 +305,7 @@ export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, targe
       {wizardOpen ? <span>请先完成或取消当前操作</span> : dirty && <span>未保存</span>}
       {snapshot.state !== 'active' && <strong>正在使用最后可用版本 · {snapshot.error?.message || snapshot.state}</strong>}
       <details className="nw-config-meta">
-        <summary>{snapshot.source === 'user' ? '工作区' : '插件示例'} · {shortVersion(snapshot.version)}</summary>
+        <summary>{snapshot.source === 'user' ? '工作区' : '插件示例'} · {shortConfigVersion(snapshot.version, 12)}</summary>
         <dl><dt>运行版本</dt><dd>{snapshot.version}</dd><dt>原文摘要</dt><dd>{snapshot.sourceDigest}</dd>
           <dt>路径</dt><dd>{snapshot.inventoryPath}</dd>
           <dt>数据源</dt><dd>{['prometheus', 'loki'].map(name => name + (snapshot.dataSources[name] ? ' 已配置' : ' 未配置')).join(' · ')}</dd></dl>
@@ -313,7 +313,7 @@ export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, targe
     </div>
     {notice && <Alert color={notice.color} role="status">{notice.text}</Alert>}
     {conflict && <section className="nw-compare"><h3>运行版本或工作区原文已变化</h3>
-      <p>原基线 {shortVersion(snapshot.version)} → 当前 {shortVersion(conflict.version)}。请核对手工修改与草稿。</p>
+      <p>原基线 {shortConfigVersion(snapshot.version, 12)} → 当前 {shortConfigVersion(conflict.version, 12)}。请核对手工修改与草稿。</p>
       <Changes original={snapshot.yaml} draft={conflict.yaml} />
       <Changes original={conflict.yaml} draft={yamlText} />
       <Button size="xs" onClick={() => {

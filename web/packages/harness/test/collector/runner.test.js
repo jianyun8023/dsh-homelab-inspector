@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Store } from '../../lib/collector/store.js'
-import { QueueError, RunQueue, validateRequest } from '../../lib/collector/runner.js'
+import { QueueError, RunQueue } from '../../lib/collector/runner.js'
 import { executeScript as execute } from '../../lib/collector/executor.js'
 import { createCollectorHost } from '../../scripts/fixtures/collector-host.js'
 
@@ -185,19 +185,6 @@ async function waitRun(store, id, timeoutMs = 5000) {
 function isQueueError(code) {
   return (error) => error instanceof QueueError && error.code === code
 }
-
-// ---- validateRequest ----
-
-test('validateRequest 拒绝未绑定 target、未知 module 与前后空白', () => {
-  const inventory = inventoryOf({ module: 'adguard-home', targets: ['lab-dns'] })
-  assert.doesNotThrow(() => validateRequest({}, inventory))
-  assert.doesNotThrow(() => validateRequest({ module: 'adguard-home' }, inventory))
-  assert.doesNotThrow(() => validateRequest({ module: 'adguard-home', target: 'lab-dns' }, inventory))
-  assert.throws(() => validateRequest({ target: 'lab-dns' }, inventory), /module/)
-  assert.throws(() => validateRequest({ module: 'adguard-home', target: 'other' }, inventory), /未绑定/)
-  assert.throws(() => validateRequest({ module: 'unknown' }, inventory), /未知 module/)
-  assert.throws(() => validateRequest({ module: ' adguard-home ' }, inventory), /未知 module/)
-})
 
 // ---- 队列顺序与落库 ----
 

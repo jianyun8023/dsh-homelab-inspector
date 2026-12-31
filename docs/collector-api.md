@@ -48,9 +48,8 @@ NestWatch 内部确认状态、`config-save` 写 NestWatch 内部配置外，其
 
 [配置工作区](inspection-config-design.md)是唯一的配置写入口。基线变化返回 `base_changed`，未确认风险项返回 `review_required`。若补偿失败，返回 `recovery_required` 并暂停新采集。
 
-已登记的只读 Agent 工具通过 `ctx.homelab.request(endpoint, payload, signal)` 调用同一批方法，
-`endpoint` 沿用旧 `/v1` 时代的 kebab-case 名称（如 `run-status`、`observability-context`），
-网关只做名称映射，没有任何传输分支。
+已登记的只读 Agent 工具（`src/tools.ts`）直接调用 `ctx.homelab` 上同名的网关方法（如 `runStatus`、`observabilityContext`），
+与 UI 走同一批 Remote 实现，没有任何传输分支。
 
 ## 引擎状态（`engine-status`）
 

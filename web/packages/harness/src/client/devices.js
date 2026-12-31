@@ -1,6 +1,15 @@
 import { moduleLabel } from './utils.js'
 
 export const DEVICE_STATUS = { ok: '正常', warn: '警告', fail: '失败', unmonitored: '未覆盖', unknown: '未知' }
+// 引擎之外的状态值一律按未知处理，不能当作正常。
+export function nodeStatus(node) {
+  return Object.hasOwn(DEVICE_STATUS, node?.status) ? node.status : 'unknown'
+}
+
+export function statusLabel(status) {
+  return DEVICE_STATUS[status] || '未知'
+}
+
 export const DEVICE_FILTERS = { query: '', site: '', status: 'all', staleOnly: false }
 
 // 引擎同时用 stale 表示超时和缺项。多模块设备的 updatedAt 只代表最新的那一项。
@@ -32,7 +41,7 @@ export function deviceList(overview, sites, { query, site, status, staleOnly }) 
     if ((site && node.site !== site) || !matchesDevice(node, query, siteName)) continue
     if (node.stale) counts.stale++
     if (staleOnly && !node.stale) continue
-    const health = Object.hasOwn(DEVICE_STATUS, node.status) ? node.status : 'unknown'
+    const health = nodeStatus(node)
     counts.all++
     counts[health]++
     if (status !== 'all' && status !== health) continue

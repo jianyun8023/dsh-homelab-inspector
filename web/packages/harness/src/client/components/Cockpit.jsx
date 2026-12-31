@@ -11,9 +11,9 @@ import {
   SegmentedControl,
   Textarea
 } from '@mantine/core'
-import { deviceList, DEVICE_FILTERS, DEVICE_STATUS, freshnessLabel } from '../devices.js'
+import { deviceList, DEVICE_FILTERS, DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
 import { DeviceIcon } from './DeviceIcon.jsx'
-import { focusFirst, haCoreUpdateUrl } from '../inspection.js'
+import { focusFirst, haCoreUpdateUrl, isRunFinished } from '../inspection.js'
 import { EventsPanel, HaCoreUpdateLink, RunStatus } from './Inspections.jsx'
 import { PANEL_GROUPS, PANEL_PAGES } from '../panel-routes.js'
 import {
@@ -37,7 +37,7 @@ import { StoragePage } from './Storage.jsx'
 import { Empty, InlineError, NodeList, WorkspaceHead } from './shared.jsx'
 import { Topology } from './Topology.jsx'
 import { useNwScheme } from '../theme.js'
-import { formatClock, formatTime, moduleLabel, statusColor } from '../utils.js'
+import { formatClock, formatTime, moduleLabel, statusColor, statusRank, shortConfigVersion } from '../utils.js'
 
 const NAV_ICONS = {
   nodes: IconDevices, overview: IconBell, sites: IconMapPin, topology: IconSitemap, storage: IconDatabase,
@@ -48,9 +48,7 @@ const MORE_GROUPS = PANEL_GROUPS.filter((group) => group.more)
 const FILTER_ICONS = {
   all: IconDevices, ok: IconCircleCheck, warn: IconAlertTriangle, fail: IconCircleX, unmonitored: IconShieldOff, unknown: IconHelpCircle
 }
-const STATUS_RANK = { ok: 0, warn: 1, fail: 2 }
-
-function isRunActive(run) { return run && run.status !== 'finished' && run.status !== 'failed' }
+function isRunActive(run) { return run && !isRunFinished(run) }
 
 function ObservabilityStatus({ observability, exploreUrl }) {
   const metricsConfigured = Boolean(observability?.prometheus?.selectors?.length)
@@ -106,7 +104,7 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
           return <Card className={`nw-result status-${result.status}`} key={`${result.module}-${result.runId}`} radius="lg" withBorder>
             <header><Group gap="xs"><span className="nw-status-dot" /><strong>{moduleLabel(result.module)}</strong><Badge size="xs" color={statusColor(result.status)} variant="light">{DEVICE_STATUS[result.status] || result.status}</Badge>
               <HaCoreUpdateLink href={updateUrl} name={detail.name} />
-            </Group><div className="nw-result-audit"><span>run #{result.runId}</span>{result.configVersion && <span title={result.configVersion}>配置 {result.configVersion.replace(/^inventory-v[0-9]+-sha256-/, '').slice(0, 10)}</span>}<span>{formatTime(result.observedAt)}</span></div></header>
+            </Group><div className="nw-result-audit"><span>run #{result.runId}</span>{result.configVersion && <span title={result.configVersion}>配置 {shortConfigVersion(result.configVersion, 10)}</span>}<span>{formatTime(result.observedAt)}</span></div></header>
             {result.error && <p className="nw-error-text">采集错误：{result.error}</p>}
             {checkId && checkId !== 'target.error' && checks[0]?.checkId !== checkId && <p className="nw-warn-text">本次未返回 {checkId}，无法确认恢复。</p>}
             {!checks.length && <p className="nw-muted">无可用检查项；请查看采集错误或原始输出。</p>}
@@ -162,7 +160,7 @@ function runTicks(history) {
     if (!previous || Date.parse(result.observedAt) > Date.parse(previous.observedAt)) {
       runs.set(result.runId, { ...previous, runId: result.runId, observedAt: result.observedAt })
     }
-    if (!previous || (STATUS_RANK[result.status] || 0) > (STATUS_RANK[previous.status] || 0)) {
+    if (!previous || statusRank(result.status) > statusRank(previous.status)) {
       runs.set(result.runId, { ...runs.get(result.runId), runId: result.runId, status: result.status })
     }
   }
@@ -205,17 +203,14 @@ function HistoryTrend({ meta }) {
 
 function ReplayAnomalyList({ anomalies = [], nodes = [] }) {
   const nodeMap = new Map(nodes.map((node) => [node.id, node]))
-  const sorted = [...anomalies].sort((left, right) => {
-    const rank = { fail: 2, warn: 1, ok: 0 }
-    return (rank[right.lastStatus] || 0) - (rank[left.lastStatus] || 0) || Date.parse(right.openedAt) - Date.parse(left.openedAt)
-  })
+  const sorted = [...anomalies].sort((left, right) => statusRank(right.lastStatus) - statusRank(left.lastStatus) || Date.parse(right.openedAt) - Date.parse(left.openedAt))
   return <Paper component="aside" className="nw-context-panel nw-domain-side" radius="lg">
     <header><div><h2>该时刻异常</h2></div><Badge color={sorted.length ? 'yellow' : 'gray'} variant="light">{sorted.length}</Badge></header>
     {!sorted.length ? <Empty title="该时刻没有未恢复异常">仅显示当时已经出现且尚未恢复的异常。</Empty> : <div className="nw-event-list nw-replay-events">
       {sorted.map((anomaly) => <div key={anomaly.id} className={`nw-event status-${anomaly.lastStatus}`}>
         <span className="nw-event-main">
           <i className="nw-status-mark" aria-hidden="true" />
-          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId} <span>{DEVICE_STATUS[anomaly.lastStatus] || '未知'}</span></strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
+          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId} <span>{statusLabel(anomaly.lastStatus)}</span></strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
         </span>
       </div>)}
     </div>}
@@ -231,7 +226,7 @@ function TimeMachinePage({ history, historyMeta, loading, error, views, projecti
     <WorkspaceHead title="巡检历史" views={views} />
     <Paper component="section" className="nw-timeline-panel" radius="lg">
       <header><strong>最近巡检</strong><p>{ticks.length} 次记录 · 选择一次回看设备与异常</p></header>
-      {loading ? <Empty title="读取历史" state="loading">正在从 Collector 加载 run 记录。</Empty> : error ? <InlineError>{error}</InlineError> : !ticks.length ? <Empty title="无历史记录">当前查询没有返回历史 run。</Empty> : <div className="nw-timeline" role="list" aria-label="历史巡检 run">{ticks.map((tick) => <button key={tick.runId} type="button" className={`status-${tick.status}${projectionRunId === tick.runId ? ' is-active' : ''}`} title={`run #${tick.runId} · ${formatTime(tick.observedAt)}`} aria-pressed={projectionRunId === tick.runId} aria-label={`回放 run #${tick.runId}`} onClick={() => onSelectRun(tick.runId)}><strong><i />#{tick.runId}</strong><time>{formatClock(tick.observedAt)}</time><span>{DEVICE_STATUS[tick.status] || '未知'}</span></button>)}</div>}
+      {loading ? <Empty title="读取历史" state="loading">正在从 Collector 加载 run 记录。</Empty> : error ? <InlineError>{error}</InlineError> : !ticks.length ? <Empty title="无历史记录">当前查询没有返回历史 run。</Empty> : <div className="nw-timeline" role="list" aria-label="历史巡检 run">{ticks.map((tick) => <button key={tick.runId} type="button" className={`status-${tick.status}${projectionRunId === tick.runId ? ' is-active' : ''}`} title={`run #${tick.runId} · ${formatTime(tick.observedAt)}`} aria-pressed={projectionRunId === tick.runId} aria-label={`回放 run #${tick.runId}`} onClick={() => onSelectRun(tick.runId)}><strong><i />#{tick.runId}</strong><time>{formatClock(tick.observedAt)}</time><span>{statusLabel(tick.status)}</span></button>)}</div>}
     </Paper>
     {!replaying ? <HistoryTrend meta={historyMeta} /> : <div className="nw-time-grid">
         <Paper component="main" className="nw-main-panel" radius="lg">
@@ -326,7 +321,7 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
     return () => { live = false }
   }, [selected, detailRevision, projection])
   React.useEffect(() => {
-    if (!activeRun || (activeRun.status !== 'finished' && activeRun.status !== 'failed') || handledRunRef.current === activeRun.id) return
+    if (!isRunFinished(activeRun) || handledRunRef.current === activeRun.id) return
     handledRunRef.current = activeRun.id
     setDetailRevision((value) => value + 1)
   }, [activeRun?.id, activeRun?.status])

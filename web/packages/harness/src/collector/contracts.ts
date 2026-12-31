@@ -109,31 +109,31 @@ export interface EngineStatus {
  */
 export interface CollectorEngineApi {
   engineStatus(): Promise<EngineStatus>
-  overview(signal?: AbortSignal): Promise<Overview>
-  inventory(signal?: AbortSignal): Promise<Inventory>
-  graph(signal?: AbortSignal): Promise<Graph>
-  observabilityContext(request: TargetRequest, signal?: AbortSignal): Promise<ObservabilityContext>
-  metricsRead(request: MetricsReadRequest, signal?: AbortSignal): Promise<MetricsReadResult>
-  logsRead(request: LogsReadRequest, signal?: AbortSignal): Promise<LogsReadResult>
-  target(request: TargetRequest, signal?: AbortSignal): Promise<NodeDetail>
-  history(request: HistoryRequest, signal?: AbortSignal): Promise<HistoryResponse>
-  storage(request: StorageRequest, signal?: AbortSignal): Promise<StorageOverview>
-  storageDevice(request: StorageDeviceRequest, signal?: AbortSignal): Promise<StorageDeviceDetail>
-  storageRead(request: StorageReadRequest, signal?: AbortSignal): Promise<StorageReadResult>
-  protection(request: ProtectionRequest, signal?: AbortSignal): Promise<ProtectionOverview>
-  protectionJob(request: ProtectionJobRequest, signal?: AbortSignal): Promise<ProtectionDetail>
-  protectionHistory(request: ProtectionJobRequest, signal?: AbortSignal): Promise<ProtectionHistory>
-  protectionExecution(request: ProtectionExecutionRequest, signal?: AbortSignal): Promise<ProtectionExecution>
-  run(request: RunRequest, signal?: AbortSignal): Promise<EnqueuedRun>
-  runStatus(request: RunStatusRequest, signal?: AbortSignal): Promise<Run>
-  projection(request: ProjectionRequest, signal?: AbortSignal): Promise<OverviewProjection>
-  ackAnomaly(request: AckAnomalyRequest, signal?: AbortSignal): Promise<Anomaly>
-  unackAnomaly(request: { id: number }, signal?: AbortSignal): Promise<Anomaly>
-  configRead(signal?: AbortSignal): Promise<ConfigReadResult>
-  configValidate(request: { yaml: string }, signal?: AbortSignal): Promise<ConfigValidateResult>
-  configSave(request: ConfigSaveRequest, signal?: AbortSignal): Promise<ConfigSaveResult>
-  configHistory(request: ConfigHistoryRequest, signal?: AbortSignal): Promise<ConfigHistoryResult>
-  configDraft(request: ConfigDraftRequest, signal?: AbortSignal): Promise<ConfigDraftResult>
+  overview(): Promise<Overview>
+  inventory(): Promise<Inventory>
+  graph(): Promise<Graph>
+  observabilityContext(request: TargetRequest): Promise<ObservabilityContext>
+  metricsRead(request: MetricsReadRequest): Promise<MetricsReadResult>
+  logsRead(request: LogsReadRequest): Promise<LogsReadResult>
+  target(request: TargetRequest): Promise<NodeDetail>
+  history(request: HistoryRequest): Promise<HistoryResponse>
+  storage(request: StorageRequest): Promise<StorageOverview>
+  storageDevice(request: StorageDeviceRequest): Promise<StorageDeviceDetail>
+  storageRead(request: StorageReadRequest): Promise<StorageReadResult>
+  protection(request: ProtectionRequest): Promise<ProtectionOverview>
+  protectionJob(request: ProtectionJobRequest): Promise<ProtectionDetail>
+  protectionHistory(request: ProtectionJobRequest): Promise<ProtectionHistory>
+  protectionExecution(request: ProtectionExecutionRequest): Promise<ProtectionExecution>
+  run(request: RunRequest): Promise<EnqueuedRun>
+  runStatus(request: RunStatusRequest): Promise<Run>
+  projection(request: ProjectionRequest): Promise<OverviewProjection>
+  ackAnomaly(request: AckAnomalyRequest): Promise<Anomaly>
+  unackAnomaly(request: { id: number }): Promise<Anomaly>
+  configRead(): Promise<ConfigReadResult>
+  configValidate(request: { yaml: string }): Promise<ConfigValidateResult>
+  configSave(request: ConfigSaveRequest): Promise<ConfigSaveResult>
+  configHistory(request: ConfigHistoryRequest): Promise<ConfigHistoryResult>
+  configDraft(request: ConfigDraftRequest): Promise<ConfigDraftResult>
 }
 
 /** 引擎尚未就绪或某个阶段尚未接线时的显式错误，避免静默返回空数据。 */

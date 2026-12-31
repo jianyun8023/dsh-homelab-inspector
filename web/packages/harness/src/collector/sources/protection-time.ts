@@ -1,14 +1,5 @@
 import { scheduleTimes } from '../projection/schedule.js'
 
-export function formatInstant(value: Date): string {
-  const iso = value.toISOString()
-  if (iso.endsWith('.000Z')) return `${iso.slice(0, -5)}Z`
-  return iso.replace(/0+Z$/, 'Z')
-}
-
-export function formatOptionalInstant(value: Date | null): string | null {
-  return value == null ? null : formatInstant(value)
-}
 
 // ---------------------------------------------------------------------------
 // 时间与时区（← schedule.go）

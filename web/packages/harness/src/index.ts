@@ -71,9 +71,6 @@ declare module '@deepseek-ai/cordis' {
   interface Context { homelab: HomelabGateway }
 }
 
-/** 只带 `signal` 的 Remote 方法：Agent 工具调用时没有请求体。 */
-const SIGNAL_ONLY_ENDPOINTS = new Set(['overview', 'inventory', 'graph', 'engine-status', 'config-read'])
-
 export type * from './types.js'
 export { DiagnosisContractError, DiagnosisService, DIAGNOSIS_SCHEMA_VERSION, DIAGNOSIS_STATUSES, createDiagnosisOrchestrator, createDiagnosisRequest } from './diagnosis.js'
 
@@ -81,6 +78,7 @@ export { DiagnosisContractError, DiagnosisService, DIAGNOSIS_SCHEMA_VERSION, DIA
  * Official Typert Remote boundary between the Harness Browser and the in-plugin collector engine.
  *
  * 每个 Remote 方法直接委托 `ctx.nestwatchCollector`；方法名与返回形状保持 `/v1` 时代不变。
+ * Remote 签名里的 `signal` 属于 Typert 契约；引擎方法不接收取消信号，来源请求各自带超时。
  * @typert service homelab
  */
 export class HomelabGateway extends TypertRemoteService {
@@ -106,8 +104,6 @@ export class HomelabGateway extends TypertRemoteService {
   /** 引擎只读诊断：设置页展示启动状态、真实路径、inventory 摘要与最近一次运行。 */
   @Remote('engine-status')
   async engineStatus(signal: AbortSignal): Promise<EngineStatus> {
-    // 状态读取是同步快照，没有可中断阶段；保留 signal 只为与其它 Remote 的取消契约一致。
-    void signal
     return this.engine.engineStatus()
   }
 
@@ -116,150 +112,129 @@ export class HomelabGateway extends TypertRemoteService {
   /** 读取当前生效的 inventory 文本与版本（配置页加载）。 */
   @Remote('config-read')
   async configRead(signal: AbortSignal): Promise<ConfigReadResult> {
-    void signal
     return this.engine.configRead()
   }
 
   /** 校验未落盘的配置，返回字段错误与生成的 conf 预览。 */
   @Remote('config-validate')
   async configValidate(request: { yaml: string }, signal: AbortSignal): Promise<ConfigValidateResult> {
-    void signal
     return this.engine.configValidate(request)
   }
 
   /** 保存并热重载配置；无效配置不落盘。 */
   @Remote('config-save')
   async configSave(request: ConfigSaveRequest, signal: AbortSignal): Promise<ConfigSaveResult> {
-    void signal
     return this.engine.configSave(request)
   }
 
   @Remote('config-history')
   async configHistory(request: ConfigHistoryRequest, signal: AbortSignal): Promise<ConfigHistoryResult> {
-    void signal
     return this.engine.configHistory(request)
   }
 
   @Remote('config-draft')
   async configDraft(request: ConfigDraftRequest, signal: AbortSignal): Promise<ConfigDraftResult> {
-    void signal
     return this.engine.configDraft(request)
   }
 
   @Remote('overview')
   async overview(signal: AbortSignal): Promise<Overview> {
-    return this.engine.overview(signal)
+    return this.engine.overview()
   }
 
   @Remote('inventory')
   async inventory(signal: AbortSignal): Promise<Inventory> {
-    return this.engine.inventory(signal)
+    return this.engine.inventory()
   }
 
   @Remote('graph')
   async graph(signal: AbortSignal): Promise<Graph> {
-    return this.engine.graph(signal)
+    return this.engine.graph()
   }
 
   @Remote('observability-context')
   async observabilityContext(request: TargetRequest, signal: AbortSignal): Promise<ObservabilityContext> {
-    return this.engine.observabilityContext(request, signal)
+    return this.engine.observabilityContext(request)
   }
 
   @Remote('metrics-read')
   async metricsRead(request: MetricsReadRequest, signal: AbortSignal): Promise<MetricsReadResult> {
-    return this.engine.metricsRead(request, signal)
+    return this.engine.metricsRead(request)
   }
 
   @Remote('logs-read')
   async logsRead(request: LogsReadRequest, signal: AbortSignal): Promise<LogsReadResult> {
-    return this.engine.logsRead(request, signal)
+    return this.engine.logsRead(request)
   }
 
   @Remote('target')
   async target(request: TargetRequest, signal: AbortSignal): Promise<NodeDetail> {
-    return this.engine.target(request, signal)
+    return this.engine.target(request)
   }
 
   @Remote('history')
   async history(request: HistoryRequest, signal: AbortSignal): Promise<HistoryResponse> {
-    return this.engine.history(request, signal)
+    return this.engine.history(request)
   }
 
   @Remote('storage')
   async storage(request: StorageRequest, signal: AbortSignal): Promise<StorageOverview> {
-    return this.engine.storage(request, signal)
+    return this.engine.storage(request)
   }
 
   @Remote('storage-device')
   async storageDevice(request: StorageDeviceRequest, signal: AbortSignal): Promise<StorageDeviceDetail> {
-    return this.engine.storageDevice(request, signal)
+    return this.engine.storageDevice(request)
   }
 
   @Remote('storage-read')
   async storageRead(request: StorageReadRequest, signal: AbortSignal): Promise<StorageReadResult> {
-    return this.engine.storageRead(request, signal)
+    return this.engine.storageRead(request)
   }
 
   @Remote('protection')
   async protection(request: ProtectionRequest, signal: AbortSignal): Promise<ProtectionOverview> {
-    return this.engine.protection(request, signal)
+    return this.engine.protection(request)
   }
 
   @Remote('protection-job')
   async protectionJob(request: ProtectionJobRequest, signal: AbortSignal): Promise<ProtectionDetail> {
-    return this.engine.protectionJob(request, signal)
+    return this.engine.protectionJob(request)
   }
 
   @Remote('protection-history')
   async protectionHistory(request: ProtectionJobRequest, signal: AbortSignal): Promise<ProtectionHistory> {
-    return this.engine.protectionHistory(request, signal)
+    return this.engine.protectionHistory(request)
   }
 
   @Remote('protection-execution')
   async protectionExecution(request: ProtectionExecutionRequest, signal: AbortSignal): Promise<ProtectionExecution> {
-    return this.engine.protectionExecution(request, signal)
+    return this.engine.protectionExecution(request)
   }
 
   @Remote('run')
   async run(request: RunRequest, signal: AbortSignal): Promise<EnqueuedRun> {
-    return this.engine.run(request, signal)
+    return this.engine.run(request)
   }
 
   @Remote('run-status')
   async runStatus(request: RunStatusRequest, signal: AbortSignal): Promise<Run> {
-    return this.engine.runStatus(request, signal)
+    return this.engine.runStatus(request)
   }
 
   @Remote('projection')
   async projection(request: ProjectionRequest, signal: AbortSignal): Promise<OverviewProjection> {
-    return this.engine.projection(request, signal)
+    return this.engine.projection(request)
   }
 
   @Remote('ack-anomaly')
   async ackAnomaly(request: AckAnomalyRequest, signal: AbortSignal): Promise<Anomaly> {
-    return this.engine.ackAnomaly(request, signal)
+    return this.engine.ackAnomaly(request)
   }
 
   @Remote('unack-anomaly')
   async unackAnomaly(request: { id: number }, signal: AbortSignal): Promise<Anomaly> {
-    return this.engine.unackAnomaly(request, signal)
-  }
-
-  /**
-   * Agent 工具沿用 `/v1` 时代的 endpoint 名（kebab-case）调用网关。
-   * 这里只把名称映射到上面的 Remote 方法，没有任何 HTTP/Unix Socket 传输分支。
-   */
-  async request(endpoint: string, payload: object = {}, signal?: AbortSignal): Promise<any> {
-    const method = endpoint.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase())
-    const handler = (this as unknown as Record<string, unknown>)[method]
-    if (typeof handler !== 'function' || handler === this.request) {
-      throw new Error(`未知 Homelab RPC：${endpoint}`)
-    }
-    const call = handler as (...args: unknown[]) => Promise<unknown>
-    return SIGNAL_ONLY_ENDPOINTS.has(endpoint)
-      ? await call.call(this, signal)
-      : await call.call(this, payload, signal)
+    return this.engine.unackAnomaly(request)
   }
 }
 

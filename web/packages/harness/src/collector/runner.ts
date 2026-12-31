@@ -18,6 +18,7 @@ import { validateRunRequest } from './inventory.js'
 import type { Execution } from './executor.js'
 import type { Store } from './store.js'
 import type { CheckBinding, Inventory } from '../types.js'
+import { messageOf } from './util.js'
 import type { RunRequest, RunSource, RunStatus } from './model.js'
 
 /** 引擎传入已绑定 DSH 宿主上下文的巡检执行器。 */
@@ -79,22 +80,9 @@ export interface Job {
   version: string
 }
 
-/**
- * 校验手动巡检请求，语义与 Go `runner.ValidateRequest` 一致（含 module 前后
- * 空白拒绝、target 必须绑定到 module）。实现复用 `inventory.ts` 的同一份校验，
- * 避免两处规则漂移。
- */
-export function validateRequest(request: RunRequestInput, inventory: Inventory): void {
-  validateRunRequest(request, inventory)
-}
-
 /** 与 Go `store.JoinErrors` 一致：空数组返回 null，否则用 `;` 连接。 */
 function joinErrors(values: string[]): string | null {
   return values.length === 0 ? null : values.join(';')
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 type RunWorkspace = (inventory: Inventory, run: (root: string) => Promise<void>) => Promise<void>
@@ -152,9 +140,9 @@ export class RunQueue {
       throw new QueueError('scheduled_duplicate', 'scheduled run already queued')
     }
     try {
-      validateRequest(normalized, snapshot.inventory)
+      validateRunRequest(normalized, snapshot.inventory)
     } catch (error) {
-      throw new QueueError('invalid_run_request', `invalid run request: ${errorMessage(error)}`)
+      throw new QueueError('invalid_run_request', `invalid run request: ${messageOf(error)}`)
     }
     const id = this.store.createRun(source, normalized, new Date(), version)
     const job: Job = { id, request: normalized, source, inventory: snapshot.inventory, version }
@@ -226,17 +214,9 @@ export class RunQueue {
 
   /** 定时巡检去重：配置版本相同且 module/target 范围完全一致即视为重复。 */
   private hasScheduled(request: RunRequest, version: string): boolean {
-    const matchScope = (job: Job): boolean => {
-      if (job.version !== version) return false
-      if (request.module === null && job.request.module === null) return true
-      if (request.module !== null && job.request.module !== null && request.module === job.request.module) {
-        if (request.target === null && job.request.target === null) return true
-        if (request.target !== null && job.request.target !== null && request.target === job.request.target) {
-          return true
-        }
-      }
-      return false
-    }
+    // 已校验的请求不会只有 target 没有 module，逐字段相等即范围一致。
+    const matchScope = (job: Job): boolean =>
+      job.version === version && job.request.module === request.module && job.request.target === request.target
     if (this.scheduled.some(matchScope)) return true
     return this.running !== null && this.running.source === 'scheduled' && matchScope(this.running)
   }
@@ -257,7 +237,7 @@ export class RunQueue {
       this.store.startRun(job.id, new Date())
     } catch (error) {
       try {
-        this.store.finishRun(job.id, 'failed', `start_run:${errorMessage(error)}`, false, new Date())
+        this.store.finishRun(job.id, 'failed', `start_run:${messageOf(error)}`, false, new Date())
       } catch {
         // 与 Go 一致：启动失败后的收尾错误不再上报。
       }
@@ -268,7 +248,7 @@ export class RunQueue {
     try {
       await this.withWorkspace(job.inventory, root => this.runModules(signal, job, root, result))
     } catch (error) {
-      result.failures.push(`run_workspace:${errorMessage(error)}`)
+      result.failures.push(`run_workspace:${messageOf(error)}`)
     }
     const status: RunStatus = result.failures.length > 0 ? 'failed' : 'finished'
     try {
@@ -312,7 +292,7 @@ export class RunQueue {
         parsed = parseJsonl(execution.stdout, binding.module, targets, execution.exitCode)
       } catch (error) {
         const failure = this.persistFailure(job.id, binding.module, targets, 'invalid_output', raw)
-        failures.push(`${failure}:${errorMessage(error)}`)
+        failures.push(`${failure}:${messageOf(error)}`)
         continue
       }
       let moduleValid: boolean
@@ -326,7 +306,7 @@ export class RunQueue {
           new Date()
         )
       } catch (error) {
-        failures.push(`${binding.module}:persist:${errorMessage(error)}`)
+        failures.push(`${binding.module}:persist:${messageOf(error)}`)
         continue
       }
       result.valid ||= moduleValid
@@ -340,7 +320,7 @@ export class RunQueue {
     try {
       this.store.persistModuleFailure(runId, module, targets, 2, code, raw, new Date())
     } catch (error) {
-      return `${module}:persist_failure:${errorMessage(error)}`
+      return `${module}:persist_failure:${messageOf(error)}`
     }
     return `${module}:${code}`
   }
