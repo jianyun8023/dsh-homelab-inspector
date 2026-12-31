@@ -515,6 +515,21 @@ export type ProtectionCategory = 'backup' | 'sync' | 'telemetry'
 export type ProtectionStatus = 'ok' | 'warn' | 'fail' | 'unknown'
 export type ProtectionCondition = 'on_time' | 'observed' | 'late' | 'partial' | 'failed' | 'missed' | 'stale' | 'unknown' | 'never_verified'
 export type ProtectionWindow = '24h' | '7d' | '30d'
+/** 来源能给出的证据强度，由 provider 决定；只用于展示，不改变状态判断。 */
+export type EvidenceLevel = 'state' | 'artifact' | 'execution'
+/**
+ * 任务状态的原因代码，界面负责翻译；`detail` 携带来源错误或对象说明原文。
+ * - `current`：结果在保护时限内；`awaiting_result`：最近一次尚无结果，按上次成功判断
+ * - `latest_failed` / `latest_warn`：最近一次执行失败 / 需要关注
+ * - `no_evidence`：没有任何记录；`no_result`：来源没有给出可用结果；`no_completion_time`：结果没有完成或副本时间
+ * - `missing_evidence`：成功记录缺少证据；`source_error`：最近一次读取来源失败
+ * - `rpo_exceeded` / `rpo_near`：超过 / 接近保护时限；`observation_stale`：超过 2 小时没有新观测
+ * - `coverage_gap`：登记对象没有成功结果
+ */
+export type ProtectionReason =
+  | 'current' | 'awaiting_result' | 'latest_failed' | 'latest_warn' | 'no_evidence' | 'no_result'
+  | 'no_completion_time' | 'missing_evidence' | 'source_error' | 'rpo_exceeded' | 'rpo_near'
+  | 'observation_stale' | 'coverage_gap'
 
 export interface ProtectionObject {
   id: string
@@ -533,19 +548,20 @@ export interface ProtectionRetention {
 
 /** 备份来源的站点参数；可用字段与格式由 `collector/protection-params.ts` 按 provider 校验。 */
 export interface ProtectionParams {
+  taskId?: number
   storageName?: string
   taskName?: string
   directory?: string
   prefix?: string
   device?: string
   targetDir?: string
-  folders?: string[]
   scheduleTask?: number
   database?: string
   remote?: string
   script?: string
   rcloneConfig?: string
   namespace?: string
+  cronJob?: string
 }
 
 export interface ProtectionDefinition {
@@ -645,11 +661,16 @@ export interface ProtectionJob {
   rpoSeconds?: number | null
   retention?: ProtectionRetention | null
   nextAt?: string | null
+  evidenceLevel: EvidenceLevel
   status: ProtectionStatus
   condition: ProtectionCondition
   stale: boolean
-  reason: string
+  reason: ProtectionReason
+  detail: string | null
+  /** 最近一次尝试，可能是失败或尚无结果的执行。 */
   latest?: ProtectionExecution | null
+  /** 最近一次成功；状态快照来源没有逐次结果，为 `null`。 */
+  lastSuccess?: ProtectionExecution | null
   coverage: ProtectionCoverage
   recovery: ProtectionRecoverySummary
   observedAt?: string | null
@@ -681,6 +702,8 @@ export interface ProtectionFailure {
   condition: ProtectionCondition
   finishedAt?: string | null
   error?: string | null
+  /** 当前投影失败而窗口内没有失败执行时的原因代码。 */
+  reason?: ProtectionReason
   items: ProtectionItem[]
 }
 
@@ -787,7 +810,7 @@ export interface ProviderForm {
   targetComponent: string | null
   minObjects: number
   maxObjects: number | null
-  params: Array<{ key: string; label: string; hint: string; kind: 'text' | 'list' | 'number' }>
+  params: Array<{ key: string; label: string; hint: string; kind: 'text' | 'number' }>
 }
 
 /** `config-read`：当前生效的 inventory 文本与版本信息。 */

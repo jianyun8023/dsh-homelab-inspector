@@ -87,6 +87,15 @@ function wallClockToInstant(wall: WallClock, zone: string): number {
   return instant
 }
 
+/** 按登记时区解释 `YYYY-MM-DD HH:MM:SS` 墙上时间；格式或时区无效时返回 `null`。 */
+export function zonedInstant(value: string, timezone: string): Date | null {
+  const zone = resolveZone(timezone)
+  const match = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)$/.exec(value)
+  if (zone === null || match === null) return null
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number)
+  return new Date(wallClockToInstant({ year, month, day, hour, minute, second }, zone))
+}
+
 export function scheduleTimes(schedule: string): Array<[number, number]> {
   // PVE 的 2,22:30 代表两个小时共用 :30。普通列表的分隔符不能被前一项吃掉。
   const sharedMinute = /^([0-9]{1,2}(?:,[0-9]{1,2})+):([0-5][0-9])$/.exec(schedule)

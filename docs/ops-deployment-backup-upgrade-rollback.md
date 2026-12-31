@@ -186,6 +186,10 @@ NESTWATCH_GRAFANA_URL=https://grafana.example.com
    `ha-backups`、`openwrt-rclone`、`dsm-*`、`k3s-etcd`、`scrutiny-backup` 保护任务时，必须按
    [保护控制面](protection-control-plane.md)补齐 `params`，`fnos-image` 的覆盖对象 id 使用分区后缀
    （如 `p1`）。先在驾驶舱高级 YAML 中校验通过再保存。
+   从 0.5.2 及更早版本升级时，`fnos-remote`、`dsm-hyper`、`dsm-rsync`、`scrutiny-backup` 的任务编号或
+   CronJob 名从 `included` 移到 `params`，Hyper Backup 的 `params.folders` 改为逐个登记的 `included`
+   目录，具体见[保护控制面](protection-control-plane.md#备份来源参数params)末尾的升级说明。
+   升级前先在旧版本的高级 YAML 中改好；新版本启动时旧清单无法通过校验，会保持上一个可用快照并显示降级。
 
 ### 5.2 执行
 

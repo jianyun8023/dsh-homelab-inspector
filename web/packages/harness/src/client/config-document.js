@@ -16,11 +16,7 @@ function editable(row) {
     } else if (key === 'observability') {
       if (!record(value) || !Object.values(value).every(source => record(source) &&
         (source.selectors === undefined || Array.isArray(source.selectors) && source.selectors.every(scalars)))) return false
-    } else if (key === 'params') {
-      if (!record(value)) return false
-      const { folders, ...rest } = value
-      if (!scalars(rest) || (folders !== undefined && (!Array.isArray(folders) || !folders.every(v => typeof v === 'string')))) return false
-    } else if (['access', 'retention'].includes(key)) {
+    } else if (['access', 'retention', 'params'].includes(key)) {
       if (!scalars(value)) return false
     } else if (typeof value === 'object' && value !== null) return false
   }

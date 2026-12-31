@@ -858,6 +858,7 @@
 .nw-protection-service-name strong, .nw-protection-service-last strong, .nw-protection-service-plan strong, .nw-protection-service-coverage strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .nw-protection-service-name small, .nw-protection-service-status small, .nw-protection-service-last span, .nw-protection-service-plan span, .nw-protection-service-plan small, .nw-protection-service-coverage span { overflow: hidden; color: var(--nw-muted); font-size: 11.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .nw-protection-service-status .mantine-Badge-root { justify-self: start; }
+.nw-protection-evidence-badge { flex: none; }
 .nw-protection-service-last strong { font-weight: 550; font-variant-numeric: tabular-nums; }
 .nw-protection-evidence-line, .nw-protection-unknown-line { display: flex; min-width: 0; align-items: center; gap: 4px; overflow: hidden; color: var(--nw-text-dim); font-size: 8px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .nw-protection-evidence-line svg { flex: 0 0 auto; color: var(--nw-cyan); }
@@ -981,6 +982,9 @@
   .nw-protection-service-status { max-width: 138px; justify-items: end; }
   .nw-protection-service-status .mantine-Badge-root { justify-self: end; max-width: 138px; height: auto; padding-block: 4px; }
   .nw-protection-service-status .mantine-Badge-label { white-space: normal; }
+  /* 状态与证据徽标在窄列中换行排列，证据徽标本身不拆字。 */
+  .nw-protection-service-status .mantine-Group-root { justify-content: flex-end; }
+  .nw-protection-service-status .nw-protection-evidence-badge .mantine-Badge-label { white-space: nowrap; }
   .nw-protection-service-name :is(strong, small), .nw-protection-service-plan :is(strong, span, small) { white-space: normal; overflow-wrap: anywhere; }
   .nw-protection-service-status small { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: right; }
   .nw-protection-service-last { grid-column: 1 / -1; }

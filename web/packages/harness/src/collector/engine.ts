@@ -92,7 +92,7 @@ import { executeScript } from './executor.js'
 import { ObservabilityClient, ObservabilityError } from './sources/observability.js'
 import { inspectionRuntime, providerForms } from '../registry/runtime.js'
 import { COMPONENTS } from '../registry/components.js'
-import { ProtectionCollector } from './sources/protection.js'
+import { ProtectionCollector, type RefreshOptions } from './sources/protection.js'
 import { createCommandRunner } from './sources/protection-command.js'
 import { readReflectorMetadata } from './sources/reflector.js'
 import { ScrutinyClient, ScrutinyError } from './sources/scrutiny.js'
@@ -277,7 +277,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
         }, RETENTION_MS)
       }
       if (!this.settings.disableProtectionRefresh) {
-        this.ctx.interval(() => this.refreshProtection(), PROTECTION_REFRESH_MS)
+        this.ctx.interval(() => this.refreshProtection({ onlyDue: true }), PROTECTION_REFRESH_MS)
         this.refreshProtection()
       }
       this.state = 'ready'
@@ -336,12 +336,15 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     }, next - now)
   }
 
-  /** 启动、周期与手动刷新共用同一任务，重复请求直接读取已有投影。 */
-  private refreshProtection(): Promise<string | null> | null {
+  /**
+   * 启动、周期与手动刷新共用同一任务，重复请求直接读取已有投影。周期刷新只读取到期任务，
+   * 启动与手动刷新读取全部任务。
+   */
+  private refreshProtection(options: RefreshOptions = {}): Promise<string | null> | null {
     const collector = this.protectionCollector
     if (collector === null || this.protectionRefresh !== null) return null
     const { signal } = this.protectionAbort
-    this.protectionRefresh = collector.refresh(signal).then(
+    this.protectionRefresh = collector.refresh(signal, options).then(
       () => {
         this.protectionError = null
         return null

@@ -250,9 +250,9 @@ protectionJobs:
     timezone: Asia/Shanghai
     schedule: "每周三 03:01"
     rpoSeconds: 604800
-    params: { storageName: 云盘, taskName: 相册备份 }
+    params: { taskId: 100001, storageName: 云盘, taskName: 相册备份 }
     included:
-      - { id: "100001", kind: album, name: 相册 }
+      - { id: photos, kind: album, name: 相册 }
     excluded: []
   - jobId: hass-main
     provider: ha-backups
@@ -314,9 +314,11 @@ protectionJobs:
     timezone: Asia/Shanghai
     schedule: "03:00"
     rpoSeconds: 86400
-    params: { targetDir: lab-dsm.hbk, folders: [/photo, /docker, /homes], scheduleTask: 8 }
+    params: { taskId: 2, targetDir: lab-dsm.hbk, scheduleTask: 8 }
     included:
-      - { id: "2", kind: task, name: Hyper Backup · photo / docker / homes }
+      - { id: /photo, kind: folder, name: 照片 }
+      - { id: /docker, kind: folder, name: Docker }
+      - { id: /homes, kind: folder, name: 用户主目录 }
     excluded: []
   - jobId: dsm-docker
     provider: dsm-rsync
@@ -327,9 +329,9 @@ protectionJobs:
     timezone: Asia/Shanghai
     schedule: "02:43"
     rpoSeconds: 86400
-    params: { taskName: bak docker }
+    params: { taskId: 7, taskName: bak docker }
     included:
-      - { id: "7", kind: task, name: bak docker }
+      - { id: docker, kind: folder, name: Docker 数据 }
     excluded: []
   - jobId: dsm-cloud
     provider: dsm-cloud
@@ -366,9 +368,9 @@ protectionJobs:
     timezone: Asia/Shanghai
     schedule: "03:15"
     rpoSeconds: 86400
-    params: { namespace: scrutiny }
+    params: { namespace: scrutiny, cronJob: scrutiny-backup }
     included:
-      - { id: "scrutiny-backup", kind: cronjob, name: Scrutiny 备份任务 }
+      - { id: scrutiny-db, kind: database, name: Scrutiny 数据库 }
     excluded: []
   - jobId: argocd-gitops
     provider: argocd

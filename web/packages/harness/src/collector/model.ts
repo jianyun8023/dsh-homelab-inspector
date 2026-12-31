@@ -206,19 +206,20 @@ export interface ProtectionRetention {
 
 /** 备份来源的站点参数；可用字段与格式由 `collector/protection-params.ts` 按 provider 校验。 */
 export interface ProtectionParams {
+  taskId?: number
   storageName?: string
   taskName?: string
   directory?: string
   prefix?: string
   device?: string
   targetDir?: string
-  folders?: string[]
   scheduleTask?: number
   database?: string
   remote?: string
   script?: string
   rcloneConfig?: string
   namespace?: string
+  cronJob?: string
 }
 
 export interface ProtectionDefinition {

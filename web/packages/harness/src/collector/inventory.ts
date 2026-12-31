@@ -160,19 +160,20 @@ const PROTECTION_RETENTION_SPEC: StructSpec = {
 }
 
 const PROTECTION_PARAMS_SPEC: StructSpec = {
+  taskId: { kind: 'int', omitempty: true },
   storageName: { kind: 'string', omitempty: true },
   taskName: { kind: 'string', omitempty: true },
   directory: { kind: 'string', omitempty: true },
   prefix: { kind: 'string', omitempty: true },
   device: { kind: 'string', omitempty: true },
   targetDir: { kind: 'string', omitempty: true },
-  folders: { kind: 'array', item: { kind: 'string' }, omitempty: true },
   scheduleTask: { kind: 'int', omitempty: true },
   database: { kind: 'string', omitempty: true },
   remote: { kind: 'string', omitempty: true },
   script: { kind: 'string', omitempty: true },
   rcloneConfig: { kind: 'string', omitempty: true },
-  namespace: { kind: 'string', omitempty: true }
+  namespace: { kind: 'string', omitempty: true },
+  cronJob: { kind: 'string', omitempty: true }
 }
 
 const PROTECTION_DEFINITION_SPEC: StructSpec = {

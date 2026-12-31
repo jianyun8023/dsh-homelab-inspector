@@ -35,7 +35,7 @@ const GOLDEN_FIXTURE_CANONICAL =
   '"site":"home","x":1,"y":2}],"schemaVersion":3,"sites":[{"cidrs":["192.0.2.0/24",' +
   '"198.51.100.0/24"],"id":"home","name":"Home"}]}'
 const GOLDEN_FIXTURE_VERSION = 'inventory-v3-sha256-792c202a397442416d71870755b663f9107ac7852268d126dd28c71c15c10f28'
-const GOLDEN_EXAMPLE_VERSION = 'inventory-v3-sha256-caa1eee86c793bf696770d332547888a87b51261df396266fae5b9c76a46b3cb'
+const GOLDEN_EXAMPLE_VERSION = 'inventory-v3-sha256-d45b4fc2f51d80179a9119d39787234268ed40217b7f1daf058c3fa2cfe28db7'
 const FIXTURE_BINDINGS = [{ module: 'openwrt', conf: 'checks/openwrt/hosts.conf', targets: ['target'] }]
 
 const FIXTURE_INVENTORY = `
@@ -796,8 +796,8 @@ test('保护任务的 source 必须是声明了 provider 所需组件、且没�
   })
   const scrutinyBackup = (overrides = {}) => ({
     jobId: 'scrutiny-backup', provider: 'scrutiny-backup', category: 'backup', name: 'Scrutiny 备份', source: 'k3s',
-    target: 'PVC', timezone: 'UTC', schedule: '03:15', params: { namespace: 'scrutiny' },
-    included: [{ id: 'scrutiny-backup', kind: 'cronjob', name: 'CronJob' }], excluded: [], ...overrides
+    target: 'PVC', timezone: 'UTC', schedule: '03:15', params: { namespace: 'scrutiny', cronJob: 'scrutiny-backup' },
+    included: [{ id: 'scrutiny-db', kind: 'database', name: 'Scrutiny 数据库' }], excluded: [], ...overrides
   })
   const telemetry = (overrides = {}) => ({
     jobId: 'nas-scrutiny', provider: 'scrutiny', category: 'telemetry', name: 'SMART 上传', source: 'nas',

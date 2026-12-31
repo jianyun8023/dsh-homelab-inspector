@@ -473,19 +473,20 @@ const PROTECTION_RETENTION_SHAPE: Shape = {
 const PROTECTION_PARAMS_SHAPE: Shape = {
   kind: 'struct',
   fields: {
+    taskId: INTEGER,
     storageName: STRING,
     taskName: STRING,
     directory: STRING,
     prefix: STRING,
     device: STRING,
     targetDir: STRING,
-    folders: STRING_ARRAY,
     scheduleTask: INTEGER,
     database: STRING,
     remote: STRING,
     script: STRING,
     rcloneConfig: STRING,
-    namespace: STRING
+    namespace: STRING,
+    cronJob: STRING
   }
 }
 const PROTECTION_DEFINITION_SHAPE: Shape = {
