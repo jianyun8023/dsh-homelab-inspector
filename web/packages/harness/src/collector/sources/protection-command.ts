@@ -17,11 +17,21 @@ export function createCommandRunner(ctx: Context): CommandRunner {
     })
     const outcome = await child.done
     signal?.throwIfAborted()
-    if (outcome.exitCode !== 0) throw new Error(`${name} 退出：${outcome.signal ?? outcome.exitCode}`)
+    if (outcome.exitCode !== 0) throw new Error(exitMessage(name, outcome.exitCode, outcome.signal))
     const output = child.collected.stdout!.readFrom(0)
     if (output.lossy) throw new Error(`${name} 输出超过 16 MiB`)
     return output.text
   }
+}
+
+/**
+ * ssh 自身的连接、认证或主机密钥失败统一以 255 退出；其它非零码来自远端脚本。
+ * stderr 可能含设备信息，不进入消息。
+ */
+function exitMessage(name: 'ssh' | 'kubectl', code: number | null, signal: string | null | undefined): string {
+  if (code === null || signal) return `${name} 被终止：${signal ?? '未知信号'}`
+  if (name === 'kubectl') return `kubectl 退出：${code}`
+  return code === 255 ? 'SSH 无法连接或认证失败（退出码 255）' : `远端命令退出：${code}`
 }
 
 /** 与 Go `sshArgs` 一致：只读、非交互、强制主机密钥校验、禁用连接复用。 */

@@ -86,10 +86,11 @@ export async function verifyConfig(page, panel, evidenceDir) {
     await button('新增保护任务').click()
     await field('Provider').selectOption('dsm-hyper')
     await expect(field('计划任务编号')).toBeVisible()
-    await expect(panel.getByLabel(/文件夹路径/).first()).toBeVisible()
+    await expect(field('任务编号')).toBeVisible()
     await field('来源').selectOption('lab-dsm')
     await button('新增覆盖对象').click()
-    await field('覆盖对象 1 ID').fill('7')
+    // Hyper Backup 的覆盖对象是任务的已选共享文件夹。
+    await field('覆盖对象 1 ID').fill('/photo')
     await button('取消').click()
     await settled()
 

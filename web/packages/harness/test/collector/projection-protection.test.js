@@ -153,7 +153,7 @@ test('没有证据的 job 保持 unknown，已知覆盖缺口投影为 warn/part
   assert.equal(jobs.get('manual-image').latest, null)
   assert.equal(jobs.get('manual-image').coverage.status, 'unknown')
   assert.equal(jobs.get('manual-image').coverage.missingCount, 0)
-  assert.equal(jobs.get('manual-image').reason, 'no execution evidence')
+  assert.equal(jobs.get('manual-image').reason, 'no_evidence')
 
   assert.equal(jobs.get('argocd').status, 'warn')
   assert.equal(jobs.get('argocd').condition, 'partial')
@@ -161,7 +161,7 @@ test('没有证据的 job 保持 unknown，已知覆盖缺口投影为 warn/part
   assert.equal(jobs.get('argocd').coverage.gaps[0].objectId, 'pvc')
   assert.equal(jobs.get('argocd').coverage.gaps[0].status, 'warn')
   assert.equal(jobs.get('argocd').coverage.gaps[0].reason, '配置同步不是业务数据备份')
-  assert.equal(jobs.get('argocd').reason, 'registered protection scope has uncovered objects')
+  assert.equal(jobs.get('argocd').reason, 'coverage_gap')
 
   assert.equal(overview.coverageGaps.length, 1)
   assert.equal(overview.coverageGaps[0].objectId, 'pvc')
@@ -301,7 +301,7 @@ test('超过 RPO 的执行标记 fail/missed，恢复验证如实展示', (t) =>
   assert.equal(projected.stale, true)
   assert.notEqual(projected.latest, null)
   assert.equal(projected.latest.status, 'ok')
-  assert.equal(projected.reason, 'latest successful execution is beyond the RPO')
+  assert.equal(projected.reason, 'rpo_exceeded')
 
   assert.equal(projected.recovery.status, 'ok')
   assert.equal(projected.recovery.condition, 'observed')
@@ -316,7 +316,7 @@ test('超过 RPO 的执行标记 fail/missed，恢复验证如实展示', (t) =>
   assert.equal(overview.recentFailures.length, 1)
   assert.equal(overview.recentFailures[0].executionId, 'expired-1')
   assert.equal(overview.recentFailures[0].status, 'fail')
-  assert.equal(overview.recentFailures[0].error, 'latest successful execution is beyond the RPO')
+  assert.equal(overview.recentFailures[0].reason, 'rpo_exceeded')
 
   const detail = buildProtectionDetail(store, { protectionJobs: [job] }, job.jobId, now, '30d')
   assert.notEqual(detail, null)
@@ -347,10 +347,10 @@ test('接近 RPO（>4/5）标记 stale 并把 ok 降为 warn', (t) => {
   assert.equal(projected.status, 'warn')
   assert.equal(projected.condition, 'stale')
   assert.equal(projected.stale, true)
-  assert.equal(projected.reason, 'latest execution is close to the RPO')
+  assert.equal(projected.reason, 'rpo_near')
 })
 
-test('没有 RPO 时证据超过 2 小时标记 stale', (t) => {
+test('没有 RPO 时观测超过 2 小时未更新标记 stale', (t) => {
   const store = openStore(t)
   const now = new Date('2026-08-28T12:00:00Z')
   const finished = new Date(now.getTime() - 3 * 60 * 60 * 1000)
@@ -370,7 +370,40 @@ test('没有 RPO 时证据超过 2 小时标记 stale', (t) => {
   assert.equal(overview.jobs[0].status, 'warn')
   assert.equal(overview.jobs[0].condition, 'stale')
   assert.equal(overview.jobs[0].stale, true)
-  assert.equal(overview.jobs[0].reason, 'latest evidence is older than two hours')
+  assert.equal(overview.jobs[0].reason, 'observation_stale')
+})
+
+test('没有 RPO 时不按恢复点年龄判断：观测新鲜时恢复点再旧也保持 ok', (t) => {
+  const store = openStore(t)
+  const now = new Date('2026-08-28T12:00:00Z')
+  const finished = new Date(now.getTime() - 30 * 86400 * 1000)
+  store.persistProtectionObservation(
+    observation({
+      observedAt: stamp(now),
+      execution: execution({ finishedAt: stamp(finished), startedAt: stamp(finished), observedAt: stamp(now) })
+    })
+  )
+  const [projected] = buildProtectionOverview(store, { protectionJobs: [definition()] }, now, '30d').jobs
+  assert.equal(projected.status, 'ok')
+  assert.equal(projected.reason, 'current')
+  assert.equal(projected.stale, false)
+  assert.equal(projected.evidenceLevel, 'execution')
+  assert.equal(projected.lastSuccess.executionId, 'exec-1')
+})
+
+test('状态快照来源不计算恢复点年龄，观测超过 2 小时未更新为 warn/stale', (t) => {
+  const store = openStore(t)
+  const now = new Date('2026-08-28T12:00:00Z')
+  const job = definition({ provider: 'argocd', category: 'sync', schedule: '1800s' })
+  const persist = (observedAt) => store.persistProtectionObservation(
+    observation({ observedAt: stamp(observedAt), execution: execution({ observedAt: stamp(observedAt) }) })
+  )
+  persist(now)
+  const fresh = buildProtectionOverview(store, { protectionJobs: [job] }, now, '24h').jobs[0]
+  assert.deepEqual([fresh.status, fresh.reason, fresh.evidenceLevel, fresh.lastSuccess], ['ok', 'current', 'state', null])
+  const later = new Date(now.getTime() + 3 * 60 * 60 * 1000)
+  const stale = buildProtectionOverview(store, { protectionJobs: [job] }, later, '24h').jobs[0]
+  assert.deepEqual([stale.status, stale.condition, stale.reason, stale.stale], ['warn', 'stale', 'observation_stale', true])
 })
 
 test('执行缺少完成时间时不伪造正常', (t) => {
@@ -406,12 +439,12 @@ test('执行缺少完成时间时不伪造正常', (t) => {
   const overview = buildProtectionOverview(store, { protectionJobs: jobs }, now, '24h')
   const projected = jobsById(overview)
   assert.equal(projected.get('no-finish-ok').status, 'unknown')
-  assert.equal(projected.get('no-finish-ok').reason, 'latest execution has no finish time')
+  assert.equal(projected.get('no-finish-ok').reason, 'no_completion_time')
   assert.equal(projected.get('no-finish-warn').status, 'warn')
   assert.equal(projected.get('no-finish-warn').condition, 'unknown')
-  assert.equal(projected.get('no-finish-warn').reason, 'source reported a state without an execution completion time')
+  assert.equal(projected.get('no-finish-warn').reason, 'no_completion_time')
   assert.equal(projected.get('no-finish-fail').status, 'fail')
-  assert.equal(projected.get('no-finish-fail').reason, 'source reported a failed execution without a finish time')
+  assert.equal(projected.get('no-finish-fail').reason, 'latest_failed')
   assert.deepEqual(overview.counts, { ok: 0, warn: 1, fail: 1, unknown: 1 })
 })
 
@@ -427,7 +460,7 @@ test('成功执行没有证据时降级 warn/unknown', (t) => {
   const overview = buildProtectionOverview(store, { protectionJobs: [definition()] }, now, '24h')
   assert.equal(overview.jobs[0].status, 'warn')
   assert.equal(overview.jobs[0].condition, 'unknown')
-  assert.equal(overview.jobs[0].reason, 'successful execution has no evidence')
+  assert.equal(overview.jobs[0].reason, 'missing_evidence')
 })
 
 // ---- 配置观测与 nextAt ----
@@ -473,7 +506,8 @@ test('配置观测失败时保留 configError 且状态 unknown', (t) => {
   const projected = overview.jobs[0]
   assert.equal(projected.status, 'unknown')
   assert.equal(projected.condition, 'unknown')
-  assert.equal(projected.reason, 'source_unreachable')
+  assert.equal(projected.reason, 'source_error')
+  assert.equal(projected.detail, 'source_unreachable')
   assert.equal(projected.configError, 'source_unreachable')
   assert.equal(projected.latest, null)
 })
@@ -561,7 +595,7 @@ test('窗口内没有失败执行但当前条件 fail 时仍给出投影失败�
   assert.equal(overview.timeline.length, 0)
   assert.equal(overview.recentFailures.length, 1)
   assert.equal(overview.recentFailures[0].executionId, 'old-exec')
-  assert.equal(overview.recentFailures[0].error, 'latest successful execution is beyond the RPO')
+  assert.equal(overview.recentFailures[0].reason, 'rpo_exceeded')
 })
 
 test('窗口内执行超过 200 条时报告 truncated', (t) => {

@@ -262,15 +262,26 @@ NVMe 盘另有 `dataUnitsRead`、`dataUnitsWritten`、`controllerBusyTime`、`pe
 {"executionId": "pbs-2026-09-07T02:00:00Z"}
 ```
 
-响应中的 `ProtectionJob` 是 inventory 声明、来源配置观测和最近执行投影的组合；
+响应中的 `ProtectionJob` 是 inventory 声明、来源配置观测和执行投影的组合；
 `ProtectionExecution`、`ProtectionItem`、`ProtectionEvidence` 的时间、状态、错误和
 `runId` 分开保存。`message` 不承载这些结构化字段。详情里的 `rawEvidence` 仅作为来源
 原文入口，Kubernetes 来源会先去掉 Secret/ConfigMap 数据字段。
 
+`ProtectionJob` 中与状态判断相关的字段：
+
+- `evidenceLevel`：`state` / `artifact` / `execution`，由 provider 决定，只说明来源能证明什么；
+- `latest`：最近一次尝试，可能是失败或尚无结果的执行；
+- `lastSuccess`：最近一个恢复点（成功或提醒，且有完成时间或副本时间），状态快照来源为 `null`；
+- `reason`：原因代码（如 `current`、`awaiting_result`、`latest_failed`、`rpo_exceeded`、
+  `source_error`、`coverage_gap`），界面负责翻译；`detail` 是来源给出的原文，可能为 `null`。
+  `recentFailures` 中由当前投影补出的失败条目同样带 `reason`。
+
+判断规则见[保护控制面](protection-control-plane.md#状态语义)。
+
 备份文件和快照的 `ProtectionEvidence.artifactAt`、时间轴条目的 `artifactAt` 是可选的
 副本时间。它们可用于判断副本超期，不能替代执行完成时间或恢复验证。窗口按执行完成时间、
 副本时间、开始时间、观测时间依次取可用值，并限定观测本身也在窗口内。同批回填按来源任务开始时间
-选最新执行，缺少开始时间时按完成时间或副本时间。当前状态按最近观测独立计算，
+选最新执行，缺少开始时间时按完成时间或副本时间。当前状态按最近尝试与最近恢复点独立计算，
 历史窗口为空时仍能显示过期的最后副本。飞牛、HA、OpenWrt 和 DSM rsync 可回填来源保留的
 近 30 天记录。计划支持每周指定日和 PVE 的共用分钟写法，例如 `2,22:30`。
 

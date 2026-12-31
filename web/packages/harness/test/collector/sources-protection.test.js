@@ -5,7 +5,7 @@
  * - 计划时间（时区/多时刻/间隔/无效时区）与 Go `clockPattern` 的既有边界；
  * - Proxmox/PBS：ok/warn/fail/unknown、对象级失败、缺失对象覆盖缺口、父任务日志、
  *   配置漂移、配置缺失、解码失败、任务日志读取失败；
- * - Argo CD：Healthy 仍为 warn、Degraded 为 fail、空列表 unknown；
+ * - Argo CD：Synced/Healthy 为 ok、OutOfSync 为 warn、Degraded 为 fail、空列表 unknown；
  * - Reflector：元数据 Accept 协商、分页、注解过滤、拒绝全量回退、假 Unix Socket proxy
  *   生命周期；真实 kubectl 集成测试在不可用时 skip；
  * - Scrutiny：collectorDate/设备状态/RPO、缺失对象、未配置客户端；
@@ -26,6 +26,7 @@ import { createCollectorHost } from '../../scripts/fixtures/collector-host.js'
 import { Store } from '../../lib/collector/store.js'
 import { ProtectionCollector, ProtectionRefreshError, ProtectionRefreshInProgressError } from '../../lib/collector/sources/protection.js'
 import { createCommandRunner } from '../../lib/collector/sources/protection-command.js'
+import { buildProtectionOverview } from '../../lib/collector/projection/protection.js'
 import { nextAt, previousAt } from '../../lib/collector/sources/protection-time.js'
 import { scheduleTimes } from '../../lib/collector/projection/schedule.js'
 import { ProxmoxSource } from '../../lib/collector/sources/proxmox-pbs.js'
@@ -253,11 +254,21 @@ case "$1" in
   *) printf '%s\\n' "$@" ;;
 esac
 `, { mode: 0o755 })
+  // ssh 自身失败统一以 255 退出，其它非零码来自远端脚本；两者的提示不同，且都不回显 stderr。
+  fs.writeFileSync(path.join(dir, 'ssh'), `#!/bin/sh
+echo "private diagnostic" >&2
+case "$*" in
+  *unreachable*) exit 255 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
   process.env.PATH = dir
   const run = createCommandRunner(ctx)
   assert.equal(await run('kubectl', ['get', 'two words']), 'get\ntwo words\n')
   await assert.rejects(run('kubectl', ['fail']), { message: 'kubectl 退出：3' })
   await assert.rejects(run('kubectl', ['large']), /输出超过 16 MiB/)
+  await assert.rejects(run('ssh', ['unreachable']), { message: 'SSH 无法连接或认证失败（退出码 255）' })
+  await assert.rejects(run('ssh', ['lab-router', 'script']), { message: '远端命令退出：1' })
 })
 
 test('PVE：完整成功执行投影为 ok/on_time，并保留任务身份与只读命令', async () => {
@@ -591,7 +602,7 @@ test('PVE：无任务结果与任务日志无对象结果都保持 unknown', asy
 // Argo CD
 // ---------------------------------------------------------------------------
 
-test('Argo CD：Synced/Healthy 仍为 warn，Degraded 为 fail，且不伪造完成时间', async () => {
+test('Argo CD：Synced/Healthy 为 ok，OutOfSync 为 warn，Degraded 为 fail，且不伪造完成时间', async () => {
   const definition = job({
     jobId: 'argocd-gitops',
     provider: 'argocd',
@@ -612,6 +623,10 @@ test('Argo CD：Synced/Healthy 仍为 warn，Degraded 为 fail，且不伪造完
         {
           metadata: { name: 'worker', namespace: 'apps', resourceVersion: 'a2' },
           status: { sync: { status: 'OutOfSync' }, health: { status: 'Degraded' } }
+        },
+        {
+          metadata: { name: 'web', namespace: 'apps', resourceVersion: 'a3' },
+          status: { sync: { status: 'OutOfSync' }, health: { status: 'Healthy' } }
         }
       ]
     },
@@ -623,9 +638,11 @@ test('Argo CD：Synced/Healthy 仍为 warn，Degraded 为 fail，且不伪造完
   assert.equal(execution.condition, 'failed')
   assert.equal(execution.finishedAt, null)
   const items = new Map(execution.items.map((item) => [item.objectId, item]))
-  assert.equal(items.get('apps/api').status, 'warn')
-  assert.match(items.get('apps/api').evidence[0].summary, /reconciliation completion timestamp not exposed/)
+  assert.equal(items.get('apps/api').status, 'ok')
+  assert.equal(items.get('apps/api').evidence[0].summary, 'Synced / Healthy')
   assert.equal(items.get('apps/api').finishedAt, null)
+  assert.equal(items.get('apps/web').status, 'warn')
+  assert.equal(items.get('apps/web').error, null)
   assert.equal(items.get('apps/worker').status, 'fail')
   assert.equal(execution.evidence[0].runId, 'rv-42')
   assert.equal(execution.runId, null)
@@ -1192,7 +1209,7 @@ test('Scrutiny：host: 映射匹配与未配置/上游失败都显式上报', as
 // Collector 编排
 // ---------------------------------------------------------------------------
 
-test('Collector：Argo 快照落库，Healthy 仍为 warn 而不是正常', async (t) => {
+test('Collector：Argo 快照落库为当前状态，不填完成时间，投影按状态快照判断', async (t) => {
   const store = memoryStore(t)
   const definition = job({
     jobId: 'argocd-gitops',
@@ -1223,11 +1240,17 @@ test('Collector：Argo 快照落库，Healthy 仍为 warn 而不是正常', asyn
   assert.equal(state.schedule, '1800s + Webhook')
   assert.equal(state.target, 'k3s')
   const execution = store.latestProtectionExecution('argocd-gitops')
-  assert.equal(execution.status, 'warn')
-  assert.equal(execution.condition, 'partial')
-  assert.equal(execution.items[0].status, 'warn')
+  assert.equal(execution.status, 'ok')
+  assert.equal(execution.condition, 'observed')
+  assert.equal(execution.items[0].status, 'ok')
   assert.equal(execution.finishedAt, null)
   assert.equal(execution.evidence[0].runId, 'rv-1')
+  // 状态快照没有完成时间，投影不计算 RPO，也不把它降级为证据不足。
+  const [projected] = buildProtectionOverview(store, inventory(definition), NOW, '24h').jobs
+  assert.equal(projected.evidenceLevel, 'state')
+  assert.equal(projected.status, 'ok')
+  assert.equal(projected.reason, 'current')
+  assert.equal(projected.lastSuccess, null)
 })
 
 test('Collector：PVE 覆盖缺口落库为 unknown 对象项，excluded 不进入执行项', async (t) => {

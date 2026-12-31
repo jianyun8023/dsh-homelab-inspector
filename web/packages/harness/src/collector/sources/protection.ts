@@ -9,14 +9,17 @@ import type { Store } from '../store.js'
 import { formatInstant } from '../time.js'
 import { abortReason } from './protection-evidence.js'
 import { messageOf } from '../util.js'
+import { nextProtectionAt } from '../projection/schedule.js'
+import { providerRule } from '../../registry/runtime.js'
 
 /**
  * 保护面来源与刷新编排，对应 Go `internal/protection`（source/snapshot/schedule/
  * proxmox-pbs/argocd/reflector/scrutiny）。
  *
- * 语义约定（与 Go 一致，不得简化）：
- * - 配置存在、Argo CD 控制器 Healthy、对象列表非空都不能单独产生 `ok`；来源只能给
- *   状态快照时保留 `warn`，没有对象级证据时保持 `unknown`。
+ * 语义约定：
+ * - 配置存在、对象列表非空都不能单独产生 `ok`；没有对象级证据时保持 `unknown`。
+ *   状态快照来源（Argo CD、Reflector、Cloud Sync）的证据等级在注册表中声明为 `state`，
+ *   状态只表达当前是否需要处理。
  * - Proxmox 只通过 `ssh <source> pvesh get ...` 读取配置、任务列表与选中任务日志；
  *   Argo CD 只通过 `kubectl get applications.argoproj.io`；Reflector 元数据只通过
  *   短生命周期、私有 Unix Socket 上的 `kubectl proxy` 读取 `PartialObjectMetadataList`，
@@ -35,6 +38,9 @@ import { messageOf } from '../util.js'
 
 /** 单次来源刷新超时，对应 Go `refreshTimeout`。 */
 export const REFRESH_TIMEOUT_MS = 60_000
+
+/** 定时刷新时，执行与副本来源至少每隔这么久读取一次；投影按 2 小时判断观测过期。 */
+export const DUE_AFTER_MS = 60 * 60 * 1000
 
 /** 并发刷新拒绝，对应 Go `ErrRefreshInProgress`。 */
 export class ProtectionRefreshInProgressError extends Error {
@@ -57,8 +63,13 @@ export class ProtectionRefreshError extends Error {
 // 快照去重（← snapshot.go）
 // ---------------------------------------------------------------------------
 
+/** 同一时刻在来源与库内可能有不同写法（库内去掉零小数），比较前统一成毫秒。 */
+function instantOf(value: string | null | undefined): number | null {
+  return value == null || value === '' ? null : Date.parse(value)
+}
+
 interface SnapshotEvidence {
-  artifactAt?: string
+  artifactAt: number | null
   kind: string
   ref: string
   runId: string | null
@@ -68,7 +79,7 @@ interface SnapshotEvidence {
 function snapshotEvidence(values: ProtectionEvidence[], listKinds: readonly string[] = []): SnapshotEvidence[] {
   return values.map((item) => ({
     kind: item.kind,
-    artifactAt: item.artifactAt,
+    artifactAt: instantOf(item.artifactAt),
     ref: item.ref,
     runId: listKinds.includes(item.kind) ? null : (item.runId ?? null),
     summary: item.summary ?? null
@@ -78,9 +89,9 @@ function snapshotEvidence(values: ProtectionEvidence[], listKinds: readonly stri
 function snapshotState(value: ProtectionExecution, listKinds: readonly string[]): unknown {
   return {
     jobId: value.jobId,
-    scheduledAt: value.scheduledAt ?? null,
-    startedAt: value.startedAt ?? null,
-    finishedAt: value.finishedAt ?? null,
+    scheduledAt: instantOf(value.scheduledAt),
+    startedAt: instantOf(value.startedAt),
+    finishedAt: instantOf(value.finishedAt),
     status: value.status,
     condition: value.condition,
     durationSeconds: value.durationSeconds ?? null,
@@ -91,8 +102,8 @@ function snapshotState(value: ProtectionExecution, listKinds: readonly string[])
         objectType: item.objectType,
         name: item.name,
         status: item.status,
-        startedAt: item.startedAt ?? null,
-        finishedAt: item.finishedAt ?? null,
+        startedAt: instantOf(item.startedAt),
+        finishedAt: instantOf(item.finishedAt),
         durationSeconds: item.durationSeconds ?? null,
         error: item.error ?? null,
         runId: item.runId ?? null,
@@ -171,6 +182,27 @@ function unknownObservation(definition: ProtectionDefinition, now: Date, cause: 
   }
 }
 
+export interface RefreshOptions {
+  /** 只读取到期的任务；启动与手动刷新读取全部任务。 */
+  onlyDue?: boolean
+}
+
+/**
+ * 定时刷新是否需要读取该任务。状态快照来源、上次读取失败、尚无记录或最近一次尚未出结果时每次都读；
+ * 执行与副本来源在登记计划的下一次时间已过或距上次读取超过 `DUE_AFTER_MS` 时读取。
+ */
+export function protectionDue(store: Store, definition: ProtectionDefinition, now: Date): boolean {
+  if (providerRule(definition.provider)?.evidence === 'state') return true
+  const state = store.protectionJobStates().get(definition.jobId)
+  if (state === undefined || state.error !== null) return true
+  const observed = Date.parse(state.observedAt)
+  if (!(now.getTime() - observed < DUE_AFTER_MS)) return true
+  const latest = store.latestProtectionExecution(definition.jobId)
+  if (latest === null || latest.status === 'unknown') return true
+  const next = nextProtectionAt(definition.schedule, definition.timezone, new Date(observed))
+  return next !== null && next.getTime() <= now.getTime()
+}
+
 /**
  * 遍历 inventory.protectionJobs，调用 provider 对应来源并落库。
  *
@@ -179,7 +211,8 @@ function unknownObservation(definition: ProtectionDefinition, now: Date, cause: 
  * - 每个来源最多 60 秒（`sourceTimeoutMs`，测试可调），超时/异常写 `unknown` 观测后继续下一个。
  * - 单个来源失败不会阻止后续任务；全部处理完后以 `ProtectionRefreshError` 显式上报。
  * - 落库失败立即中止并抛出（不能带着不一致状态继续）。
- * 定时器由 engine 调度（15 分钟），本类只提供 `refresh()`。
+ * - 来源回填的历史记录与库内相同时不再重写，只有当前执行更新观测时间。
+ * 定时器由 engine 调度（15 分钟，只读取到期任务），本类只提供 `refresh()`。
  */
 export class ProtectionCollector {
   /** 单个来源超时；对应 Go 未导出字段 `sourceTimeout`，测试可覆盖。 */
@@ -193,7 +226,7 @@ export class ProtectionCollector {
     private readonly clock: () => Date = () => new Date()
   ) {}
 
-  async refresh(signal?: AbortSignal): Promise<void> {
+  async refresh(signal?: AbortSignal, options: RefreshOptions = {}): Promise<void> {
     if (this.refreshing) throw new ProtectionRefreshInProgressError()
     this.refreshing = true
     const failures: string[] = []
@@ -202,6 +235,7 @@ export class ProtectionCollector {
       for (const definition of inventory.protectionJobs ?? []) {
         if (signal?.aborted) throw abortReason(signal)
         const now = this.clock()
+        if (options.onlyDue === true && !protectionDue(this.store, definition, now)) continue
         const source = this.sources[definition.provider]
         let observation: ProtectionObservation
         if (source == null) {
@@ -237,6 +271,12 @@ export class ProtectionCollector {
               execution.executionId = previous.executionId
             }
           }
+        }
+        if (observation.history) {
+          observation.history = observation.history.filter((entry) => {
+            const stored = this.store.protectionExecution(entry.executionId)
+            return stored === null || stored.jobId !== definition.jobId || !sameSnapshot(stored, entry, source?.listEvidenceKinds)
+          })
         }
         try {
           this.store.persistProtectionObservation(observation)

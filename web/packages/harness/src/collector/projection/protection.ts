@@ -2,14 +2,17 @@
  * Protection 投影，移植 `internal/projection/protection.go`。
  *
  * 语义要点（不得简化）：
+ * - 状态只回答「要不要处理」；证据强度（状态快照、副本、执行结果）由 provider 的 `evidenceLevel`
+ *   单独展示，不压低状态；
  * - 没有执行证据的 job 是 `unknown`，覆盖状态也是 `unknown`，不显示为正常；
- * - 执行超过 RPO → `fail/missed`；接近 RPO（>4/5）或普通证据超过 2 小时 → `stale`，
+ * - 最近一个恢复点超过 RPO → `fail/missed`；接近 RPO（>4/5）或观测超过 2 小时未更新 → `stale`，
  *   `ok` 降为 `warn/stale`；
  * - 已登记但未被覆盖的对象、以及显式排除项都算覆盖缺口，覆盖不完整时 `ok` 降为 `warn/partial`；
  * - 恢复验证缺失时条件是 `never_verified`，不能用备份成功冒充可恢复。
  */
 
 import type {
+  EvidenceLevel,
   Inventory,
   ProtectionAuditEvent,
   ProtectionCondition,
@@ -24,11 +27,13 @@ import type {
   ProtectionObject,
   ProtectionOverview,
   ProtectionRecovery,
+  ProtectionReason,
   ProtectionRecoverySummary,
   ProtectionStatus,
   ProtectionTimelineEntry,
   ProtectionWindow
 } from '../../types.js'
+import { providerRule } from '../../registry/runtime.js'
 import type {
   ProtectionDefinition,
   ProtectionEvidence as ModelEvidence,
@@ -195,13 +200,17 @@ function buildProtectionJob(
     if (jobState.target !== null) target = jobState.target
     if (jobState.retention !== null) retention = jobState.retention
   }
-  const evaluation = evaluateProtection(definition, jobState, latest, now)
-  let { status, condition, stale, reason } = evaluation
-  const coverage = protectionCoverage(definition, latest)
+  // 未登记的 provider 没有来源，只会留下来源错误观测，按最严格的执行证据处理。
+  const evidenceLevel = providerRule(definition.provider)?.evidence ?? 'execution'
+  const point = evidenceLevel === 'state' ? null : store.latestProtectionRecoveryPoint(definition.jobId)
+  const evaluation = evaluateProtection(definition, jobState, latest, point, evidenceLevel, now)
+  let { status, condition, reason } = evaluation
+  // 最近一次尚无结果时，覆盖范围按上一个恢复点统计。
+  const coverage = protectionCoverage(definition, latest?.status === 'unknown' && point !== null ? point : latest)
   if (status === 'ok' && coverage.status !== 'complete') {
     status = 'warn'
     condition = 'partial'
-    reason = 'registered protection scope has uncovered objects'
+    reason = 'coverage_gap'
   }
   const recovery = recoverySummary(store.protectionRecoveryVerifications(definition.jobId, new Date(0), 200))
   const job: ProtectionJob = {
@@ -216,11 +225,14 @@ function buildProtectionJob(
     rpoSeconds: definition.rpoSeconds ?? null,
     retention,
     nextAt: null,
+    evidenceLevel,
     status,
     condition,
-    stale,
+    stale: evaluation.stale,
     reason,
+    detail: evaluation.detail,
     latest: null,
+    lastSuccess: point === null ? null : presentProtectionExecution(point),
     coverage,
     recovery,
     observedAt: null,
@@ -248,105 +260,72 @@ interface ProtectionEvaluation {
   status: ProtectionStatus
   condition: ProtectionCondition
   stale: boolean
-  reason: string
+  reason: ProtectionReason
+  detail: string | null
 }
 
-/** 条件判定，对应 Go `evaluateProtection`。 */
+/** 恢复点时间：执行完成时间，没有时用副本时间。 */
+function recoveryPointTime(execution: ModelExecution): string | null {
+  return execution.finishedAt ?? execution.evidence[0]?.artifactAt ?? null
+}
+
+function olderThan(now: Date, value: string, nanoseconds: number): boolean {
+  return subtractTime(timeFromDate(now), parseTime(value)) > nanoseconds
+}
+
+/**
+ * 状态只回答「要不要处理」，证据强度由 `evidenceLevel` 单独表达：
+ * - 最近一次读取来源失败 → `unknown`；最近一次尝试失败 → `fail`，即使更早有成功记录。
+ * - 执行与副本来源按最近一个恢复点（成功或带提醒完成、有完成或副本时间）计算年龄：超过 RPO 为
+ *   `fail/missed`，超过 4/5 为 `stale`。最近一次尚无结果时按上一个恢复点判断，不因运行中变成 `unknown`。
+ * - 没有 RPO 时不判断恢复点年龄，只判断观测是否超过 2 小时未更新；有 RPO 时同样检查观测是否过期。
+ * - 状态快照来源没有逐次结果，只按当前状态与观测时间判断。
+ */
 function evaluateProtection(
   definition: ProtectionDefinition,
   state: ProtectionJobState,
   latest: ModelExecution | null,
+  point: ModelExecution | null,
+  evidenceLevel: EvidenceLevel,
   now: Date
 ): ProtectionEvaluation {
-  if (!state.configObserved && latest === null) {
-    if (state.error !== null) {
-      return { status: 'unknown', condition: 'unknown', stale: false, reason: state.error }
-    }
-    return { status: 'unknown', condition: 'unknown', stale: false, reason: 'no execution evidence' }
+  const result = (
+    status: ProtectionStatus,
+    condition: ProtectionCondition,
+    reason: ProtectionReason,
+    detail: string | null = null,
+    stale = false
+  ): ProtectionEvaluation => ({ status, condition, stale, reason, detail })
+  if (state.error !== null) return result('unknown', 'unknown', 'source_error', state.error)
+  if (latest === null) return result('unknown', 'unknown', 'no_evidence')
+  if (latest.status === 'fail') return result('fail', latest.condition, 'latest_failed', latest.error)
+  const observationStale = olderThan(now, latest.observedAt, STALE_AFTER_NANOSECONDS)
+
+  if (evidenceLevel === 'state') {
+    if (latest.status === 'unknown') return result('unknown', 'unknown', 'no_result', latest.error)
+    if (observationStale) return result('warn', 'stale', 'observation_stale', null, true)
+    return latest.status === 'ok'
+      ? result('ok', latest.condition, 'current')
+      : result('warn', latest.condition, 'latest_warn', latest.error)
   }
-  if (latest === null) {
-    return { status: 'unknown', condition: 'unknown', stale: false, reason: 'no execution evidence' }
+
+  if (point === null) {
+    if (latest.status === 'unknown') return result('unknown', 'unknown', 'no_result', latest.error)
+    // 来源报告了成功或提醒，却没有完成时间或副本时间，无法计算恢复点年龄。
+    return result(latest.status === 'ok' ? 'unknown' : 'warn', 'unknown', 'no_completion_time', latest.error)
   }
-  let status = latest.status
-  let condition = latest.condition
-  let reason = 'execution evidence is current'
-  let stale = false
-  const artifactAt = latest.evidence[0]?.artifactAt
-  if (latest.finishedAt === null && artifactAt) {
-    const age = subtractTime(timeFromDate(now), parseTime(artifactAt))
-    const overdue = definition.rpoSeconds && age > definition.rpoSeconds * 1_000_000_000
-    if (overdue) return { status: 'fail', condition: 'missed', stale: true, reason: '最新副本已超过保护时限' }
-    const missing = latest.items.some(item => item.status === 'unknown')
-    return { status: status === 'ok' ? 'warn' : status, condition: missing ? 'partial' : condition, stale: false,
-      reason: latest.error ?? (missing ? '部分位置缺少副本' : '已找到副本，未验证恢复') }
-  }
-  if (latest.finishedAt === null) {
-    if (status === 'fail') {
-      return {
-        status,
-        condition,
-        stale: false,
-        reason: 'source reported a failed execution without a finish time'
-      }
-    }
-    if (status === 'warn') {
-      return {
-        status,
-        condition: 'unknown',
-        stale: false,
-        reason: 'source reported a state without an execution completion time'
-      }
-    }
-    return {
-      status: 'unknown',
-      condition: 'unknown',
-      stale: false,
-      reason: 'latest execution has no finish time'
-    }
-  }
-  if (status === 'ok' && latest.evidence.length === 0) {
-    return {
-      status: 'warn',
-      condition: 'unknown',
-      stale: false,
-      reason: 'successful execution has no evidence'
-    }
-  }
-  const age = subtractTime(timeFromDate(now), parseTime(latest.finishedAt))
-  const rpoSeconds = definition.rpoSeconds ?? null
-  if (rpoSeconds !== null) {
-    const rpo = rpoSeconds * 1_000_000_000
-    if (age > rpo) {
-      return {
-        status: 'fail',
-        condition: 'missed',
-        stale: true,
-        reason: 'latest successful execution is beyond the RPO'
-      }
-    }
-    if (age > Math.floor((rpo * 4) / 5)) {
-      stale = true
-      if (status === 'ok') {
-        status = 'warn'
-        condition = 'stale'
-        reason = 'latest execution is close to the RPO'
-      }
-    }
-  } else if (age > STALE_AFTER_NANOSECONDS) {
-    stale = true
-    if (status === 'ok') {
-      status = 'warn'
-      condition = 'stale'
-      reason = 'latest evidence is older than two hours'
-    }
-  }
-  if (status === 'fail') {
-    return { status, condition, stale, reason: 'one or more required objects failed' }
-  }
-  if (status === 'unknown') {
-    return { status, condition: 'unknown', stale, reason: 'source did not provide enough evidence' }
-  }
-  return { status, condition, stale, reason }
+  if (point.status === 'ok' && point.evidence.length === 0) return result('warn', 'unknown', 'missing_evidence')
+  const awaiting = latest.executionId !== point.executionId
+  const pointTime = recoveryPointTime(point) as string
+  const rpo = definition.rpoSeconds == null ? null : definition.rpoSeconds * 1_000_000_000
+  if (rpo !== null && olderThan(now, pointTime, rpo)) return result('fail', 'missed', 'rpo_exceeded', null, true)
+  const nearRpo = rpo !== null && olderThan(now, pointTime, Math.floor((rpo * 4) / 5))
+  if (point.status === 'warn') return result('warn', point.condition, 'latest_warn', point.error, nearRpo || observationStale)
+  if (nearRpo) return result('warn', 'stale', 'rpo_near', null, true)
+  if (observationStale) return result('warn', 'stale', 'observation_stale', null, true)
+  return awaiting
+    ? result('ok', point.condition, 'awaiting_result', latest.error)
+    : result('ok', point.condition, 'current')
 }
 
 /** 覆盖统计，对应 Go `protectionCoverage`。 */
@@ -588,7 +567,7 @@ function failureEntry(definition: ProtectionDefinition, execution: ModelExecutio
   }
 }
 
-/** 当前条件为 fail 但窗口内没有失败执行时的失败条目（Go `projectionFailure`）。 */
+/** 当前条件为 fail 但窗口内没有失败执行时的失败条目（Go `projectionFailure`）；原因以代码给出。 */
 function projectionFailure(job: ProtectionJob): ProtectionFailure {
   let executionId = `${job.jobId}:projection`
   let finishedAt: string | null = null
@@ -605,7 +584,8 @@ function projectionFailure(job: ProtectionJob): ProtectionFailure {
     status: job.status,
     condition: job.condition,
     finishedAt,
-    error: job.reason,
+    error: job.detail,
+    reason: job.reason,
     items
   }
 }

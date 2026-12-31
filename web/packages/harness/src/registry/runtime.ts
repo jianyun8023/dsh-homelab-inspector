@@ -5,7 +5,7 @@
  * 硬编码的表。这里只有声明性数据和纯校验函数，不导入采集实现，inventory 校验可以直接
  * 使用而不牵连子进程或网络代码。采集实现与 provider 的绑定见 `sources.ts`。
  */
-import type { ProviderForm } from '../types.js'
+import type { EvidenceLevel, ProviderForm } from '../types.js'
 import { COMPONENTS } from './components.js'
 import { scheduleTimes, scheduleWeekday } from '../collector/projection/schedule.js'
 import type { ProtectionParams } from '../collector/model.js'
@@ -38,6 +38,11 @@ export interface ObjectRule {
 export interface ProviderRule {
   label: string
   category: ProviderForm['category']
+  /**
+   * 来源能给出的证据：`execution` 是来源报告的执行结果，`artifact` 是看得到的副本文件或快照，
+   * `state` 是只有当前状态、没有逐次结果。证据等级只用于展示，不改变状态判断。
+   */
+  evidence: EvidenceLevel
   params: Readonly<Partial<Record<keyof ProtectionParams, Check>>>
   objects: ObjectRule
   /**
@@ -63,6 +68,8 @@ const DIGITS = /^[0-9]{1,12}$/
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,63}$/u
 const PATH = /^\/[A-Za-z0-9@._/-]{0,254}$/
+// 共享文件夹路径；不得含 `..` 段。
+const FOLDER = /^\/(?!(?:.*\/)?\.\.(?:\/|$))[A-Za-z0-9@._/-]{0,254}$/
 const DEVICE = /^[a-z][a-z0-9]{0,15}$/
 const PARTITION = /^[a-z0-9]{1,8}$/
 const REMOTE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[A-Za-z0-9._/-]{0,255}$/
@@ -84,8 +91,7 @@ const CHECKS = {
   path: absolutePath,
   device: text(DEVICE),
   remote: text(REMOTE),
-  namespace: text(K8S_NAME),
-  paths: (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= 32 && value.every(absolutePath),
+  k8sName: text(K8S_NAME),
   positive: (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 } satisfies Record<string, Check>
 
@@ -112,7 +118,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     ]),
     providers: {
       'openwrt-rclone': {
-        label: 'OpenWrt · rclone', category: 'backup',
+        label: 'OpenWrt · rclone', category: 'backup', evidence: 'artifact',
         params: { remote: CHECKS.remote, script: CHECKS.path, rcloneConfig: CHECKS.path },
         objects: { pattern: TOKEN, min: 1, max: 1 },
         schedule: dailyOnce
@@ -123,21 +129,22 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     inspection: SSH_INSPECTION('hosts.conf', ['STORAGE_WARN_PCT=', 'STORAGE_FAIL_PCT=']),
     providers: {
       // PVE 的覆盖对象是 vmid；任务配置与日志按 vmid 核对。
-      'proxmox-pbs': { label: 'Proxmox Backup Server', category: 'backup',
+      'proxmox-pbs': { label: 'Proxmox Backup Server', category: 'backup', evidence: 'execution',
         params: {}, objects: { pattern: /^[0-9]{1,9}$/, min: 0 } }
     }
   },
   dsm: {
     inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
+      // 覆盖对象是任务的已选共享文件夹，逐个与来源配置核对。
       'dsm-hyper': {
-        label: 'Hyper Backup', category: 'backup',
-        params: { targetDir: CHECKS.token, folders: CHECKS.paths, scheduleTask: CHECKS.positive },
-        objects: { pattern: DIGITS, min: 1, max: 1 }
+        label: 'Hyper Backup', category: 'backup', evidence: 'execution',
+        params: { taskId: CHECKS.positive, targetDir: CHECKS.token, scheduleTask: CHECKS.positive },
+        objects: { pattern: FOLDER, min: 1, max: 32 }
       },
-      'dsm-rsync': { label: 'DSM · rsync', category: 'backup',
-        params: { taskName: CHECKS.name }, objects: { pattern: DIGITS, min: 1, max: 1 } },
-      'dsm-cloud': { label: 'Cloud Sync', category: 'sync',
+      'dsm-rsync': { label: 'DSM · rsync', category: 'backup', evidence: 'execution',
+        params: { taskId: CHECKS.positive, taskName: CHECKS.name }, objects: { pattern: TOKEN, min: 1, max: 1 } },
+      'dsm-cloud': { label: 'Cloud Sync', category: 'sync', evidence: 'state',
         params: { database: CHECKS.path }, objects: { pattern: DIGITS, min: 1 } }
     }
   },
@@ -145,21 +152,21 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     inspection: SSH_INSPECTION('hosts.conf'),
     providers: {
       'fnos-image': {
-        label: 'fnOS 系统镜像', category: 'backup',
+        label: 'fnOS 系统镜像', category: 'backup', evidence: 'artifact',
         params: { directory: CHECKS.path, prefix: CHECKS.token, device: CHECKS.device },
         objects: { pattern: PARTITION, min: 1 }
       },
       'fnos-remote': {
-        label: 'fnOS 远端备份', category: 'backup',
-        params: { storageName: CHECKS.name, taskName: CHECKS.name },
-        objects: { pattern: DIGITS, min: 1, max: 1 },
+        label: 'fnOS 远端备份', category: 'backup', evidence: 'execution',
+        params: { taskId: CHECKS.positive, storageName: CHECKS.name, taskName: CHECKS.name },
+        objects: { pattern: TOKEN, min: 1, max: 1 },
         schedule: weeklyOnce
       }
     }
   },
   kubernetes: {
     inspection: { renderer: 'kubectl_context_v1', conf: 'clusters.conf', env: ['KUBE_TIMEOUT=', 'EVENT_WARN_COUNT='], credentials: [], helpers: {} },
-    providers: { 'k3s-etcd': { label: 'K3s · etcd', category: 'backup',
+    providers: { 'k3s-etcd': { label: 'K3s · etcd', category: 'backup', evidence: 'artifact',
         params: {}, objects: { pattern: TOKEN, min: 1 } } }
   },
   tplink: {
@@ -176,7 +183,7 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
   nginx: { inspection: SSH_INSPECTION('hosts.conf'), providers: {} },
   'home-assistant': {
     inspection: SSH_INSPECTION('hosts.conf'),
-    providers: { 'ha-backups': { label: 'Home Assistant 备份', category: 'backup',
+    providers: { 'ha-backups': { label: 'Home Assistant 备份', category: 'backup', evidence: 'artifact',
         params: {}, objects: { pattern: LOCATION, min: 1 } } }
   },
   nut: {
@@ -199,18 +206,19 @@ const RUNTIMES: Readonly<Record<string, ComponentRuntime>> = {
     providers: {
       // 遥测：source 是上传 SMART 数据的主机，target 是汇总数据的 Scrutiny 服务；覆盖对象必须显式登记，
       // 用 `host:<host_id>` 选中该主机的全部硬盘，或直接写硬盘 id。
-      scrutiny: { label: 'Scrutiny 硬盘遥测', category: 'telemetry',
+      scrutiny: { label: 'Scrutiny 硬盘遥测', category: 'telemetry', evidence: 'execution',
         params: {}, objects: { pattern: SCRUTINY_OBJECT, min: 1 }, sourceComponent: null, targetComponent: 'scrutiny' },
       // 备份是集群中的 CronJob，经 kubectl 读取，source 是集群的 kubectl context。
       'scrutiny-backup': {
-        label: 'Scrutiny 数据库备份', category: 'backup',
-        params: { namespace: CHECKS.namespace }, objects: { pattern: K8S_NAME, min: 1, max: 1 }, sourceComponent: 'kubernetes'
+        label: 'Scrutiny 数据库备份', category: 'backup', evidence: 'execution',
+        params: { namespace: CHECKS.k8sName, cronJob: CHECKS.k8sName }, objects: { pattern: TOKEN, min: 1, max: 1 },
+        sourceComponent: 'kubernetes'
       }
     }
   },
-  argocd: { inspection: null, providers: { argocd: { label: 'Argo CD', category: 'sync',
+  argocd: { inspection: null, providers: { argocd: { label: 'Argo CD', category: 'sync', evidence: 'state',
         params: {}, objects: { min: 0 } } } },
-  reflector: { inspection: null, providers: { reflector: { label: 'Reflector', category: 'sync',
+  reflector: { inspection: null, providers: { reflector: { label: 'Reflector', category: 'sync', evidence: 'state',
         params: {}, objects: { min: 0 } } } }
 }
 
@@ -267,19 +275,18 @@ export function providerRule(provider: string): ProviderRule | null {
 
 // 同一参数在不同来源共用名称，控件类型跟随运行时校验器。校验始终由 providerParams 执行。
 const PARAM_LABELS: Record<keyof ProtectionParams, string> = {
-  storageName: '存储名称', taskName: '任务名称', directory: '备份目录', prefix: '文件前缀',
-  device: '设备名', targetDir: '目标目录', folders: '文件夹路径（逗号分隔）', scheduleTask: '计划任务编号',
-  database: '数据库路径', remote: '远端路径', script: '脚本路径', rcloneConfig: 'rclone 配置路径', namespace: '命名空间'
+  taskId: '任务编号', storageName: '存储名称', taskName: '任务名称', directory: '备份目录', prefix: '文件前缀',
+  device: '设备名', targetDir: '目标目录', scheduleTask: '计划任务编号', database: '数据库路径', remote: '远端路径',
+  script: '脚本路径', rcloneConfig: 'rclone 配置路径', namespace: '命名空间', cronJob: 'CronJob 名称'
 }
 
 const PARAM_HINTS = new Map<Check, string>([
   [CHECKS.name, '1–64 个字符，首字符为字母或数字'],
   [CHECKS.path, '绝对路径，如 /volume1/backup'],
-  [CHECKS.paths, '1–32 个绝对路径，逗号分隔'],
   [CHECKS.token, '字母或数字开头，可包含点、下划线、短横线'],
   [CHECKS.device, '小写设备名，如 nvme0n1'],
   [CHECKS.remote, '远端名称与路径，如 archive:backup'],
-  [CHECKS.namespace, '小写字母、数字或短横线，如 monitoring'],
+  [CHECKS.k8sName, '小写字母、数字或短横线，如 scrutiny'],
   [CHECKS.positive, '正整数']
 ])
 
@@ -301,7 +308,7 @@ export function providerForms(): ProviderForm[] {
         key,
         label: PARAM_LABELS[key],
         hint: PARAM_HINTS.get(rule.params[key]!)!,
-        kind: rule.params[key] === CHECKS.paths ? 'list' : rule.params[key] === CHECKS.positive ? 'number' : 'text'
+        kind: rule.params[key] === CHECKS.positive ? 'number' : 'text'
       }))
     }
   })

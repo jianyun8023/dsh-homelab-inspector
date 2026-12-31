@@ -65,18 +65,16 @@ export class ArgoCDSource implements ProtectionSource {
       return observationFor(definition, execution, now)
     }
     for (const object of list.items) {
-      // Argo 只暴露当前 sync/health 状态，没有最近一次 reconciliation 完成时间。
-      // 因此即使 Synced/Healthy 也保持 warn，不能当作有 RPO 证据的备份成功。
-      let status: ProtectionStatus = 'warn'
-      if (object.status.health.status === 'Degraded' || object.status.health.status === 'Missing') {
-        status = 'fail'
-      }
+      // Argo 只暴露当前 sync/health 状态，没有逐次 reconciliation 结果；任务的证据等级是
+      // `state`，投影不按完成时间计算 RPO。Synced/Healthy 是当前状态正常，其它状态需要关注。
+      const { sync, health } = object.status
+      let status: ProtectionStatus = sync.status === 'Synced' && health.status === 'Healthy' ? 'ok' : 'warn'
+      if (health.status === 'Degraded' || health.status === 'Missing') status = 'fail'
       const objectID =
         object.metadata.namespace === ''
           ? object.metadata.name
           : `${object.metadata.namespace}/${object.metadata.name}`
-      let summary = `${object.status.sync.status} / ${object.status.health.status}`.trim()
-      if (status === 'warn') summary += '; reconciliation completion timestamp not exposed'
+      const summary = `${sync.status} / ${health.status}`.trim()
       execution.items.push(
         observedItem(
           objectID,

@@ -460,6 +460,8 @@ const INCOMPATIBLE = '数据目录中的 collector.db 不是本版本创建的�
 
 // 文件时间、执行完成时间与采集时间分开。当前状态按观测顺序选，来源恢复后旧错误不能遮住原有备份。
 const PROTECTION_EVENT_TIME = "COALESCE(finished_at,json_extract(evidence_json,'$[0].artifactAt'),started_at,observed_at)"
+// 恢复点时间：执行完成时间，没有时用副本时间。
+const RECOVERY_POINT_TIME = "COALESCE(finished_at,json_extract(evidence_json,'$[0].artifactAt'))"
 // 同一批回填共享 observed_at。与来源一致按开始时间选最新任务，缺少结束时间的旧失败不能置顶。
 const LATEST_PROTECTION = "observed_at DESC,COALESCE(started_at,finished_at,json_extract(evidence_json,'$[0].artifactAt')) DESC,execution_id DESC"
 
@@ -969,6 +971,22 @@ FROM (
       })
     }
     return result
+  }
+
+  /**
+   * 最近一个恢复点：成功或带提醒完成、且有完成时间或副本时间的执行，按该时间取最新。
+   * 投影用它计算恢复点年龄，不受之后运行中或失败的尝试影响。
+   */
+  latestProtectionRecoveryPoint(jobId: string): ProtectionExecution | null {
+    const row = this.db
+      .prepare(
+        `SELECT execution_id,job_id,scheduled_at,started_at,finished_at,next_at,status,condition,duration_seconds,error,run_id,observed_at,evidence_json,raw_evidence FROM protection_executions WHERE job_id=? AND status IN ('ok','warn') AND ${RECOVERY_POINT_TIME} IS NOT NULL ORDER BY ${RECOVERY_POINT_TIME} DESC,observed_at DESC,execution_id DESC LIMIT 1`
+      )
+      .get(jobId)
+    if (row == null) return null
+    const execution = scanProtectionExecutionRow(row)
+    execution.items = this.protectionItems(execution.executionId)
+    return execution
   }
 
   latestProtectionExecution(jobId: string): ProtectionExecution | null {
