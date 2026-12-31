@@ -4,8 +4,8 @@ import {
   IconArrowBackUp, IconChevronRight, IconEyeOff,
   IconExternalLink, IconHistory, IconRefresh, IconX
 } from '@tabler/icons-react'
-import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
-import { checkEvidence, eventList, haCoreUpdateUrl } from '../inspection.js'
+import { DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
+import { checkEvidence, eventList, haCoreUpdateUrl, isRunFinished } from '../inspection.js'
 import { formatDuration, formatTime, moduleLabel } from '../utils.js'
 import { Empty } from './shared.jsx'
 
@@ -61,7 +61,7 @@ function RunEvidence({ readResults, run, event }) {
 }
 
 export function RunStatus({ run, name, readResults, onReplay, onDismiss }) {
-  const terminal = run.status === 'finished' || run.status === 'failed'
+  const terminal = isRunFinished(run)
   const scope = run.target ? `${name || run.target} · ${moduleLabel(run.module)}` : run.module ? moduleLabel(run.module) : '全部模块'
   return <Paper className={`nw-run-status status-${run.status}`} role="status" aria-live="polite" aria-atomic="true">
     <div>
@@ -114,7 +114,7 @@ export function EventsPanel({ overview, inventory, loading, filter, onFilter, on
               <UnstyledButton type="button" className="nw-event-main" aria-expanded={open} onClick={() => setExpanded(open ? null : event.id)} aria-label={`查看 ${name} ${event.checkId} 的异常证据`}>
                 <IconChevronRight size={16} aria-hidden="true" />
                 <span className="nw-event-copy">
-                  <strong>{name} <span>{DEVICE_STATUS[event.lastStatus] || '未知'}</span>{node?.stale && <span className="nw-event-stale">{freshnessLabel(node)}</span>}</strong>
+                  <strong>{name} <span>{statusLabel(event.lastStatus)}</span>{node?.stale && <span className="nw-event-stale">{freshnessLabel(node)}</span>}</strong>
                   <small title={event.checkId}>{updateUrl ? 'HA Core 有可用更新' : service ? '服务' : moduleLabel(event.module)} · <code>{event.checkId}</code></small>
                   <em title={formatTime(event.openedAt)}>持续 {formatDuration(event.openedAt)} · #{event.lastRunId}</em>
                 </span>

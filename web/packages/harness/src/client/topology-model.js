@@ -1,3 +1,5 @@
+import { nodeStatus } from './devices.js'
+
 export const CARD_W = 224
 export const CARD_H = 96
 export const TILE_H = 128
@@ -10,10 +12,6 @@ export const X_SCALE = 2.1
 export const Y_SCALE = 1.35
 const MAX_COLS = 3
 const STATUS_RANK = { ok: 0, unknown: 1, unmonitored: 1, stale: 2, warn: 3, fail: 4 }
-
-export function nodeStatus(n) {
-  return ['ok', 'warn', 'fail', 'unknown', 'unmonitored'].includes(n?.status) ? n.status : 'unknown'
-}
 
 function statusWithFreshness(n) {
   const status = nodeStatus(n)
@@ -36,12 +34,6 @@ function edgeHandles(from, to) {
     return dx > 0 ? { sourceHandle: 'sr', targetHandle: 'tl' } : { sourceHandle: 'sl', targetHandle: 'tr' }
   }
   return dy >= 0 ? { sourceHandle: 'sb', targetHandle: 'tt' } : { sourceHandle: 'st', targetHandle: 'tb' }
-}
-
-export function estWidth(s) {
-  let w = 0
-  for (const ch of s) w += ch.codePointAt(0) > 0x2e80 ? 13.5 : 7.4
-  return w
 }
 
 // 通用纵向碰撞消解：inventory 的 x/y 只是逻辑坐标，缩放后按节点真实包围盒
@@ -67,16 +59,25 @@ export function resolveCollisions(items, minGap = NODE_GAP) {
   return new Map(sorted.map((it) => [it.id, { x: it.x, y: it.resolvedY }]))
 }
 
+// 两个投影共享节点语义。概览会定时刷新，不能让旧图一直盖住新结果。
+function statusNodes(overview, graph) {
+  const newerOverview = Date.parse(overview?.generatedAt) > Date.parse(graph?.generatedAt)
+  const statusSource = graph?.nodes?.length && !newerOverview ? graph : overview
+  return statusSource?.nodes || []
+}
+
+/** 拓扑模型读取的节点状态字段；key 不变时模型不变，轮询不必重建布局。 */
+export function topologyStatusKey(overview, graph) {
+  return JSON.stringify(statusNodes(overview, graph).map((n) => [n.id, n.status, n.stale, n.updatedAt, n.modules]))
+}
+
 export function inventoryToFlowModel(inventory, overview, graph, portrait = false) {
   if (!inventory) return { nodes: [], edges: [], hostGuests: new Map(), guestOf: new Map() }
 
   const rawNodes = inventory.nodes || []
   const rawEdges = inventory.edges || []
   const sites = inventory.sites || []
-  // 两个投影共享节点语义。概览会定时刷新，不能让旧图一直盖住新结果。
-  const newerOverview = Date.parse(overview?.generatedAt) > Date.parse(graph?.generatedAt)
-  const statusSource = graph?.nodes?.length && !newerOverview ? graph : overview
-  const overviewMap = new Map((statusSource?.nodes || []).map((n) => [n.id, n]))
+  const overviewMap = new Map(statusNodes(overview, graph).map((n) => [n.id, n]))
 
   const modules = new Map()
   for (const binding of inventory.checks || []) {

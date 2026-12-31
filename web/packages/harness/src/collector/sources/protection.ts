@@ -6,8 +6,9 @@ import type {
   ProtectionObservation
 } from '../model.js'
 import type { Store } from '../store.js'
-import { formatInstant } from './protection-time.js'
-import { messageOf, abortReason } from './protection-evidence.js'
+import { formatInstant } from '../time.js'
+import { abortReason } from './protection-evidence.js'
+import { messageOf } from '../util.js'
 
 /**
  * 保护面来源与刷新编排，对应 Go `internal/protection`（source/snapshot/schedule/
@@ -64,20 +65,17 @@ interface SnapshotEvidence {
   summary: string | null
 }
 
-function snapshotEvidence(values: ProtectionEvidence[], clearListRunId = false): SnapshotEvidence[] {
+function snapshotEvidence(values: ProtectionEvidence[], listKinds: readonly string[] = []): SnapshotEvidence[] {
   return values.map((item) => ({
     kind: item.kind,
     artifactAt: item.artifactAt,
     ref: item.ref,
-    runId:
-      clearListRunId && (item.kind === 'kubectl-application-list' || item.kind === 'kubectl-reflector-object-list')
-        ? null
-        : (item.runId ?? null),
+    runId: listKinds.includes(item.kind) ? null : (item.runId ?? null),
     summary: item.summary ?? null
   }))
 }
 
-function snapshotState(value: ProtectionExecution): unknown {
+function snapshotState(value: ProtectionExecution, listKinds: readonly string[]): unknown {
   return {
     jobId: value.jobId,
     scheduledAt: value.scheduledAt ?? null,
@@ -102,16 +100,20 @@ function snapshotState(value: ProtectionExecution): unknown {
       })),
     error: value.error ?? null,
     runId: value.runId ?? null,
-    evidence: snapshotEvidence(value.evidence, true)
+    evidence: snapshotEvidence(value.evidence, listKinds)
   }
 }
 
 /**
  * 连续相同的观测只更新 last-seen；状态、对象版本、完成时间或来源错误变化才开新记录。
- * Provider 任务 ID（PVE/PBS）保留自己的执行身份。
+ * Provider 任务 ID（PVE/PBS）保留自己的执行身份。`listEvidenceKinds` 见 `ProtectionSource`。
  */
-export function sameSnapshot(left: ProtectionExecution, right: ProtectionExecution): boolean {
-  return JSON.stringify(snapshotState(left)) === JSON.stringify(snapshotState(right))
+export function sameSnapshot(
+  left: ProtectionExecution,
+  right: ProtectionExecution,
+  listEvidenceKinds: readonly string[] = []
+): boolean {
+  return JSON.stringify(snapshotState(left, listEvidenceKinds)) === JSON.stringify(snapshotState(right, listEvidenceKinds))
 }
 
 // ---------------------------------------------------------------------------
@@ -123,6 +125,11 @@ export interface ProtectionSource {
   collect(definition: ProtectionDefinition, now: Date, signal?: AbortSignal): Promise<ProtectionObservation>
   /** 执行 id 来自来源自身的任务标识，相同快照不复用上一次的 id。 */
   readonly stableExecutionIds?: boolean
+  /**
+   * 执行级列表证据的 kind：其 runId 是列表 resourceVersion，任何对象变化都会变，
+   * 比较快照时忽略，避免每次刷新都开新执行记录。
+   */
+  readonly listEvidenceKinds?: readonly string[]
 }
 
 /** 默认未知观测：来源不可用时仍保留可审计证据，不得静默跳过。 */
@@ -226,7 +233,7 @@ export class ProtectionCollector {
           if (!execution.observedAt) execution.observedAt = observation.observedAt
           if (source?.stableExecutionIds !== true || observation.error != null) {
             const previous = this.store.latestProtectionExecution(definition.jobId)
-            if (previous != null && sameSnapshot(previous, execution)) {
+            if (previous != null && sameSnapshot(previous, execution, source?.listEvidenceKinds)) {
               execution.executionId = previous.executionId
             }
           }

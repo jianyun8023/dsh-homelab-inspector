@@ -1,3 +1,5 @@
+import { nodeStatus } from './devices.js'
+
 // 站点分组派生：只消费 overview 节点与 inventory 站点清单，不新增任何 Collector/JSONL 契约。
 export function groupNodesBySite(nodes = [], sites = []) {
   const names = new Map((sites || []).map((site) => [site.id, site.name || site.id]))
@@ -9,7 +11,7 @@ export function groupNodesBySite(nodes = [], sites = []) {
     }
     const group = groups.get(key)
     group.nodes.push(node)
-    const status = ['ok', 'warn', 'fail', 'unmonitored'].includes(node.status) ? node.status : 'unknown'
+    const status = nodeStatus(node)
     group.counts[status] += 1
     if (node.stale) group.counts.stale += 1
   }

@@ -93,22 +93,3 @@ export function formatOptionalDate(value: Date | null | undefined): string | nul
   return value == null ? null : formatTimestamp(timeFromDate(value))
 }
 
-/** 整数秒的 Go `time.Duration.String()` 结果（用于非标准分桶粒度）。 */
-export function goDurationString(seconds: number): string {
-  if (!Number.isFinite(seconds)) return '0s'
-  const negative = seconds < 0
-  let rest = Math.abs(Math.trunc(seconds))
-  const hours = Math.floor(rest / 3600)
-  rest -= hours * 3600
-  const minutes = Math.floor(rest / 60)
-  const remaining = rest - minutes * 60
-  let text: string
-  if (hours > 0) {
-    text = `${hours}h${minutes}m${remaining}s`
-  } else if (minutes > 0) {
-    text = `${minutes}m${remaining}s`
-  } else {
-    text = `${remaining}s`
-  }
-  return negative ? `-${text}` : text
-}

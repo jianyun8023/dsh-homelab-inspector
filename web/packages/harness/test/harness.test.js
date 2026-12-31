@@ -72,7 +72,7 @@ test('Host 使用官方 Typert Remote，不再抢占 API Gateway 拦截器', () 
 
 test('只读 preset 仅注册 Homelab 只读工具', () => {
   const names = []
-  applyTools({ homelab: { request() {} }, tools: { register: (definition) => names.push(definition.name) } })
+  applyTools({ homelab: {}, tools: { register: (definition) => names.push(definition.name) } })
   assert.deepEqual(names, ['homelab_overview', 'homelab_inventory', 'homelab_observability_context', 'homelab_metrics_read', 'homelab_logs_read', 'homelab_target', 'homelab_history', 'homelab_storage_overview', 'homelab_storage_read', 'homelab_run_check', 'homelab_run_status'])
 })
 

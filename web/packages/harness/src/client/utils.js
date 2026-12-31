@@ -1,8 +1,13 @@
 import { componentById } from '../registry/components.js'
 
-export const STATUS_LABELS = { ok: 'OK', warn: 'WARN', fail: 'FAIL', unknown: '未知', unmonitored: '未覆盖' }
-
 export const STATUS_COLORS = { ok: 'green', warn: 'yellow', fail: 'red', stale: 'gray', unknown: 'gray', unmonitored: 'gray' }
+
+const STATUS_RANK = { ok: 0, warn: 1, fail: 2 }
+
+// 巡检结果按严重程度排序；未登记的状态与 ok 同级，不提升优先级。
+export function statusRank(status) {
+  return STATUS_RANK[status] || 0
+}
 
 export function statusColor(status, stale = false) {
   return STATUS_COLORS[stale ? 'stale' : status] || 'gray'
@@ -12,6 +17,17 @@ export function formatTime(value, fallback = '—') {
   if (!value) return fallback
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+const SHORT_TIME = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+
+export function formatShortTime(value, fallback) {
+  return Number.isFinite(Date.parse(value)) ? SHORT_TIME.format(new Date(value)) : fallback
+}
+
+// 配置版本去掉 inventory-v<schema>-sha256- 前缀，只显示摘要开头。
+export function shortConfigVersion(version, length) {
+  return version?.replace(/^inventory-v[0-9]+-sha256-/, '').slice(0, length)
 }
 
 export function formatClock(value) {
@@ -30,15 +46,6 @@ export function formatDuration(value, now = Date.now()) {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours} 小时 ${minutes % 60} 分钟`
   return `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`
-}
-
-export function latestNodeTime(nodes = []) {
-  const values = nodes.map((node) => Date.parse(node.updatedAt)).filter(Number.isFinite)
-  return values.length ? new Date(Math.max(...values)).toISOString() : null
-}
-
-export function moduleIcon(module = '') {
-  return componentById(module)?.badge || 'NW'
 }
 
 export function moduleLabel(module = '') {

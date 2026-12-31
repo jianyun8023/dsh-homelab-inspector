@@ -4,12 +4,8 @@ import http from 'node:http'
 import {
   ObservabilityClient,
   ObservabilityError,
-  ObservabilityRequestError,
-  MAX_REQUEST_BYTES,
   MAX_UPSTREAM_BYTES,
-  QUERY_TIMEOUT_MS,
-  decodeReadRequest,
-  observabilityStatus
+  QUERY_TIMEOUT_MS
 } from '../../lib/collector/sources/observability.js'
 
 const NOW = new Date('2026-08-29T12:00:00Z')
@@ -357,11 +353,6 @@ test('未配置数据源抛 503 语义错误，非法 URL 归为 invalid', async
     unconfigured.logsRead(logsRequest({ start: '2026-08-29T11:00:00Z', end: '2026-08-29T12:00:00Z' })),
     (error) => error instanceof ObservabilityError && error.kind === 'unconfigured' && error.message.includes('loki')
   )
-  assert.equal(observabilityStatus('unconfigured'), 503)
-  assert.equal(observabilityStatus('invalid'), 400)
-  assert.equal(observabilityStatus('query'), 422)
-  assert.equal(observabilityStatus('timeout'), 504)
-  assert.equal(observabilityStatus('upstream'), 502)
   for (const url of ['ftp://prom.example', 'https://user:pass@prom.example', 'not a url']) {
     const client = new ObservabilityClient({ prometheusUrl: url }, { now: () => NOW })
     await assert.rejects(
@@ -499,34 +490,3 @@ test('自动 step 下限 15s，显式 step 原样回显', async () => {
   }
 })
 
-test('decodeReadRequest 限制 16 KiB 并拒绝未知字段与非法 JSON', () => {
-  const valid = JSON.stringify({
-    target: 'node-1',
-    selector: { job: 'node' },
-    metric: 'up',
-    start: '2026-08-29T11:00:00Z',
-    end: '2026-08-29T12:00:00Z'
-  })
-  assert.deepEqual(decodeReadRequest('metrics', valid), JSON.parse(valid))
-  assert.equal(MAX_REQUEST_BYTES, 16 * 1024)
-
-  assert.throws(
-    () => decodeReadRequest('metrics', JSON.stringify({ target: 'x'.repeat(MAX_REQUEST_BYTES) })),
-    (error) => error instanceof ObservabilityRequestError && error.code === 'body_too_large'
-  )
-  for (const raw of ['{', '[]', '{"bogus":1}', '{"limit":"1"}', '{"selector":{"job":1}}']) {
-    assert.throws(
-      () => decodeReadRequest('metrics', raw),
-      (error) => error instanceof ObservabilityRequestError && error.code === 'invalid_json',
-      `raw=${raw}`
-    )
-  }
-  assert.throws(
-    () => decodeReadRequest('logs', '{"metric":"up"}'),
-    (error) => error instanceof ObservabilityRequestError && error.code === 'invalid_json'
-  )
-  assert.deepEqual(
-    decodeReadRequest('logs', JSON.stringify({ target: 'x', selector: { host: 'x' }, groupBy: ['level'], start: 'a', end: 'b' })),
-    { target: 'x', selector: { host: 'x' }, groupBy: ['level'], start: 'a', end: 'b' }
-  )
-})

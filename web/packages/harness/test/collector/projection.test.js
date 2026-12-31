@@ -9,7 +9,6 @@ import {
   buildHistoryWindow,
   buildNodeDetail,
   buildOverview,
-  buildOverviewWithConfig,
   buildProjectionAt,
   presentAnomaly,
   presentRun
@@ -227,14 +226,12 @@ test('overview 携带 config 元数据且 anomalies 只含当前 inventory 节�
     checks: [{ module: 'docker', conf: 'checks/docker/hosts.conf', targets: ['active-device'] }]
   }
   const config = configMetadata()
-  const overview = buildOverviewWithConfig(store, inventory, now, config)
+  const overview = buildOverview(store, inventory, now, config)
   assert.deepEqual(overview.config, config)
   assert.equal(overview.anomalies.length, 1)
   assert.equal(overview.anomalies[0].target, 'active-device')
   assert.equal(overview.anomalies[0].checkId, 'docker.ready')
   assert.equal(overview.generatedAt, stamp(now))
-  // buildOverview 与 buildOverviewWithConfig 语义相同。
-  assert.deepEqual(buildOverview(store, inventory, now, config), overview)
 })
 
 test('已退役设备的异常只留在历史投影里', (t) => {
@@ -311,7 +308,7 @@ test('target 事件时间驱动历史新鲜度与异常 openedAt', (t) => {
     assert.equal(detail.latest[0].observedAt, stamp(observedAt))
     assert.equal(detail.latest[0].configVersion, 'cfg-event-times')
 
-    const history = buildHistoryWindow(store, null, target, observedAt, new Date(observedAt.getTime() + 1000), 3600, 10)
+    const history = buildHistoryWindow(store, null, target, observedAt, new Date(observedAt.getTime() + 1000), '1h', 10)
     assert.equal(history.totalCount, 1)
     assert.equal(history.results.length, 1)
     assert.equal(history.results[0].observedAt, stamp(observedAt))
@@ -399,7 +396,7 @@ test('历史窗口分桶、证据与 complete/truncated 语义', (t) => {
     null,
     new Date(base.getTime() - 60 * 60 * 1000),
     new Date(base.getTime() + 3 * 60 * 60 * 1000),
-    3600,
+    '1h',
     1
   )
   assert.equal(history.totalCount, 2)
@@ -431,17 +428,14 @@ test('历史窗口未截断时 complete=true 且 granularity 按桶长映射', (
   persistRun(store, moduleFixture({ observedAt: stamp(base) }), { at: base })
   const since = new Date(base.getTime() - 60 * 60 * 1000)
   const end = new Date(base.getTime() + 60 * 60 * 1000)
-  const hourly = buildHistoryWindow(store, null, null, since, end, 3600, 10)
+  const hourly = buildHistoryWindow(store, null, null, since, end, '1h', 10)
   assert.equal(hourly.complete, true)
   assert.equal(hourly.truncated, false)
   assert.equal(hourly.granularity, '1h')
   assert.equal(hourly.start, stamp(since))
   assert.equal(hourly.end, stamp(end))
-  assert.equal(buildHistoryWindow(store, null, null, since, end, 86_400, 10).granularity, '1d')
-  assert.equal(buildHistoryWindow(store, null, null, since, end, 604_800, 10).granularity, '1w')
-  const custom = buildHistoryWindow(store, null, null, since, end, 5400, 10)
-  assert.equal(custom.granularity, '1h30m0s')
-  assert.equal(custom.bucketSeconds, 5400)
+  assert.equal(buildHistoryWindow(store, null, null, since, end, '1d', 10).bucketSeconds, 86_400)
+  assert.equal(buildHistoryWindow(store, null, null, since, end, '1w', 10).bucketSeconds, 604_800)
 })
 
 // ---- 异常 ack 展示与到期 ----
@@ -820,7 +814,7 @@ test('service 目标的未恢复异常进入总览，已退役 service 只留历
     services: [{ id: 'smart', name: 'Scrutiny', runsOn: 'home-nas', components: ['scrutiny'], endpoints: [] }],
     checks: [{ module: 'scrutiny', conf: 'checks/scrutiny/instances.conf', targets: ['smart', 'retired-service'] }]
   }
-  const overview = buildOverviewWithConfig(store, inventory, new Date('2026-11-16T08:05:00Z'), configMetadata())
+  const overview = buildOverview(store, inventory, new Date('2026-11-16T08:05:00Z'), configMetadata())
   const targets = overview.anomalies.map((value) => value.target)
   assert.ok(targets.includes('smart'), 'service 目标的未恢复异常不能被过滤')
   assert.ok(!targets.includes('retired-service'), '已退役 service 的异常只留在历史投影')

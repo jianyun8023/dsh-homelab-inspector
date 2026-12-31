@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { COMPONENTS, componentById } from '../src/registry/components.js'
-import { moduleIcon, moduleLabel } from '../src/client/utils.js'
+import { moduleLabel } from '../src/client/utils.js'
 import {
   INSPECTION_COMPONENTS,
   PROVIDERS,
@@ -24,7 +24,7 @@ test('组件清单 id 唯一，字段完整，每个组件都有服务端声明'
   const ids = COMPONENTS.map((entry) => entry.id)
   assert.equal(new Set(ids).size, ids.length)
   for (const entry of COMPONENTS) {
-    for (const field of ['id', 'label', 'badge', 'icon']) assert.ok(typeof entry[field] === 'string' && entry[field], `${entry.id}.${field}`)
+    for (const field of ['id', 'label', 'icon']) assert.ok(typeof entry[field] === 'string' && entry[field], `${entry.id}.${field}`)
     assert.ok(['ssh', 'kubectl', 'http'].includes(entry.access), `${entry.id}.access`)
     assert.ok(Object.isFrozen(entry))
     assert.notEqual(componentRuntime(entry.id), null, `${entry.id} 缺少运行时声明`)
@@ -126,12 +126,9 @@ test('巡检绑定按注册表顺序由组件推导，目标按 nodes 再 servic
   assert.match(loaded.canonical, /"components":\["kubernetes","argocd","reflector"\]/)
 })
 
-test('展示层从组件清单取名称与徽标，未知模块安全降级', () => {
-  assert.equal(moduleIcon('proxmox-ve'), 'PX')
+test('展示层从组件清单取名称，未知模块安全降级', () => {
   assert.equal(moduleLabel('proxmox-ve'), 'Proxmox VE')
-  assert.equal(moduleIcon('future-module'), 'NW')
   assert.equal(moduleLabel('future-module'), 'future-module')
-  assert.equal(moduleIcon(null), 'NW')
   assert.equal(moduleLabel(''), '未绑定模块')
   const deviceIcon = fs.readFileSync(path.join(packageRoot, 'src/client/components/DeviceIcon.jsx'), 'utf8')
   for (const { id, icon } of COMPONENTS) {

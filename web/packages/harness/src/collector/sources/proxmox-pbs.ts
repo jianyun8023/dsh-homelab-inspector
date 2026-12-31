@@ -9,9 +9,9 @@ import type {
   ProtectionStatus
 } from '../model.js'
 import type { ProtectionSource } from './protection.js'
-import { formatInstant, formatOptionalInstant, zonedInstant, nextAt, executionSchedule } from './protection-time.js'
+import { zonedInstant, nextAt, executionSchedule } from './protection-time.js'
+import { formatInstant, formatOptionalInstant } from '../time.js'
 import {
-  messageOf,
   pointerString,
   rawString,
   parseJsonValue,
@@ -20,6 +20,7 @@ import {
   firstRunID,
   newObservationExecution
 } from './protection-evidence.js'
+import { messageOf } from '../util.js'
 import { type CommandRunner, sshArgs } from './protection-command.js'
 
 // ---------------------------------------------------------------------------

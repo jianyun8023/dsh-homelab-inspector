@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, Group } from '@mantine/core'
-import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
+import { freshnessLabel, statusLabel } from '../devices.js'
 import { formatTime } from '../utils.js'
 import { COMPONENTS, componentById } from '../../registry/components.js'
 import { EDGE_KINDS, RELATION_KINDS } from '../../registry/relations.js'
@@ -477,7 +477,7 @@ function ResourceDetail({ model, type, row, index, evidence, onInspect, forms, c
       {isNode && <>
         <Group justify="space-between">
           <small>上次巡检 · {evidence?.updatedAt
-            ? [DEVICE_STATUS[evidence.status] || '未知', freshnessLabel(evidence), formatTime(evidence.updatedAt)].filter(Boolean).join(' · ')
+            ? [statusLabel(evidence.status), freshnessLabel(evidence), formatTime(evidence.updatedAt)].filter(Boolean).join(' · ')
             : '暂无证据'}</small>
           {evidence && <Action onClick={() => onInspect(row.id)}>查看巡检</Action>}
         </Group>

@@ -1,3 +1,5 @@
+import { statusRank } from './utils.js'
+
 // 设备与服务都可以是巡检目标，只有设备才有节点详情。
 export function eventList(overview, inventory, filter) {
   const nodes = new Map(overview?.nodes.map((node) => [node.id, node]))
@@ -5,10 +7,9 @@ export function eventList(overview, inventory, filter) {
   const events = overview?.anomalies || []
   const pending = events.filter((event) => !event.acknowledged).length
   const counts = { all: events.length, pending, deferred: events.length - pending }
-  const rank = { fail: 2, warn: 1 }
   const items = events.filter((event) => filter === 'all' || event.acknowledged === (filter === 'deferred'))
     .sort((a, b) => Number(a.acknowledged) - Number(b.acknowledged)
-      || rank[b.lastStatus] - rank[a.lastStatus] || Date.parse(b.openedAt) - Date.parse(a.openedAt))
+      || statusRank(b.lastStatus) - statusRank(a.lastStatus) || Date.parse(b.openedAt) - Date.parse(a.openedAt))
     .map((event) => {
       const node = nodes.get(event.target)
       const service = services.get(event.target)
@@ -38,6 +39,11 @@ export function haCoreUpdateUrl(node, module, checkId, status) {
 export function focusFirst(items, matches) {
   const index = items.findIndex(matches)
   return index <= 0 ? items : [items[index], ...items.slice(0, index), ...items.slice(index + 1)]
+}
+
+// 巡检只有 finished 与 failed 两种终态；其余状态（queued、running）仍需轮询。
+export function isRunFinished(run) {
+  return run?.status === 'finished' || run?.status === 'failed'
 }
 
 // history 按时间分页，窗口内可能有其他任务。仅汇总这次请求实际返回的记录。

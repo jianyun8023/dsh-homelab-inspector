@@ -74,6 +74,7 @@ import { reviewConfig } from './config-review.js'
 import { buildGraph } from './projection/graph.js'
 import {
   buildHistoryWindow,
+  type HistoryGranularity,
   buildNodeDetail,
   buildOverview,
   buildProjectionAt,
@@ -88,13 +89,14 @@ import {
 import { protectionSources } from '../registry/sources.js'
 import { RunQueue, QueueError } from './runner.js'
 import { executeScript } from './executor.js'
-import { ObservabilityClient, ObservabilityError, observabilityStatus } from './sources/observability.js'
+import { ObservabilityClient, ObservabilityError } from './sources/observability.js'
 import { inspectionRuntime, providerForms } from '../registry/runtime.js'
 import { COMPONENTS } from '../registry/components.js'
 import { ProtectionCollector } from './sources/protection.js'
 import { createCommandRunner } from './sources/protection-command.js'
 import { readReflectorMetadata } from './sources/reflector.js'
-import { ScrutinyClient, ScrutinyError, scrutinyStatus } from './sources/scrutiny.js'
+import { ScrutinyClient, ScrutinyError } from './sources/scrutiny.js'
+import { messageOf } from './util.js'
 import { Store } from './store.js'
 
 declare module '@deepseek-ai/cordis' {
@@ -109,16 +111,12 @@ const RETENTION_MS = 24 * HOURLY_MS
 /** 保护来源刷新周期独立于巡检调度。 */
 export const PROTECTION_REFRESH_MS = 15 * 60 * 1000
 
-/** 请求级错误：`code` 与旧 `/v1` 错误码保持一致，`status` 仅用于日志/测试。 */
+/** 请求级错误：`code` 与旧 `/v1` 错误码保持一致。 */
 export class EngineRequestError extends Error {
-  constructor(readonly code: string, readonly status: number, message: string) {
+  constructor(readonly code: string, message: string) {
     super(message)
     this.name = 'EngineRequestError'
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** 原文与语义版本分开，注释和换行变化也不能被旧草稿覆盖。 */
@@ -141,33 +139,31 @@ function rawOptional(value: string | undefined | null): string | null {
 function parseRfc3339(value: string, code: string): Date {
   const parsed = new Date(value)
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || Number.isNaN(parsed.getTime())) {
-    throw new EngineRequestError(code, 400, `${code}：时间必须是 RFC3339`)
+    throw new EngineRequestError(code, `${code}：时间必须是 RFC3339`)
   }
   return parsed
 }
 
-function historyBucketSeconds(name: string, durationMs: number): number {
+function historyGranularity(name: string, durationMs: number): HistoryGranularity {
   if (name === '' || name === 'auto') {
-    if (durationMs <= 48 * HOURLY_MS) return 3600
-    if (durationMs <= 60 * 24 * HOURLY_MS) return 86400
-    return 7 * 86400
+    if (durationMs <= 48 * HOURLY_MS) return '1h'
+    if (durationMs <= 60 * 24 * HOURLY_MS) return '1d'
+    return '1w'
   }
-  if (name === '1h') return 3600
-  if (name === '1d') return 86400
-  if (name === '1w') return 7 * 86400
-  throw new EngineRequestError('invalid_bucket', 400, 'bucket 必须是 auto、1h、1d 或 1w')
+  if (name === '1h' || name === '1d' || name === '1w') return name
+  throw new EngineRequestError('invalid_bucket', 'bucket 必须是 auto、1h、1d 或 1w')
 }
 
 function protectionWindowOf(value: ProtectionWindow | undefined): ProtectionWindow {
   if (value === undefined) return '24h'
   if (value === '24h' || value === '7d' || value === '30d') return value
-  throw new EngineRequestError('invalid_window', 400, 'window 必须是 24h、7d 或 30d')
+  throw new EngineRequestError('invalid_window', 'window 必须是 24h、7d 或 30d')
 }
 
 function storageDurationOf(value: StorageDuration | undefined): StorageDuration {
   if (value === undefined) return 'week'
   if (value === 'week' || value === 'month' || value === 'year' || value === 'forever') return value
-  throw new EngineRequestError('invalid_duration', 400, 'duration 必须是 week、month、year 或 forever')
+  throw new EngineRequestError('invalid_duration', 'duration 必须是 week、month、year 或 forever')
 }
 
 function inventorySummaryOf(snapshot: Snapshot): EngineInventorySummary {
@@ -465,20 +461,20 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const { store, snapshots } = this.requireReady()
     if (typeof request?.yaml !== 'string' || !request.baseVersion || !request.baseSourceDigest ||
         !Array.isArray(request.acknowledged) || !request.acknowledged.every(key => typeof key === 'string')) {
-      throw new EngineRequestError('invalid_config', 400, '缺少配置基线或确认项，请重新打开面板')
+      throw new EngineRequestError('invalid_config', '缺少配置基线或确认项，请重新打开面板')
     }
     const current = snapshots.current()
     const source = readConfigText(this.settings)
     if (current.metadata.version !== request.baseVersion || sourceDigest(source) !== request.baseSourceDigest) {
-      throw new EngineRequestError('base_changed', 409, '工作区原文或运行版本已改变，请保留草稿并重新核对')
+      throw new EngineRequestError('base_changed', '工作区原文或运行版本已改变，请保留草稿并重新核对')
     }
     const { yaml, acknowledged } = request
     const review = this.previewConfig(yaml, current, source)
     if (!review.ok || !review.digest) {
-      throw new EngineRequestError('invalid_config', 400, review.issues.map(issue => issue.message).join('、') || '配置无效')
+      throw new EngineRequestError('invalid_config', review.issues.map(issue => issue.message).join('、') || '配置无效')
     }
     if (review.reviewKeys.some(key => !acknowledged.includes(key))) {
-      throw new EngineRequestError('review_required', 409, '请核对并确认本次变更影响')
+      throw new EngineRequestError('review_required', '请核对并确认本次变更影响')
     }
     if (!review.changed && !review.textChanged) {
       return { saved: false, version: current.metadata.version, digest: review.digest, sourceDigest: review.baseSourceDigest,
@@ -497,11 +493,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
         try {
           snapshots.markDegraded(error.code, reason)
         } catch (auditError) {
-          throw new EngineRequestError(error.code, 500, `${reason}。降级记录失败：${messageOf(auditError)}。${error.message}`)
+          throw new EngineRequestError(error.code, `${reason}。降级记录失败：${messageOf(auditError)}。${error.message}`)
         }
-        throw new EngineRequestError(error.code, 500, `${reason}。${error.message}`)
+        throw new EngineRequestError(error.code, `${reason}。${error.message}`)
       }
-      throw new EngineRequestError('config_apply_failed', 500, `应用失败，仍使用版本 ${current.metadata.version}：${messageOf(error)}`)
+      throw new EngineRequestError('config_apply_failed', `应用失败，仍使用版本 ${current.metadata.version}：${messageOf(error)}`)
     }
   }
 
@@ -511,7 +507,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const before = request?.beforeSequence ?? null
     if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
         (before !== null && (!Number.isSafeInteger(before) || before < 1))) {
-      throw new EngineRequestError('invalid_page', 400, '历史分页参数无效')
+      throw new EngineRequestError('invalid_page', '历史分页参数无效')
     }
     const entries = store.publishedConfigs(before, limit + 1)
     const more = entries.length > limit
@@ -523,18 +519,18 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const { snapshots } = this.requireReady()
     if (request?.kind === 'template') {
       const yaml = defaultInventoryText(this.settings)
-      if (yaml === null) throw new EngineRequestError('config_unavailable', 503, '找不到内置 inventory 模板')
+      if (yaml === null) throw new EngineRequestError('config_unavailable', '找不到内置 inventory 模板')
       return { kind: 'template', yaml, version: null, warnings: ['模板将替换整份草稿，应用前请检查全部目标'] }
     }
     if (request?.kind !== 'version' || typeof request.version !== 'string' || !request.version) {
-      throw new EngineRequestError('invalid_config', 400, '请选择有效的历史版本或插件示例')
+      throw new EngineRequestError('invalid_config', '请选择有效的历史版本或插件示例')
     }
     try {
       const yaml = snapshots.historyDraft(request.version)
       return { kind: 'version', yaml, version: request.version, warnings: ['历史仅保留声明，原文注释、格式和键序无法恢复'] }
     } catch (error) {
       const code = error instanceof ConfigSnapshotError ? error.code : 'snapshot_invalid'
-      throw new EngineRequestError(code, code === 'snapshot_unavailable' ? 404 : 400, messageOf(error))
+      throw new EngineRequestError(code, messageOf(error))
     }
   }
 
@@ -560,9 +556,9 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const snapshot = this.snapshot()
     // Go 的节点路由不做 trim：' lab-pve ' 是未知节点，不能被静默接受。
     const id = rawOptional(request?.target)
-    if (id === null) throw new EngineRequestError('invalid_target', 400, 'target 不能为空')
+    if (id === null) throw new EngineRequestError('invalid_target', 'target 不能为空')
     const detail = buildNodeDetail(store, snapshot.inventory, id)
-    if (detail === null) throw new EngineRequestError('node_not_found', 404, `节点不存在：${id}`)
+    if (detail === null) throw new EngineRequestError('node_not_found', `节点不存在：${id}`)
     return { ...detail, grafanaExploreUrl: grafanaExploreUrl(process.env.NESTWATCH_GRAFANA_URL) }
   }
 
@@ -575,11 +571,11 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   async projection(request: ProjectionRequest): Promise<OverviewProjection> {
     const { store } = this.requireReady()
     const id = Number(request?.id)
-    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_run_id', 400, 'run id 非法')
+    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_run_id', 'run id 非法')
     const run = store.getRun(id)
-    if (run === null) throw new EngineRequestError('run_not_found', 404, `run 不存在：${id}`)
-    if (run.finishedAt === null) throw new EngineRequestError('run_not_finished', 409, `run 尚未完成：${id}`)
-    return buildProjectionAt(store, snapshotInventory(this.snapshot()), new Date(run.finishedAt))
+    if (run === null) throw new EngineRequestError('run_not_found', `run 不存在：${id}`)
+    if (run.finishedAt === null) throw new EngineRequestError('run_not_finished', `run 尚未完成：${id}`)
+    return buildProjectionAt(store, this.snapshot().inventory, new Date(run.finishedAt))
   }
 
   async run(request: RunRequest = {}): Promise<EnqueuedRun> {
@@ -601,22 +597,22 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   async runStatus(request: RunStatusRequest): Promise<Run> {
     const { store } = this.requireReady()
     const id = Number(request?.id)
-    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_run_id', 400, 'run id 非法')
+    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_run_id', 'run id 非法')
     const run = store.getRun(id)
-    if (run === null) throw new EngineRequestError('run_not_found', 404, `run 不存在：${id}`)
+    if (run === null) throw new EngineRequestError('run_not_found', `run 不存在：${id}`)
     return presentRun(run)
   }
 
   async ackAnomaly(request: AckAnomalyRequest): Promise<Anomaly> {
     const { store } = this.requireReady()
     const id = Number(request?.id)
-    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_anomaly_id', 400, 'anomaly id 非法')
+    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_anomaly_id', 'anomaly id 非法')
     const now = this.now()
     let expiresAt: Date | null = null
     if (request.duration === '7d') expiresAt = new Date(now.getTime() + 7 * 24 * HOURLY_MS)
     else if (request.duration === '30d') expiresAt = new Date(now.getTime() + 30 * 24 * HOURLY_MS)
     else if (request.duration !== 'forever') {
-      throw new EngineRequestError('invalid_duration', 400, 'duration 必须是 7d、30d 或 forever')
+      throw new EngineRequestError('invalid_duration', 'duration 必须是 7d、30d 或 forever')
     }
     const found = store.ackAnomaly(id, expiresAt, request.note ?? null, now)
     return this.anomalyAfterAction(store, id, found)
@@ -625,19 +621,16 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   async unackAnomaly(request: { id: number }): Promise<Anomaly> {
     const { store } = this.requireReady()
     const id = Number(request?.id)
-    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_anomaly_id', 400, 'anomaly id 非法')
+    if (!Number.isInteger(id) || id < 1) throw new EngineRequestError('invalid_anomaly_id', 'anomaly id 非法')
     return this.anomalyAfterAction(store, id, store.unackAnomaly(id))
   }
 
+  /** `found=false` 表示 occurrence 不存在或已关闭，按库内现状区分错误码。 */
   private anomalyAfterAction(store: Store, id: number, found: boolean): Anomaly {
     const now = this.now()
-    if (!found) {
-      const current = store.getAnomaly(id)
-      if (current === null) throw new EngineRequestError('anomaly_not_found', 404, `异常不存在：${id}`)
-      throw new EngineRequestError('anomaly_closed', 409, `异常已关闭：${id}`)
-    }
     const value = store.getAnomaly(id)
-    if (value === null) throw new EngineRequestError('anomaly_not_found', 404, `异常不存在：${id}`)
+    if (value === null) throw new EngineRequestError('anomaly_not_found', `异常不存在：${id}`)
+    if (!found) throw new EngineRequestError('anomaly_closed', `异常已关闭：${id}`)
     return presentAnomaly(value, now)
   }
 
@@ -688,7 +681,7 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     const { source, id } = deviceIdentity(request)
     try {
       const detail = await client.device(source, id)
-      if (detail === null) throw new EngineRequestError('device_not_found', 404, `磁盘不存在：${source}/${id}`)
+      if (detail === null) throw new EngineRequestError('device_not_found', `磁盘不存在：${source}/${id}`)
       return detail
     } catch (error) {
       throw scrutinyError(error)
@@ -721,9 +714,9 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
     // 详情在来源不可用时仍可用：受影响 job 投影为 unknown 并保留来源错误。
     if (request?.refresh === true) await this.refreshProtection()
     const jobId = optionalString(request?.jobId)
-    if (jobId === null) throw new EngineRequestError('invalid_protection_job', 400, 'jobId 不能为空')
+    if (jobId === null) throw new EngineRequestError('invalid_protection_job', 'jobId 不能为空')
     const detail = buildProtectionDetail(store, snapshot.inventory, jobId, this.now(), protectionWindowOf(request?.window))
-    if (detail === null) throw new EngineRequestError('protection_job_not_found', 404, `保护任务不存在：${jobId}`)
+    if (detail === null) throw new EngineRequestError('protection_job_not_found', `保护任务不存在：${jobId}`)
     return detail
   }
 
@@ -740,9 +733,9 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
   async protectionExecution(request: ProtectionExecutionRequest): Promise<ProtectionExecution> {
     const { store } = this.requireReady()
     const executionId = optionalString(request?.executionId)
-    if (executionId === null) throw new EngineRequestError('invalid_protection_execution', 400, 'executionId 不能为空')
+    if (executionId === null) throw new EngineRequestError('invalid_protection_execution', 'executionId 不能为空')
     const value = buildProtectionExecution(store, executionId)
-    if (value === null) throw new EngineRequestError('protection_execution_not_found', 404, `执行记录不存在：${executionId}`)
+    if (value === null) throw new EngineRequestError('protection_execution_not_found', `执行记录不存在：${executionId}`)
     return value
   }
 
@@ -758,46 +751,42 @@ export class CollectorEngine extends Service implements CollectorEngineApi {
 /* 共享查询实现                                                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function snapshotInventory(snapshot: Snapshot): Inventory {
-  return snapshot.inventory
-}
-
 function historyResponse(store: Store, inventory: Inventory, now: Date, request: HistoryRequest): HistoryResponse {
   const module = rawOptional(request.module)
   const target = rawOptional(request.target)
   if (module !== null && !(inventory.checks ?? []).some((binding) => binding.module === module)) {
-    throw new EngineRequestError('invalid_module', 400, `未知模块：${module}`)
+    throw new EngineRequestError('invalid_module', `未知模块：${module}`)
   }
   if (target !== null) {
     const bound = (inventory.checks ?? []).some(
       (binding) => (module === null || binding.module === module) && (binding.targets ?? []).includes(target)
     )
-    if (!bound) throw new EngineRequestError('invalid_target', 400, 'target 未绑定到请求的模块')
+    if (!bound) throw new EngineRequestError('invalid_target', 'target 未绑定到请求的模块')
   }
 
   const endRaw = request.end ?? request.until
   let end = now
   if (endRaw != null && endRaw !== '') {
     const parsed = parseRfc3339(endRaw, 'invalid_end')
-    if (parsed.getTime() > now.getTime()) throw new EngineRequestError('invalid_end', 400, 'end 不能在未来')
+    if (parsed.getTime() > now.getTime()) throw new EngineRequestError('invalid_end', 'end 不能在未来')
     end = parsed
   }
   let since = new Date(end.getTime() - HISTORY_WINDOW_MS)
   const sinceRaw = request.since ?? request.start
   if (sinceRaw != null && sinceRaw !== '') {
     const parsed = parseRfc3339(sinceRaw, 'invalid_since')
-    if (parsed.getTime() > now.getTime()) throw new EngineRequestError('invalid_since', 400, 'since 不能在未来')
+    if (parsed.getTime() > now.getTime()) throw new EngineRequestError('invalid_since', 'since 不能在未来')
     if (parsed.getTime() > since.getTime()) since = parsed
   }
-  if (since.getTime() >= end.getTime()) throw new EngineRequestError('invalid_range', 400, 'start 必须早于 end')
+  if (since.getTime() >= end.getTime()) throw new EngineRequestError('invalid_range', 'start 必须早于 end')
 
   const limit = request.limit ?? HISTORY_LIMIT_DEFAULT
   if (!Number.isInteger(limit) || limit < 1 || limit > HISTORY_LIMIT_MAX) {
-    throw new EngineRequestError('invalid_limit', 400, `limit 必须在 1..${HISTORY_LIMIT_MAX}`)
+    throw new EngineRequestError('invalid_limit', `limit 必须在 1..${HISTORY_LIMIT_MAX}`)
   }
   const bucketName = request.bucket ?? request.granularity ?? ''
-  const bucketSeconds = historyBucketSeconds(bucketName, end.getTime() - since.getTime())
-  return buildHistoryWindow(store, module, target, since, end, bucketSeconds, limit)
+  const granularity = historyGranularity(bucketName, end.getTime() - since.getTime())
+  return buildHistoryWindow(store, module, target, since, end, granularity, limit)
 }
 
 function observabilityContextOf(
@@ -806,16 +795,16 @@ function observabilityContextOf(
   now: Date,
   targetId: string | null
 ): ObservabilityContext {
-  if (targetId === null) throw new EngineRequestError('invalid_target', 400, 'target 不能为空')
+  if (targetId === null) throw new EngineRequestError('invalid_target', 'target 不能为空')
   const inventory = snapshot.inventory
   if (!(inventory.nodes ?? []).some((node) => node.id === targetId)) {
-    throw new EngineRequestError('invalid_target', 400, `未知目标：${targetId}`)
+    throw new EngineRequestError('invalid_target', `未知目标：${targetId}`)
   }
   const overview = buildOverview(store, inventory, now, snapshot.metadata)
   const detail = buildNodeDetail(store, inventory, targetId)
-  if (detail === null) throw new EngineRequestError('node_not_found', 404, `节点不存在：${targetId}`)
+  if (detail === null) throw new EngineRequestError('node_not_found', `节点不存在：${targetId}`)
   const target = (overview.nodes ?? []).find((node) => node.id === targetId)
-  if (target === undefined) throw new EngineRequestError('node_not_found', 404, `节点不存在：${targetId}`)
+  if (target === undefined) throw new EngineRequestError('node_not_found', `节点不存在：${targetId}`)
 
   const neighbors: ObservabilityContext['neighbors'] = []
   const index = new Map<string, number>()
@@ -863,7 +852,7 @@ function assertRegisteredSelector(
 ): void {
   const node = (inventory.nodes ?? []).find((candidate) => candidate.id === target)
   if (node === undefined || selector == null || Object.keys(selector).length === 0) {
-    throw new EngineRequestError('invalid_observability_selector', 400, `selector 未登记到目标：${target ?? ''}`)
+    throw new EngineRequestError('invalid_observability_selector', `selector 未登记到目标：${target ?? ''}`)
   }
   const registered = (prometheus ? node.observability?.prometheus?.selectors : node.observability?.loki?.selectors) ?? []
   const matched = registered.some((candidate) => {
@@ -872,28 +861,23 @@ function assertRegisteredSelector(
     return keys.every((key) => selector[key] === candidate[key])
   })
   if (!matched) {
-    throw new EngineRequestError('invalid_observability_selector', 400, `selector 未登记到目标：${target ?? ''}`)
+    throw new EngineRequestError('invalid_observability_selector', `selector 未登记到目标：${target ?? ''}`)
   }
 }
 
+/** 队列错误码原样透传，只有关闭中的队列对外报告为 `collector_stopping`。 */
 function queueError(error: QueueError): EngineRequestError {
-  switch (error.code) {
-    case 'queue_closed': return new EngineRequestError('collector_stopping', 503, error.message)
-    case 'config_degraded': return new EngineRequestError('config_degraded', 503, error.message)
-    case 'invalid_run_request': return new EngineRequestError('invalid_run_request', 400, error.message)
-    case 'scheduled_duplicate': return new EngineRequestError('scheduled_duplicate', 409, error.message)
-    default: return new EngineRequestError(error.code, 500, error.message)
-  }
+  return new EngineRequestError(error.code === 'queue_closed' ? 'collector_stopping' : error.code, error.message)
 }
 
 function scrutinyError(error: unknown): Error {
-  if (error instanceof ScrutinyError) return new EngineRequestError(error.code, scrutinyStatus(error.code), error.message)
+  if (error instanceof ScrutinyError) return new EngineRequestError(error.code, error.message)
   return error instanceof Error ? error : new Error(String(error))
 }
 
 function observabilityError(error: unknown): Error {
   if (error instanceof ObservabilityError) {
-    return new EngineRequestError(error.kind, observabilityStatus(error.kind), error.message)
+    return new EngineRequestError(error.kind, error.message)
   }
   return error instanceof Error ? error : new Error(String(error))
 }
@@ -902,7 +886,7 @@ function deviceIdentity(request: StorageDeviceRequest): { source: string; id: st
   const source = optionalString(request?.source)
   const id = optionalString(request?.id)
   if (source === null || id === null || source.includes('/') || id.includes('/')) {
-    throw new EngineRequestError('invalid_device', 400, '存储设备路径非法')
+    throw new EngineRequestError('invalid_device', '存储设备路径非法')
   }
   return { source, id }
 }

@@ -6,14 +6,11 @@ import type {
   ProtectionObservation,
   ProtectionStatus
 } from '../model.js'
-import { formatInstant, formatOptionalInstant } from './protection-time.js'
+import { messageOf } from '../util.js'
+import { formatInstant, formatOptionalInstant } from '../time.js'
 
 /** 原始证据上限，对应 Go `rawPVEEvidence`/`rawString` 的 1 MiB。 */
 const MAX_RAW_EVIDENCE_BYTES = 1 << 20
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 export function pointerString(value: string): string | null {
   return value === '' ? null : value

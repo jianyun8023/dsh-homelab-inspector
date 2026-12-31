@@ -1,4 +1,4 @@
-import { runResults } from './inspection.js'
+import { isRunFinished, runResults } from './inspection.js'
 
 export function createProjectionStore(api, options = {}) {
   const overviewPollMs = options.overviewPollMs ?? 5000
@@ -45,7 +45,6 @@ export function createProjectionStore(api, options = {}) {
   let diskGeneration = 0
   let users = 0
   const listeners = new Set()
-  const terminalStatuses = new Set(['finished', 'failed'])
 
   const publish = (patch) => {
     snapshot = { ...snapshot, ...patch }
@@ -54,130 +53,95 @@ export function createProjectionStore(api, options = {}) {
   const call = (endpoint, payload = {}) => api.call(endpoint, payload)
   const messageOf = (result, fallback) => result?.error?.message || fallback
 
-  const refreshOverview = async () => {
+  // RPC 失败与调用异常在各加载器里处理相同：统一成 { value } 或 { error }。
+  const request = async (endpoint, payload, fallback) => {
     try {
-      const result = await call('homelab/overview')
-      if (!result.ok) {
-        publish({ data: snapshot.data, error: messageOf(result, 'Collector 不可用') })
-        return
-      }
-      const previousVersion = snapshot.data?.config?.version
-      publish({ data: result.value, error: null })
-      const nextVersion = result.value?.config?.version
-      if (previousVersion && nextVersion && previousVersion !== nextVersion) {
-        await Promise.all([refreshInventory(), loadGraph()])
-      }
+      const result = await call(endpoint, payload)
+      return result.ok ? { value: result.value } : { error: messageOf(result, fallback) }
     } catch (cause) {
-      publish({ data: snapshot.data, error: cause instanceof Error ? cause.message : 'Collector 不可用' })
+      return { error: cause instanceof Error ? cause.message : fallback }
+    }
+  }
+
+  const refreshOverview = async () => {
+    const { value, error } = await request('homelab/overview', {}, 'Collector 不可用')
+    if (error !== undefined) {
+      publish({ error })
+      return
+    }
+    const previousVersion = snapshot.data?.config?.version
+    publish({ data: value, error: null })
+    const nextVersion = value?.config?.version
+    if (previousVersion && nextVersion && previousVersion !== nextVersion) {
+      await Promise.all([refreshInventory(), loadGraph()])
     }
   }
 
   const refreshInventory = async () => {
-    try {
-      const result = await call('homelab/inventory')
-      publish(result.ok
-        ? { inventory: result.value, inventoryError: null }
-        : { inventory: snapshot.inventory, inventoryError: messageOf(result, 'inventory 不可用') })
-    } catch (cause) {
-      publish({ inventory: snapshot.inventory, inventoryError: cause instanceof Error ? cause.message : 'inventory 不可用' })
-    }
+    const { value, error } = await request('homelab/inventory', {}, 'inventory 不可用')
+    publish(error === undefined ? { inventory: value, inventoryError: null } : { inventoryError: error })
   }
 
   const loadGraph = async () => {
     publish({ graphLoading: true, graphError: null })
-    try {
-      const result = await call('homelab/graph')
-      if (!result.ok) {
-        publish({ graph: snapshot.graph, graphLoading: false, graphError: messageOf(result, '服务关系图不可用') })
-        return null
-      }
-      publish({ graph: result.value, graphLoading: false, graphError: null })
-      return result.value
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '服务关系图不可用'
-      publish({ graph: snapshot.graph, graphLoading: false, graphError: message })
+    const { value, error } = await request('homelab/graph', {}, '服务关系图不可用')
+    if (error !== undefined) {
+      publish({ graphLoading: false, graphError: error })
       return null
     }
+    publish({ graph: value, graphLoading: false, graphError: null })
+    return value
   }
 
   const loadHistory = async (payload = { limit: 80 }) => {
     publish({ historyLoading: true, historyError: null })
-    try {
-      const result = await call('homelab/history', payload)
-      if (!result.ok) {
-        publish({ history: [], historyMeta: null, historyLoading: false, historyError: messageOf(result, '历史数据不可用') })
-        return []
-      }
-      const history = Array.isArray(result.value) ? result.value : (Array.isArray(result.value?.results) ? result.value.results : [])
-      const historyMeta = Array.isArray(result.value) ? null : result.value
-      publish({ history, historyMeta, historyLoading: false, historyError: null })
-      return history
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '历史数据不可用'
-      publish({ history: [], historyMeta: null, historyLoading: false, historyError: message })
+    const { value, error } = await request('homelab/history', payload, '历史数据不可用')
+    if (error !== undefined) {
+      publish({ history: [], historyMeta: null, historyLoading: false, historyError: error })
       return []
     }
+    publish({ history: value.results, historyMeta: value, historyLoading: false, historyError: null })
+    return value.results
   }
 
   const loadStorage = async (duration = 'week') => {
     const generation = ++storageGeneration
     publish({ storageLoading: true, storageError: null })
-    try {
-      const result = await call('homelab/storage', { duration })
-      if (generation !== storageGeneration) return null
-      if (!result.ok) {
-        publish({ storage: null, storageLoading: false, storageError: messageOf(result, 'Scrutiny 数据不可用') })
-        return null
-      }
-      publish({ storage: result.value, storageLoading: false, storageError: null })
-      return result.value
-    } catch (cause) {
-      if (generation !== storageGeneration) return null
-      const message = cause instanceof Error ? cause.message : 'Scrutiny 数据不可用'
-      publish({ storage: null, storageLoading: false, storageError: message })
+    const { value, error } = await request('homelab/storage', { duration }, 'Scrutiny 数据不可用')
+    if (generation !== storageGeneration) return null
+    if (error !== undefined) {
+      publish({ storage: null, storageLoading: false, storageError: error })
       return null
     }
+    publish({ storage: value, storageLoading: false, storageError: null })
+    return value
   }
 
   const loadStorageDevice = async (source, id) => {
     const generation = ++diskGeneration
     publish({ storageDetail: null, storageDetailLoading: true, storageDetailError: null })
-    try {
-      const result = await call('homelab/storage-device', { source, id })
-      if (generation !== diskGeneration) return null
-      if (!result.ok) {
-        publish({ storageDetail: null, storageDetailLoading: false, storageDetailError: messageOf(result, '磁盘历史不可用') })
-        return null
-      }
-      publish({ storageDetail: result.value, storageDetailLoading: false, storageDetailError: null })
-      return result.value
-    } catch (cause) {
-      if (generation !== diskGeneration) return null
-      const message = cause instanceof Error ? cause.message : '磁盘历史不可用'
-      publish({ storageDetail: null, storageDetailLoading: false, storageDetailError: message })
+    const { value, error } = await request('homelab/storage-device', { source, id }, '磁盘历史不可用')
+    if (generation !== diskGeneration) return null
+    if (error !== undefined) {
+      publish({ storageDetail: null, storageDetailLoading: false, storageDetailError: error })
       return null
     }
+    publish({ storageDetail: value, storageDetailLoading: false, storageDetailError: null })
+    return value
   }
 
   const loadProjection = async (runId) => {
     if (!runId) return null
     const generation = ++projectionGeneration
     publish({ projection: null, projectionRunId: runId, projectionLoading: true, projectionError: null })
-    try {
-      const result = await call('homelab/projection', { id: runId })
-      if (generation !== projectionGeneration) return null
-      if (!result.ok) {
-        publish({ projectionLoading: false, projectionError: messageOf(result, '历史投影不可用') })
-        return null
-      }
-      publish({ projection: result.value, projectionRunId: runId, projectionLoading: false, projectionError: null })
-      return result.value
-    } catch (cause) {
-      if (generation !== projectionGeneration) return null
-      const message = cause instanceof Error ? cause.message : '历史投影不可用'
-      publish({ projectionLoading: false, projectionError: message })
+    const { value, error } = await request('homelab/projection', { id: runId }, '历史投影不可用')
+    if (generation !== projectionGeneration) return null
+    if (error !== undefined) {
+      publish({ projectionLoading: false, projectionError: error })
       return null
     }
+    publish({ projection: value, projectionRunId: runId, projectionLoading: false, projectionError: null })
+    return value
   }
 
   const clearProjection = () => {
@@ -187,52 +151,40 @@ export function createProjectionStore(api, options = {}) {
 
   const loadProtection = async (window = '24h', refresh = false) => {
     publish({ protectionLoading: true, protectionError: null })
-    try {
-      const result = await call('homelab/protection', { window, refresh })
-      if (!result.ok) {
-        publish({ protection: null, protectionLoading: false, protectionError: messageOf(result, '备份与同步数据不可用') })
-        return null
-      }
-      publish({ protection: result.value, protectionLoading: false, protectionError: result.value?.refreshError || null })
-      return result.value
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '备份与同步数据不可用'
-      publish({ protection: null, protectionLoading: false, protectionError: message })
+    const { value, error } = await request('homelab/protection', { window, refresh }, '备份与同步数据不可用')
+    if (error !== undefined) {
+      publish({ protection: null, protectionLoading: false, protectionError: error })
       return null
     }
+    publish({ protection: value, protectionLoading: false, protectionError: value?.refreshError || null })
+    return value
   }
 
   const loadProtectionDetail = async (jobId, window = '24h', refresh = false) => {
     if (!jobId) return null
     publish({ protectionDetail: null, protectionDetailLoading: true, protectionDetailError: null })
-    try {
-      const result = await call('homelab/protection-job', { jobId, window, refresh })
-      if (!result.ok) {
-        publish({ protectionDetail: null, protectionDetailLoading: false, protectionDetailError: messageOf(result, '保护任务详情不可用') })
-        return null
-      }
-      publish({ protectionDetail: result.value, protectionDetailLoading: false, protectionDetailError: null })
-      return result.value
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '保护任务详情不可用'
-      publish({ protectionDetail: null, protectionDetailLoading: false, protectionDetailError: message })
+    const { value, error } = await request('homelab/protection-job', { jobId, window, refresh }, '保护任务详情不可用')
+    if (error !== undefined) {
+      publish({ protectionDetail: null, protectionDetailLoading: false, protectionDetailError: error })
       return null
     }
+    publish({ protectionDetail: value, protectionDetailLoading: false, protectionDetailError: null })
+    return value
   }
 
   const normalizeRun = (value, fallback) => ({
     ...fallback,
     id: value.id,
     source: value.source,
-    module: value.module ?? value.requested_module ?? fallback.module,
-    target: value.target ?? value.requested_target ?? fallback.target,
+    module: value.module ?? fallback.module,
+    target: value.target ?? fallback.target,
     status: value.status,
-    queuedAt: value.queuedAt ?? value.queued_at ?? fallback.queuedAt,
-    startedAt: value.startedAt ?? value.started_at ?? null,
-    finishedAt: value.finishedAt ?? value.finished_at ?? null,
+    queuedAt: value.queuedAt ?? fallback.queuedAt,
+    startedAt: value.startedAt ?? null,
+    finishedAt: value.finishedAt ?? null,
     error: value.error ?? null,
     valid: Boolean(value.valid),
-    configVersion: value.configVersion ?? value.config_version ?? fallback.configVersion ?? null,
+    configVersion: value.configVersion ?? fallback.configVersion ?? null,
     pollError: null
   })
   const clearRunTimer = () => {
@@ -249,21 +201,16 @@ export function createProjectionStore(api, options = {}) {
   }
   const pollRun = async (id, generation) => {
     if (users === 0 || generation !== runGeneration || snapshot.activeRun?.id !== id) return
-    let result
-    try {
-      result = await call('homelab/run-status', { id })
-    } catch (cause) {
-      result = { ok: false, error: { message: cause instanceof Error ? cause.message : '任务状态读取失败' } }
-    }
+    const { value, error } = await request('homelab/run-status', { id }, '任务状态读取失败')
     if (users === 0 || generation !== runGeneration || snapshot.activeRun?.id !== id) return
-    if (!result.ok) {
-      publish({ activeRun: { ...snapshot.activeRun, pollError: messageOf(result, '任务状态读取失败') } })
+    if (error !== undefined) {
+      publish({ activeRun: { ...snapshot.activeRun, pollError: error } })
       scheduleRunPoll(id, generation)
       return
     }
-    const activeRun = normalizeRun(result.value, snapshot.activeRun)
+    const activeRun = normalizeRun(value, snapshot.activeRun)
     publish({ activeRun })
-    if (terminalStatuses.has(activeRun.status)) {
+    if (isRunFinished(activeRun)) {
       clearRunTimer()
       void refreshOverview()
       void loadGraph()
@@ -283,7 +230,7 @@ export function createProjectionStore(api, options = {}) {
         void loadGraph()
         overviewTimer = setIntervalFn(refreshOverview, overviewPollMs)
       }
-      if (users === 1 && snapshot.activeRun && !terminalStatuses.has(snapshot.activeRun.status)) {
+      if (users === 1 && snapshot.activeRun && !isRunFinished(snapshot.activeRun)) {
         runGeneration++
         scheduleRunPoll(snapshot.activeRun.id, runGeneration, 0)
       }
@@ -347,7 +294,7 @@ export function createProjectionStore(api, options = {}) {
       return result.value
     },
     async run(module, target, event) {
-      if (snapshot.activeRun && !terminalStatuses.has(snapshot.activeRun.status)) {
+      if (snapshot.activeRun && !isRunFinished(snapshot.activeRun)) {
         throw new Error(`巡检 #${snapshot.activeRun.id} 尚未结束`)
       }
       const request = { module: module ?? undefined, target: target ?? undefined }

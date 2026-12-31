@@ -10,30 +10,20 @@ import {
   appendAt,
   appendSelectorLabel,
   canSave,
-  createEmptyModel,
   fieldInputValue,
   formatList,
-  formatSelector,
-  generatedFileCount,
-  modelFromYaml,
-  nestedFields,
   normalizeModel,
-  optionValues,
   parseList,
   removeAt,
   removeSelectorLabel,
-  saveDisabledReason,
   sectionById,
-  sectionLabel,
   selectorEntries,
-  tableFields,
   updateAt,
-  updateField,
   updateSelectorLabel,
   updateSelectorValue,
-  validationSummary,
-  yamlFromModel
+  validationSummary
 } from '../src/client/config-model.js'
+import { readDraft } from '../src/client/config-document.js'
 
 // 覆盖 inventory v2 的全部可编辑分区，包含多标签 selector、服务端点与保护任务扩展字段。
 const SAMPLE = `schemaVersion: 3
@@ -86,9 +76,9 @@ protectionJobs:
       - { id: "100", kind: ct, name: CT 100 PostgreSQL }
 `
 
-const model = () => modelFromYaml(SAMPLE)
+const model = () => readDraft(SAMPLE).model
 
-test('YAML ↔ 模型往返保留全部 v3 分区、组件与保护任务扩展字段', () => {
+test('YAML 读入模型保留全部 v3 分区、组件与保护任务扩展字段', () => {
   const parsed = model()
   assert.equal(parsed.schemaVersion, 3)
   assert.deepEqual(parsed.nodes[1].components, ['proxmox-ve'])
@@ -98,13 +88,12 @@ test('YAML ↔ 模型往返保留全部 v3 分区、组件与保护任务扩展�
   assert.deepEqual(parsed.nodes[1].observability.prometheus.selectors[0], { job: 'pve-exporter', id: 'node/pve' })
   assert.equal(parsed.services[0].endpoints[0].port, 443)
   assert.equal(parsed.protectionJobs[0].included[0].name, 'CT 100 PostgreSQL')
-  assert.deepEqual(modelFromYaml(yamlFromModel(parsed)), parsed)
 })
 
 test('解析失败与结构非法都显式报错，不返回半成品模型', () => {
-  assert.throws(() => modelFromYaml('nodes: [1'), /YAML 解析失败/)
-  assert.throws(() => modelFromYaml('- 1\n- 2'), /inventory 必须是 YAML 映射/)
-  assert.throws(() => modelFromYaml(''), /inventory 必须是 YAML 映射/)
+  assert.throws(() => readDraft('nodes: [1'), /Flow sequence/)
+  assert.throws(() => readDraft('- 1\n- 2'), /inventory 必须是 YAML 映射/)
+  assert.throws(() => readDraft(''), /inventory 必须是 YAML 映射/)
 })
 
 test('normalizeModel 补齐缺失分区、默认 schemaVersion 并保留未知分区', () => {
@@ -114,26 +103,23 @@ test('normalizeModel 补齐缺失分区、默认 schemaVersion 并保留未知�
     assert.ok(Array.isArray(normalized[section]), `${section} 应为数组`)
   }
   assert.deepEqual(normalized.extra, { keep: true })
-  assert.equal('checks' in createEmptyModel(), false)
-  assert.equal(createEmptyModel().schemaVersion, 3)
+  assert.equal('checks' in normalizeModel({}), false)
+  assert.equal(normalizeModel({}).schemaVersion, 3)
 })
 
-test('分区 schema 的表格字段都能由 createRow 提供，嵌套字段单独渲染', () => {
+test('分区 schema 的表格字段都能由 createRow 提供', () => {
   for (const section of CONFIG_SECTIONS) {
     const row = section.createRow()
-    for (const field of tableFields(section)) assert.ok(field.key in row, `${section.id}.${field.key} 应有默认值`)
-    assert.ok(section.label && section.singular, `${section.id} 需要中文标签`)
+    for (const field of section.fields.filter((item) => item.kind !== 'selectors' && item.kind !== 'rows')) {
+      assert.ok(field.key in row, `${section.id}.${field.key} 应有默认值`)
+    }
   }
-  assert.deepEqual(nestedFields(sectionById('nodes')).map((field) => field.key), ['observability'])
-  assert.deepEqual(nestedFields(sectionById('services')).map((field) => field.key), ['endpoints'])
   assert.equal(sectionById('missing'), null)
-  assert.equal(sectionLabel('protectionJobs'), '保护任务')
-  assert.equal(sectionLabel('unknown'), '全局')
 })
 
 test('表单字段写入是不可变的，并支持嵌套 selector 路径', () => {
   const before = model()
-  const renamed = updateField(before, 'nodes', 0, 'name', '主站核心交换机')
+  const renamed = updateAt(before, ['nodes', 0, 'name'], '主站核心交换机')
   assert.equal(renamed.nodes[0].name, '主站核心交换机')
   assert.equal(before.nodes[0].name, '主站交换机')
   assert.notEqual(renamed.nodes, before.nodes)
@@ -160,7 +146,6 @@ test('增删行覆盖分区与嵌套数组', () => {
 test('selector 按标签键值对增删改，保持多标签与顺序', () => {
   const selectors = [{ job: 'pve-exporter', id: 'node/pve' }]
   assert.deepEqual(selectorEntries(selectors[0]), [['job', 'pve-exporter'], ['id', 'node/pve']])
-  assert.equal(formatSelector(selectors[0]), 'job=pve-exporter, id=node/pve')
   assert.deepEqual(selectorEntries(null), [])
   const relabeled = updateSelectorLabel(selectors, 0, 0, 'export_job')
   assert.deepEqual(Object.keys(relabeled[0]), ['export_job', 'id'])
@@ -187,32 +172,12 @@ test('列表字段与控件输入按字段类型转换', () => {
   assert.equal(fieldInputValue(textField, '主站'), '主站')
 })
 
-test('下拉选项来自模型本身，缺 id 的行不进入候选', () => {
-  const current = model()
-  current.services.push({ id: 'no-id-service' }, { name: '缺 id 的服务' })
-  assert.deepEqual(optionValues(current, 'sites'), ['main'])
-  assert.deepEqual(optionValues(current, 'nodes'), ['lab-switch', 'lab-pve'])
-  assert.deepEqual(optionValues(current, 'targets'), ['lab-switch', 'lab-pve', 'smart', 'no-id-service'])
-  assert.deepEqual(optionValues(current, 'categories'), ['backup', 'sync', 'telemetry'])
-  // 组件选项来自注册表：scrutiny 只出现在服务的选项里。
-  assert.ok(optionValues(current, 'nodeComponents').includes('proxmox-ve'))
-  assert.equal(optionValues(current, 'nodeComponents').includes('scrutiny'), false)
-  assert.deepEqual(optionValues(current, 'serviceComponents'), ['scrutiny'])
-  assert.deepEqual(optionValues(current, 'unknown'), [])
-  assert.deepEqual(optionValues(null, 'nodes'), [])
-})
-
-test('只有 ok 且 changed 才允许保存，并给出禁用原因', () => {
+test('只有 ok 且 changed 才允许保存', () => {
   assert.equal(canSave({ ok: true, changed: false, textChanged: true }), true)
   assert.equal(canSave(null), false)
   assert.equal(canSave({ ok: false, changed: true }), false)
   assert.equal(canSave({ ok: true, changed: false }), false)
   assert.equal(canSave({ ok: true, changed: true }), true)
-  assert.equal(saveDisabledReason(null), '等待校验结果')
-  assert.equal(saveDisabledReason({ ok: false, changed: false }), '校验未通过，不能保存')
-  assert.equal(saveDisabledReason({ ok: true, changed: false }), '与当前生效配置一致，没有需要保存的变更')
-  assert.equal(saveDisabledReason({ ok: true, changed: true }), null)
-  assert.equal(saveDisabledReason({ ok: true, changed: true }, true), 'DEMO 模式不支持修改配置')
 })
 
 test('校验摘要展示 issues 数、生成文件数与 warnings 无关的保存状态', () => {
@@ -227,14 +192,12 @@ test('校验摘要展示 issues 数、生成文件数与 warnings 无关的保�
   assert.equal(ready.tone, 'green')
   assert.equal(ready.label, '校验通过，待核对')
   assert.match(ready.detail, /2 个目标清单文件/)
-  assert.equal(generatedFileCount({ files: [{ path: 'a' }] }), 1)
-  assert.equal(generatedFileCount(null), 0)
 })
 
 test('全部 Provider 的表单与注册规则、示例参数类型和来源限制一致', () => {
   const forms = providerForms()
   assert.deepEqual(forms.map(form => form.id), PROVIDERS)
-  const model = modelFromYaml(fs.readFileSync(new URL('../../../../inventory.example.yaml', import.meta.url), 'utf8'))
+  const model = readDraft(fs.readFileSync(new URL('../../../../inventory.example.yaml', import.meta.url), 'utf8')).model
   model.nodes.push({ id: 'custom-access', components: ['dsm'], access: { ssh: 'other' } })
   for (const job of model.protectionJobs) {
     const form = forms.find(item => item.id === job.provider)
@@ -267,5 +230,4 @@ test('切换 Provider 不改原对象，保留通用配置和仍受支持的参�
   assert.equal(job.params.storageName, 'nas')
   const changed = switchProvider(next, providerForms().find(f => f.id === 'argocd'))
   assert.equal('params' in changed, false)
-  assert.deepEqual(modelFromYaml(yamlFromModel({ protectionJobs: [changed] })).protectionJobs, [changed])
 })

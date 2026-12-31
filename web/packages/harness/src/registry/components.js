@@ -13,7 +13,6 @@
  * @typedef {object} ComponentManifest
  * @property {string} id 组件 id，同时是巡检模块名、`checks/<id>/` 目录名与 checkId 前缀
  * @property {string} label 展示名称
- * @property {string} badge 列表中的短徽标
  * @property {string} icon 图标键，由展示层映射到具体图标
  * @property {ComponentAccess} access 采集访问方式
  * @property {ReadonlyArray<ComponentAttach>} attach 可以声明该组件的 inventory 资源类型
@@ -24,19 +23,19 @@
  * @type {ReadonlyArray<Readonly<ComponentManifest>>}
  */
 export const COMPONENTS = Object.freeze([
-  { id: 'openwrt', label: 'OpenWrt', badge: 'R', icon: 'router', access: 'ssh', attach: ['node'] },
-  { id: 'proxmox-ve', label: 'Proxmox VE', badge: 'PX', icon: 'server', access: 'ssh', attach: ['node'] },
-  { id: 'fnos', label: 'fnOS', badge: 'FN', icon: 'database', access: 'ssh', attach: ['node'] },
-  { id: 'dsm', label: 'Synology DSM', badge: 'DS', icon: 'database', access: 'ssh', attach: ['node'] },
-  { id: 'scrutiny', label: 'Scrutiny', badge: 'SMART', icon: 'heart-rate', access: 'http', attach: ['service'] },
-  { id: 'kubernetes', label: 'Kubernetes', badge: 'K3', icon: 'box', access: 'kubectl', attach: ['node'] },
-  { id: 'adguard-home', label: 'AdGuard Home', badge: 'DNS', icon: 'shield', access: 'ssh', attach: ['node'] },
-  { id: 'nginx', label: 'Nginx', badge: 'GW', icon: 'network', access: 'ssh', attach: ['node'] },
-  { id: 'home-assistant', label: 'Home Assistant', badge: 'HA', icon: 'home', access: 'ssh', attach: ['node'] },
-  { id: 'nut', label: 'NUT UPS', badge: 'UPS', icon: 'battery', access: 'ssh', attach: ['node'] },
-  { id: 'tplink', label: 'TP-LINK AP', badge: 'AP', icon: 'access-point', access: 'http', attach: ['node'] },
-  { id: 'argocd', label: 'Argo CD', badge: 'CD', icon: 'git', access: 'kubectl', attach: ['node'] },
-  { id: 'reflector', label: 'Reflector', badge: 'RF', icon: 'copy', access: 'kubectl', attach: ['node'] }
+  { id: 'openwrt', label: 'OpenWrt', icon: 'router', access: 'ssh', attach: ['node'] },
+  { id: 'proxmox-ve', label: 'Proxmox VE', icon: 'server', access: 'ssh', attach: ['node'] },
+  { id: 'fnos', label: 'fnOS', icon: 'database', access: 'ssh', attach: ['node'] },
+  { id: 'dsm', label: 'Synology DSM', icon: 'database', access: 'ssh', attach: ['node'] },
+  { id: 'scrutiny', label: 'Scrutiny', icon: 'heart-rate', access: 'http', attach: ['service'] },
+  { id: 'kubernetes', label: 'Kubernetes', icon: 'box', access: 'kubectl', attach: ['node'] },
+  { id: 'adguard-home', label: 'AdGuard Home', icon: 'shield', access: 'ssh', attach: ['node'] },
+  { id: 'nginx', label: 'Nginx', icon: 'network', access: 'ssh', attach: ['node'] },
+  { id: 'home-assistant', label: 'Home Assistant', icon: 'home', access: 'ssh', attach: ['node'] },
+  { id: 'nut', label: 'NUT UPS', icon: 'battery', access: 'ssh', attach: ['node'] },
+  { id: 'tplink', label: 'TP-LINK AP', icon: 'access-point', access: 'http', attach: ['node'] },
+  { id: 'argocd', label: 'Argo CD', icon: 'git', access: 'kubectl', attach: ['node'] },
+  { id: 'reflector', label: 'Reflector', icon: 'copy', access: 'kubectl', attach: ['node'] }
 ].map((entry) => Object.freeze({ ...entry, attach: Object.freeze(entry.attach) })))
 
 const byId = new Map(COMPONENTS.map((entry) => [entry.id, entry]))

@@ -38,6 +38,7 @@ import type {
   ProtectionObject as ModelObject,
   ProtectionRecoveryVerification
 } from '../model.js'
+import { STALE_AFTER_MS } from '../model.js'
 import type { Store } from '../store.js'
 import { nextProtectionAt } from './schedule.js'
 import {
@@ -51,7 +52,7 @@ import {
   timeFromDate
 } from './time.js'
 
-const STALE_AFTER_NANOSECONDS = 2 * 60 * 60 * 1_000_000_000
+const STALE_AFTER_NANOSECONDS = STALE_AFTER_MS * 1_000_000
 const WINDOW_SECONDS: Record<ProtectionWindow, number> = {
   '24h': 24 * 60 * 60,
   '7d': 7 * 24 * 60 * 60,
@@ -111,7 +112,8 @@ export function buildProtectionOverview(
     result.jobs.push(job)
     result.counts[job.status] += 1
     result.coverageGaps.push(...job.coverage.gaps)
-    const executions = store.protectionExecutions(definition.jobId, since, 200)
+    // 总览只用时间线与失败摘要，不读取每次执行的原始证据。
+    const executions = store.protectionExecutions(definition.jobId, since, 200, { rawEvidence: false })
     const total = store.protectionExecutionCount(definition.jobId, since)
     result.totalCount += total
     result.returnedCount += executions.length

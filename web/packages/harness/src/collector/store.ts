@@ -40,6 +40,8 @@ import type {
   Status,
   TargetResult
 } from './model.js'
+import { STALE_AFTER_MS } from './model.js'
+import { formatInstant } from './time.js'
 
 /**
  * 数据库标识与版本。不兼容 NestWatch 旧库（`nest-watch-go-*`），也不附带迁移：
@@ -237,13 +239,6 @@ export interface LatestTargetResult {
 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 const GRAPH_OBSERVATION_TYPES = new Set(['service_observed', 'endpoint_observed', 'relation_observed', 'service_status'])
-
-/** 把时间格式化成 UTC ISO 字符串，与 Go `time.RFC3339Nano` 一致（整秒不带小数）。 */
-function formatTime(value: Date): Timestamp {
-  const iso = value.toISOString()
-  if (iso.endsWith('.000Z')) return `${iso.slice(0, -5)}Z`
-  return iso.replace(/0+Z$/, 'Z')
-}
 
 /** 解析 RFC3339 时间戳；格式不符或无法解析时报错（对应 Go `parseTime`）。 */
 function parseDate(value: string): Date {
@@ -634,7 +629,7 @@ export class Store {
       .prepare(
         `UPDATE runs SET status='failed',error='collector_restarted',finished_at=? WHERE status IN ('queued','running')`
       )
-      .run(formatTime(now))
+      .run(formatInstant(now))
   }
 
   createRun(source: RunSource, request: RunRequest, now: Date, configVersion: string): number {
@@ -645,14 +640,14 @@ export class Store {
       .prepare(
         `INSERT INTO runs(source,requested_module,requested_target,status,queued_at,config_version) VALUES(?,?,?,'queued',?,?)`
       )
-      .run(source, nullableString(request.module), nullableString(request.target), formatTime(now), version)
+      .run(source, nullableString(request.module), nullableString(request.target), formatInstant(now), version)
     return Number(result.lastInsertRowid)
   }
 
   startRun(id: number, now: Date): void {
     const result = this.db
       .prepare(`UPDATE runs SET status='running',started_at=? WHERE id=? AND status='queued'`)
-      .run(formatTime(now), id)
+      .run(formatInstant(now), id)
     if (Number(result.changes) !== 1) {
       throw new Error(`run ${id} 不是 queued 状态`)
     }
@@ -661,7 +656,7 @@ export class Store {
   finishRun(id: number, status: RunStatus, error: string | null, valid: boolean, now: Date): void {
     this.db
       .prepare(`UPDATE runs SET status=?,finished_at=?,error=?,valid=? WHERE id=?`)
-      .run(status, formatTime(now), nullableString(error), boolInt(valid), id)
+      .run(status, formatInstant(now), nullableString(error), boolInt(valid), id)
   }
 
   persistModule(
@@ -693,7 +688,7 @@ export class Store {
           parsed.moduleEnd.status,
           nullableString(parsed.moduleEnd.error),
           exitCode,
-          formatTime(now),
+          formatInstant(now),
           rawOutput,
           boolInt(valid)
         )
@@ -756,12 +751,12 @@ export class Store {
         .prepare(
           `INSERT INTO module_results(run_id,module,status,error,exit_code,observed_at,raw_output,valid) VALUES(?,?,'fail',?,?,?,?,0)`
         )
-        .run(runId, module, code, exitCode, formatTime(now), rawOutput)
+        .run(runId, module, code, exitCode, formatInstant(now), rawOutput)
       for (const target of targets) {
         this.db
           .prepare(`INSERT INTO target_results(run_id,module,target,status,error,observed_at) VALUES(?,?,?,'fail',?,?)`)
-          .run(runId, module, target, code, formatTime(now))
-        upsertTargetError(this.db, runId, module, target, formatTime(now))
+          .run(runId, module, target, code, formatInstant(now))
+        upsertTargetError(this.db, runId, module, target, formatInstant(now))
       }
     })
   }
@@ -790,7 +785,7 @@ FROM (
       let condition: GraphObservation['condition'] = status === '' ? 'unknown' : 'ok'
       try {
         const parsed = parseDate(observedAt)
-        if (now.getTime() - parsed.getTime() > 2 * 60 * 60 * 1000) condition = 'stale'
+        if (now.getTime() - parsed.getTime() > STALE_AFTER_MS) condition = 'stale'
       } catch {
         // 与 Go 一致：时间解析失败时保留 unknown/ok，不报错。
       }
@@ -844,7 +839,7 @@ FROM (
   hasRecentValidResult(since: Date): boolean {
     const row = this.db
       .prepare(`SELECT 1 AS found FROM module_results WHERE valid=1 AND observed_at>=? LIMIT 1`)
-      .get(formatTime(since))
+      .get(formatInstant(since))
     return row != null
   }
 
@@ -856,8 +851,8 @@ FROM (
    */
   applyRetention(now: Date): void {
     withTransaction(this.db, () => {
-      const rawCutoff = formatTime(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000))
-      const historyCutoff = formatTime(new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000))
+      const rawCutoff = formatInstant(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000))
+      const historyCutoff = formatInstant(new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000))
       for (const query of [
         `UPDATE module_results SET raw_output=NULL WHERE observed_at<?`,
         `UPDATE protection_executions SET raw_evidence=NULL WHERE observed_at<?`
@@ -988,16 +983,22 @@ FROM (
     return execution
   }
 
-  protectionExecutions(jobId: string, since: Date, limit: number): ProtectionExecution[] {
+  /** 窗口内的执行列表；`rawEvidence: false` 时不读取原始证据列（总览只用摘要字段）。 */
+  protectionExecutions(
+    jobId: string,
+    since: Date,
+    limit: number,
+    { rawEvidence = true }: { rawEvidence?: boolean } = {}
+  ): ProtectionExecution[] {
     const rows = this.db
       .prepare(
-        `SELECT execution_id,job_id,scheduled_at,started_at,finished_at,next_at,status,condition,duration_seconds,error,run_id,observed_at,evidence_json,raw_evidence FROM protection_executions WHERE job_id=? AND observed_at>=? AND ${PROTECTION_EVENT_TIME}>=? ORDER BY ${PROTECTION_EVENT_TIME} DESC,observed_at DESC,execution_id DESC LIMIT ?`
+        `SELECT execution_id,job_id,scheduled_at,started_at,finished_at,next_at,status,condition,duration_seconds,error,run_id,observed_at,evidence_json,${rawEvidence ? 'raw_evidence' : 'NULL AS raw_evidence'} FROM protection_executions WHERE job_id=? AND observed_at>=? AND ${PROTECTION_EVENT_TIME}>=? ORDER BY ${PROTECTION_EVENT_TIME} DESC,observed_at DESC,execution_id DESC LIMIT ?`
       )
-      .all(jobId, formatTime(since), formatTime(since), limit)
+      .all(jobId, formatInstant(since), formatInstant(since), limit)
     const result = rows.map((row) => scanProtectionExecutionRow(row))
-    for (const execution of result) {
-      execution.items = this.protectionItems(execution.executionId)
-    }
+    if (result.length === 0) return result
+    const items = this.protectionItemsFor(result.map((execution) => execution.executionId))
+    for (const execution of result) execution.items = items.get(execution.executionId) ?? []
     return result
   }
 
@@ -1022,7 +1023,7 @@ FROM (
       .prepare(
         `SELECT verification_id,job_id,object_id,status,condition,verified_at,method,evidence_json,error,observed_at FROM recovery_verifications WHERE (? IS NULL OR job_id=?) AND observed_at>=? ORDER BY COALESCE(verified_at,observed_at) DESC,observed_at DESC,verification_id DESC LIMIT ?`
       )
-      .all(nullableString(jobId), nullableString(jobId), formatTime(since), limit)
+      .all(nullableString(jobId), nullableString(jobId), formatInstant(since), limit)
     return rows.map((row) => ({
       verificationId: rowString(row, 'verification_id'),
       jobId: rowString(row, 'job_id'),
@@ -1060,7 +1061,7 @@ FROM (
   protectionExecutionCount(jobId: string, since: Date): number {
     const row = this.db
       .prepare(`SELECT count(*) AS count FROM protection_executions WHERE job_id=? AND observed_at>=? AND ${PROTECTION_EVENT_TIME}>=?`)
-      .get(jobId, formatTime(since), formatTime(since))
+      .get(jobId, formatInstant(since), formatInstant(since))
     return rowNumberFrom(row, 'count')
   }
 
@@ -1106,7 +1107,8 @@ FROM (
   latestTarget(module: string, target: string): LatestTargetResult | null {
     const row = this.db
       .prepare(
-        `SELECT tr.run_id,tr.module,tr.target,tr.status,tr.error,tr.observed_at,mr.raw_output FROM target_results tr JOIN module_results mr ON mr.run_id=tr.run_id AND mr.module=tr.module WHERE tr.module=? AND tr.target=? ORDER BY rtrim(tr.observed_at,'Z') DESC,tr.run_id DESC LIMIT 1`
+        // 先定位最新一行再 JOIN，避免排序时搬运每行历史的 raw_output。
+        `WITH latest AS (SELECT run_id,module,target,status,error,observed_at FROM target_results WHERE module=? AND target=? ORDER BY rtrim(observed_at,'Z') DESC,run_id DESC LIMIT 1) SELECT l.run_id,l.module,l.target,l.status,l.error,l.observed_at,mr.raw_output FROM latest l JOIN module_results mr ON mr.run_id=l.run_id AND mr.module=l.module`
       )
       .get(module, target)
     if (row == null) return null
@@ -1132,7 +1134,7 @@ FROM (
       .prepare(
         `SELECT run_id,module,target,status,error,observed_at FROM target_results WHERE module=? AND target=? AND rtrim(observed_at,'Z')<=rtrim(?,'Z') ORDER BY rtrim(observed_at,'Z') DESC,run_id DESC LIMIT 1`
       )
-      .get(module, target, formatTime(at))
+      .get(module, target, formatInstant(at))
     if (row == null) return null
     return {
       runId: rowNumber(row, 'run_id'),
@@ -1180,7 +1182,7 @@ FROM (
       .prepare(
         `SELECT ${ANOMALY_COLUMNS} FROM anomaly_occurrences WHERE opened_at<=? AND (closed_at IS NULL OR closed_at>?) ORDER BY CASE last_status WHEN 'fail' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END DESC,opened_at`
       )
-      .all(formatTime(at), formatTime(at))
+      .all(formatInstant(at), formatInstant(at))
     return rows.map((row) => scanAnomaly(row))
   }
 
@@ -1201,7 +1203,7 @@ FROM (
       .prepare(
         `UPDATE anomaly_occurrences SET acknowledged_at=?,ack_expires_at=?,ack_note=? WHERE id=? AND closed_at IS NULL`
       )
-      .run(formatTime(now), expiresAt == null ? null : formatTime(expiresAt), nullableString(note), id)
+      .run(formatInstant(now), expiresAt == null ? null : formatInstant(expiresAt), nullableString(note), id)
     return Number(result.changes) === 1
   }
 
@@ -1230,8 +1232,8 @@ FROM (
       nullableString(module),
       nullableString(target),
       nullableString(target),
-      formatTime(since),
-      formatTime(end),
+      formatInstant(since),
+      formatInstant(end),
       limit
     ]
     // 别名 `check_status` 是 node:sqlite 按列名返回对象的必要改动；语义与 Go 一致。
@@ -1308,8 +1310,8 @@ FROM (
       nullableString(module),
       nullableString(target),
       nullableString(target),
-      formatTime(since),
-      formatTime(end)
+      formatInstant(since),
+      formatInstant(end)
     ]
     // 别名 bucket_start/count/ok/warn/fail/check_id/check_status 是 node:sqlite 按列名
     // 返回对象的必要改动；语义与 Go 一致。
@@ -1343,7 +1345,7 @@ FROM (
       const sampleModule = rowString(row, 'module')
       const sampleTarget = rowString(row, 'target')
       return {
-        start: formatTime(new Date(start * 1000)),
+        start: formatInstant(new Date(start * 1000)),
         count: rowNumber(row, 'count'),
         statusCounts: {
           ok: rowNumber(row, 'ok'),
@@ -1367,24 +1369,40 @@ FROM (
   }
 
   private protectionItems(executionId: string): ProtectionItem[] {
+    return this.protectionItemsFor([executionId]).get(executionId) ?? []
+  }
+
+  /** 一次查询取回多次执行的对象结果，按执行 id 分组，组内顺序与单次查询相同。 */
+  private protectionItemsFor(executionIds: string[]): Map<string, ProtectionItem[]> {
     const rows = this.db
       .prepare(
-        `SELECT object_id,object_type,name,status,started_at,finished_at,duration_seconds,error,run_id,observed_at,evidence_json FROM protection_items WHERE execution_id=? ORDER BY object_type,object_id`
+        `SELECT execution_id,object_id,object_type,name,status,started_at,finished_at,duration_seconds,error,run_id,observed_at,evidence_json FROM protection_items WHERE execution_id IN (SELECT value FROM json_each(?)) ORDER BY execution_id,object_type,object_id`
       )
-      .all(executionId)
-    return rows.map((row) => ({
-      objectId: rowString(row, 'object_id'),
-      objectType: rowString(row, 'object_type'),
-      name: rowString(row, 'name'),
-      status: rowString(row, 'status') as ProtectionItem['status'],
-      startedAt: rowNullableTime(row, 'started_at'),
-      finishedAt: rowNullableTime(row, 'finished_at'),
-      durationSeconds: rowNullableNumber(row, 'duration_seconds'),
-      error: rowNullableString(row, 'error'),
-      runId: rowNullableString(row, 'run_id'),
-      observedAt: rowTime(row, 'observed_at'),
-      evidence: unmarshalEvidence(rowNullableString(row, 'evidence_json'))
-    }))
+      .all(JSON.stringify(executionIds))
+    const result = new Map<string, ProtectionItem[]>()
+    for (const row of rows) {
+      const executionId = rowString(row, 'execution_id')
+      let items = result.get(executionId)
+      if (items === undefined) result.set(executionId, (items = []))
+      items.push(scanProtectionItemRow(row))
+    }
+    return result
+  }
+}
+
+function scanProtectionItemRow(row: Row): ProtectionItem {
+  return {
+    objectId: rowString(row, 'object_id'),
+    objectType: rowString(row, 'object_type'),
+    name: rowString(row, 'name'),
+    status: rowString(row, 'status') as ProtectionItem['status'],
+    startedAt: rowNullableTime(row, 'started_at'),
+    finishedAt: rowNullableTime(row, 'finished_at'),
+    durationSeconds: rowNullableNumber(row, 'duration_seconds'),
+    error: rowNullableString(row, 'error'),
+    runId: rowNullableString(row, 'run_id'),
+    observedAt: rowTime(row, 'observed_at'),
+    evidence: unmarshalEvidence(rowNullableString(row, 'evidence_json'))
   }
 }
 

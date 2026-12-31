@@ -4,7 +4,7 @@ import { IconArrowLeft, IconChevronRight, IconDatabase, IconRefresh, IconTempera
 import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
 import { formatCapacity, workloadTiles, workloadSectionTitle } from '../storage-tiles.js'
 import { diskKey, storageTemperatureHistory, temperaturePlot } from '../storage-history.js'
-import { formatTime, statusColor } from '../utils.js'
+import { formatTime, statusColor, formatShortTime } from '../utils.js'
 
 const DURATIONS = [
   { label: '7 天', value: 'week' },
@@ -12,7 +12,6 @@ const DURATIONS = [
   { label: '1 年', value: 'year' },
   { label: '全部', value: 'forever' }
 ]
-const shortDate = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 
 function diskState(disk, generatedAt) {
   if (disk.deviceStatus !== 0) return 'fail'
@@ -33,7 +32,7 @@ function TemperatureChart({ points, smartCount = 0 }) {
   if (!plot) return <Empty title="温度历史不足">至少需要两个不同时刻的温度采样。</Empty>
   const { min, max, path, historyPath, samples } = plot
   const current = samples[index] ?? samples.at(-1)
-  const axisDate = historyPath ? date => new Date(date).toLocaleDateString('zh-CN') : date => shortDate.format(new Date(date))
+  const axisDate = historyPath ? date => new Date(date).toLocaleDateString('zh-CN') : date => formatShortTime(date, '')
   const inspect = (event) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - rect.left) / rect.width * 100
@@ -183,7 +182,7 @@ export function StoragePage({ storage, loading, error, duration, onDuration, onR
               <strong className="nw-disk-capacity">{formatCapacity(disk.capacity)}</strong>
               <strong className={Number.isFinite(disk.temp) && disk.temp >= 60 ? 'is-hot' : ''}>{Number.isFinite(disk.temp) ? `${disk.temp}°C` : '—'}</strong>
               <strong className="nw-disk-life">{Number.isFinite(disk.percentageUsed) ? `${disk.percentageUsed}%` : '—'}</strong>
-              <span className="nw-disk-collected" title={formatTime(disk.collectedAt)}>{Number.isFinite(Date.parse(disk.collectedAt)) ? shortDate.format(new Date(disk.collectedAt)) : '无采集'}</span>
+              <span className="nw-disk-collected" title={formatTime(disk.collectedAt)}>{formatShortTime(disk.collectedAt, '无采集')}</span>
               <IconChevronRight size={15} aria-hidden="true" />
             </UnstyledButton>
           })}

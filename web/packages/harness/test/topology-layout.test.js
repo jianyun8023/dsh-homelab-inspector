@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   inventoryToFlowModel,
+  topologyStatusKey,
   resolveCollisions,
   topologyConnections,
   localNeighbors,
@@ -184,6 +185,21 @@ test('清单只提供模块图标，缺失观测仍是未知，旧图不能盖�
     assert.equal(result.stale, true)
     assert.equal(result.updatedAt, current.nodes[0].updatedAt)
   }
+})
+
+test('拓扑状态 key 只随模型读取的节点字段变化，轮询换新对象不重建模型', () => {
+  const overview = (nodes, generatedAt = '2026-08-24T13:00:00Z') => ({ generatedAt, nodes, anomalies: [{ id: Math.random() }] })
+  const base = [{ id: 'ap', status: 'ok', updatedAt: '2026-08-24T12:00:00Z', modules: ['tplink'] }]
+  assert.equal(topologyStatusKey(overview(base)), topologyStatusKey(overview(structuredClone(base))))
+  assert.notEqual(topologyStatusKey(overview(base)), topologyStatusKey(overview([{ ...base[0], status: 'warn' }])))
+  assert.notEqual(topologyStatusKey(overview(base)), topologyStatusKey(overview([{ ...base[0], stale: true }])))
+  assert.notEqual(topologyStatusKey(overview(base)), topologyStatusKey(overview([{ ...base[0], updatedAt: '2026-08-24T12:05:00Z' }])))
+  // modules 缺失时模型回退到 inventory 推导的模块，必须与空数组区分。
+  assert.notEqual(topologyStatusKey(overview([{ ...base[0], modules: undefined }])), topologyStatusKey(overview([{ ...base[0], modules: [] }])))
+  // 与模型使用同一个状态来源：较新的概览优先于旧图。
+  const graph = { generatedAt: '2026-08-24T12:00:00Z', nodes: [{ id: 'ap', status: 'fail' }] }
+  assert.equal(topologyStatusKey(overview(base), graph), topologyStatusKey(overview(base)))
+  assert.equal(topologyStatusKey(overview(base, '2026-08-24T11:00:00Z'), graph), topologyStatusKey(graph))
 })
 
 test('设备连接保留方向、并行链路及虚拟设备归属，不把间接依赖算作直连', () => {

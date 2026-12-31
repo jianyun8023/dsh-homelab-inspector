@@ -22,14 +22,15 @@
  *   校验派生目标清单；派生漂移会让本次加载失败并进入 degraded/LKG。
  */
 
-import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { stringify } from 'yaml'
 import type { ConfigMetadata, Inventory } from '../types.js'
-import { canonicalInventory, loadInventory, parseInventoryText, validateSnapshot, withInspectionBindings, type LoadedInventory } from './inventory.js'
+import { canonicalInventory, digestFor, loadInventory, parseInventoryText, validateSnapshot, withInspectionBindings, type LoadedInventory } from './inventory.js'
 import { buildPlan, checkPlan } from './inventorygen.js'
 import type { ConfigAuditEvent, ConfigSnapshotRecord } from './model.js'
 import type { Store } from './store.js'
+import { formatInstant } from './time.js'
+import { isPlainObject } from './util.js'
 
 /** 快照状态，对应 Go `StateActive` / `StateDegraded`。 */
 export const STATE_ACTIVE = 'active'
@@ -256,9 +257,9 @@ export class SnapshotManager {
     checkPlan(this.repoRoot, buildPlan(this.repoRoot))
     // 与 Go 一致：canonical 再严格解码一次，快照内部持有独立的不可变副本。
     const inventory = decodeCanonicalInventory(loaded.canonical)
-    const { digest, version } = versionFor(inventory.schemaVersion, loaded.canonical)
+    const { digest, version } = loaded
     const now = this.clock()
-    const loadedAt = formatTime(now)
+    const loadedAt = formatInstant(now)
     return {
       metadata: {
         version,
@@ -306,7 +307,7 @@ export class SnapshotManager {
   /** 发布候选快照：retired 旧版本、写 config_snapshots 与审计事件，再切换内存状态。 */
   private publish(old: SnapshotState | null, candidate: SnapshotState, eventName: string, result: string): void {
     const now = this.clock()
-    const publishedAt = formatTime(now)
+    const publishedAt = formatInstant(now)
     const metadata: ConfigMetadata = { ...candidate.metadata, state: STATE_ACTIVE, error: null }
     const record: ConfigSnapshotRecord = {
       version: metadata.version,
@@ -344,7 +345,7 @@ export class SnapshotManager {
     const decoded = decodeCanonicalInventory(record.inventoryJson)
     const inventory = validateSnapshot(this.repoRoot, decoded)
     const canonical = canonicalInventory(inventory)
-    const { digest, version } = versionFor(inventory.schemaVersion, canonical)
+    const { digest, version } = digestFor(inventory.schemaVersion, canonical)
     if (
       digest !== record.digest ||
       version !== record.version ||
@@ -518,10 +519,6 @@ const INVENTORY_SHAPE: Shape = {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /**
  * 严格解码持久化的 canonical inventory JSON：
  * - 未知字段直接拒绝（Go `Decoder.DisallowUnknownFields`）；
@@ -596,19 +593,6 @@ function emptyInventory(): Inventory {
   return { schemaVersion: 0, sites: [], nodes: [], edges: [], checks: [] }
 }
 
-/** 把时间格式化成 UTC ISO 字符串，与 Go `time.RFC3339Nano` 一致（整秒不带小数）。 */
-function formatTime(value: Date): string {
-  const iso = value.toISOString()
-  if (iso.endsWith('.000Z')) return `${iso.slice(0, -5)}Z`
-  return iso.replace(/0+Z$/, 'Z')
-}
-
-/** 摘要与版本，对应 Go `versionFor`：`sha256:<hex>` / `inventory-v<schema>-sha256-<hex>`。 */
-function versionFor(schemaVersion: number, canonical: string): { digest: string; version: string } {
-  const hex = createHash('sha256').update(canonical, 'utf8').digest('hex')
-  return { digest: `sha256:${hex}`, version: `inventory-v${schemaVersion}-sha256-${hex}` }
-}
-
 /** 构造审计事件，对应 Go `configEvent`：digest/schemaVersion/revision 来自快照本身。 */
 function configEvent(
   name: string,
@@ -622,7 +606,7 @@ function configEvent(
 ): ConfigAuditEvent {
   return {
     event: name,
-    occurredAt: formatTime(occurredAt),
+    occurredAt: formatInstant(occurredAt),
     oldVersion,
     newVersion,
     digest: metadata.digest,

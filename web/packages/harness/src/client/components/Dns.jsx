@@ -4,7 +4,7 @@ import { IconArrowRight, IconChevronRight } from '@tabler/icons-react'
 import { DeviceIcon } from './DeviceIcon.jsx'
 import { Empty, InlineError, NoProjection, WorkspaceHead } from './shared.jsx'
 import { formatTime, statusColor } from '../utils.js'
-import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
+import { DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
 
 function nodeOf(overview, id) {
   return (overview?.nodes || []).find((node) => node.id === id)
@@ -12,7 +12,7 @@ function nodeOf(overview, id) {
 
 function NodeStatus({ node }) {
   if (!node) return <Badge size="xs" color="gray" variant="outline">不在投影中</Badge>
-  return <Badge className={node.stale ? undefined : `nw-check-status status-${node.status}`} size="xs" color={statusColor(node.status)} variant="light">{DEVICE_STATUS[node.status] || '未知'}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
+  return <Badge className={node.stale ? undefined : `nw-check-status status-${node.status}`} size="xs" color={statusColor(node.status)} variant="light">{statusLabel(node.status)}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
 }
 
 function CheckRow({ label, check }) {

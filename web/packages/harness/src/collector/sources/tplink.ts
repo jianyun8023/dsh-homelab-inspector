@@ -13,7 +13,9 @@
  *   MAC/IP/Hostname 排序）逐条照搬 Go；未知响应字段忽略，不做额外推断。
  * - 错误消息只包含固定描述，绝不带出密码、nonce、stok 或 Cookie。
  */
+
 import { createHash } from 'node:crypto'
+import { isPlainObject, messageOf } from '../util.js'
 
 /** 默认整体超时，对应 Go `defaultTimeout`。 */
 export const DEFAULT_TIMEOUT_MS = 10_000
@@ -186,14 +188,6 @@ const GUEST_SAFE_KEYS = [
   'duration',
   'accright'
 ]
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** Go `url.PathUnescape`：非法转义时保留原值，`+` 不当空格。 */
 function pathUnescape(value: string): string {

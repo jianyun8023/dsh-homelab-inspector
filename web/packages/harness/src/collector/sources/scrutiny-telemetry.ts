@@ -6,9 +6,9 @@ import type {
   ProtectionStatus
 } from '../model.js'
 import type { ProtectionSource } from './protection.js'
-import { formatInstant, nextAt } from './protection-time.js'
+import { nextAt } from './protection-time.js'
+import { formatInstant } from '../time.js'
 import {
-  messageOf,
   safeRawString,
   attachAggregateError,
   newObservationExecution,
@@ -16,6 +16,7 @@ import {
   observedItem,
   aggregateObservedStatus
 } from './protection-evidence.js'
+import { messageOf } from '../util.js'
 
 // ---------------------------------------------------------------------------
 // Scrutiny 遥测（← scrutiny.go）
