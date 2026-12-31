@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Alert, Badge, Button, Group, Paper, Textarea } from '@mantine/core'
 import { IconArrowBackUp, IconArrowForwardUp, IconRefresh } from '@tabler/icons-react'
-import { WorkspaceHead } from './shared.jsx'
+import { BackButton, ChoiceGroup, WorkspaceHead } from './shared.jsx'
 import { ConfigWorkspace } from './ConfigWorkspace.jsx'
 import { canSave, validationSummary } from '../config-model.js'
 import { lineChanges, patchDraft, readDraft } from '../config-document.js'
@@ -288,7 +288,7 @@ export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, targe
   return <div className="nw-page nw-config-page" aria-busy={busy}>
     <WorkspaceHead title="巡检配置">
       <Group gap="xs" className="nw-editor-actions">
-        {target?.startsWith('node/') && <Button size="xs" variant="subtle" onClick={onBack}>返回设备</Button>}
+        {target?.startsWith('node/') && <BackButton onClick={onBack}>返回设备</BackButton>}
         {!needsReview && <>
           <Button size="xs" variant="default" disabled={busy || wizardOpen || !undo.current.length}
             leftSection={<IconArrowBackUp size={14} />} onClick={() => { redo.current.push(yamlText); change(undo.current.pop(), false) }}>撤销</Button>
@@ -345,9 +345,11 @@ export function ConfigEditor({ config, demoMode, onAiDraft, onDraftChange, targe
       acknowledged={acknowledged} onToggle={key => setAcknowledged(list => list.includes(key) ? list.filter(v => v !== key) : [...list, key])}
       onBack={() => { setReview(false); setAcknowledged([]) }} onSave={save} />}
     <fieldset className="nw-config-body" hidden={Boolean(needsReview)} disabled={busy}>
-      <div className="nw-config-toolbar" role="group" aria-label="配置编辑模式">
-        <Button size="compact-sm" variant={tab === 'form' ? 'light' : 'subtle'} disabled={!draft} onClick={() => setTab('form')}>表单</Button>
-        <Button size="compact-sm" variant={tab === 'yaml' ? 'light' : 'subtle'} disabled={wizardOpen} onClick={() => setTab('yaml')}>高级 YAML</Button>
+      <div className="nw-config-toolbar">
+        <ChoiceGroup aria-label="配置编辑模式" value={draft ? tab : 'yaml'} onChange={setTab} options={[
+          { value: 'form', label: '表单', disabled: !draft },
+          { value: 'yaml', label: '高级 YAML', disabled: wizardOpen }
+        ]} />
         {!draft && lastParsed.current && <Button size="compact-xs" variant="default" onClick={() => change(lastParsed.current)}>回到上次可解析文本</Button>}
         {dirty && <Button size="compact-xs" variant="subtle" color="red" disabled={wizardOpen} onClick={load}>放弃全部草稿</Button>}
       </div>

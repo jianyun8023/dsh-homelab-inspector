@@ -1,25 +1,25 @@
 import * as React from 'react'
-import { Badge, Button } from '@mantine/core'
+import { Button } from '@mantine/core'
 import { IconArrowRight, IconChevronRight } from '@tabler/icons-react'
 import { DeviceIcon } from './DeviceIcon.jsx'
-import { Empty, InlineError, NoProjection, WorkspaceHead } from './shared.jsx'
-import { formatTime, statusColor } from '../utils.js'
-import { DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
+import { Empty, InlineError, NoProjection, SectionTitle, StatusBadge, WorkspaceHead } from './shared.jsx'
+import { formatTime } from '../utils.js'
+import { freshnessLabel, statusLabel } from '../devices.js'
 
 function nodeOf(overview, id) {
   return (overview?.nodes || []).find((node) => node.id === id)
 }
 
 function NodeStatus({ node }) {
-  if (!node) return <Badge size="xs" color="gray" variant="outline">不在投影中</Badge>
-  return <Badge className={node.stale ? undefined : `nw-check-status status-${node.status}`} size="xs" color={statusColor(node.status)} variant="light">{statusLabel(node.status)}{node.stale && ` · ${freshnessLabel(node)}`}</Badge>
+  if (!node) return <StatusBadge status="unknown">不在投影中</StatusBadge>
+  return <StatusBadge status={node.status}>{statusLabel(node.status)}{node.stale && ` · ${freshnessLabel(node)}`}</StatusBadge>
 }
 
 function CheckRow({ label, check }) {
   return <div className="nw-dns-check-row" data-check-label={label}>
     <span className="nw-dns-check-name">{label}</span>
     {check
-      ? <><Badge className={`nw-check-status status-${check.status}`} size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><code title={check.checkId}>{check.message || '无检查说明'}</code></>
+      ? <><StatusBadge status={check.status} /><code title={check.checkId}>{check.message || '无检查说明'}</code></>
       : <em>未采集</em>}
   </div>
 }
@@ -54,7 +54,7 @@ function DnsNodeCard({ node, entry, module, onSelect }) {
     <footer>
       <small>{result ? `#${result.runId} · ${formatTime(result.observedAt)}` : '暂无巡检记录'}</small>
       <Button size="compact-sm" variant="subtle" rightSection={<IconChevronRight size={14} />}
-        aria-label={`查看 ${node.name} 设备详情`} onClick={() => onSelect(node.id)}>设备详情</Button>
+        data-node-link={node.id} aria-label={`查看 ${node.name} 设备详情`} onClick={() => onSelect(node.id)}>设备详情</Button>
     </footer>
   </article>
 }
@@ -71,7 +71,7 @@ export function DnsPage({ overview, inventory, inventoryError, details, loading,
         {!overview && <NoProjection />}
         {overview && <>
         <section className="nw-dns-section">
-          <div className="nw-section-title"><h3>登记的 DNS 链路</h3><span>来自巡检配置</span></div>
+          <SectionTitle title="登记的 DNS 链路">来自巡检配置</SectionTitle>
           {!links.length
             ? <Empty title="没有登记的 DNS 链路">inventory.edges 中没有 kind 为 dns 的边；请核对 inventory，不会据此推断实际链路状态。</Empty>
             : <div className="nw-dns-links" data-link-count={links.length}>
@@ -87,7 +87,7 @@ export function DnsPage({ overview, inventory, inventoryError, details, loading,
             </div>}
         </section>
         <section className="nw-dns-section">
-          <div className="nw-section-title"><h3>实际采集对照</h3><span>按最近一次巡检展示，不推断与登记链路一致</span></div>
+          <SectionTitle title="实际采集对照">按最近一次巡检展示，不推断与登记链路一致</SectionTitle>
           {loading
             ? <Empty title="读取实采数据" state="loading">正在从 Collector 获取节点最新检查项。</Empty>
             : <div className="nw-dns-compare" data-dns-compare="true">

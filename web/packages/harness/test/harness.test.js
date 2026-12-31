@@ -167,9 +167,9 @@ test('驾驶舱状态组件提供稳定的可访问性语义', () => {
   assert.match(topologySource, /role="button" tabIndex=\{0\} aria-pressed=\{false\}/)
   assert.match(topologySource, /nodesFocusable=\{false\}/)
   assert.match(topologySource, /setAttribute\('aria-pressed', String\(selected === node.id\)\)/)
-  assert.match(sharedSource, /aria-pressed=\{selected === node.id\}/)
+  assert.match(sharedSource, /aria-pressed=\{selected == null \? undefined : selected === node.id\}/)
   assert.match(storageSource, /aria-pressed=\{selectedKey === key\}/)
-  assert.match(protectionSource, /aria-pressed=\{selected\}/)
+  assert.match(protectionSource, /aria-label="保护任务详情"/)
   assert.match(dnsSource, /role="alert" aria-live="assertive"/)
 })
 

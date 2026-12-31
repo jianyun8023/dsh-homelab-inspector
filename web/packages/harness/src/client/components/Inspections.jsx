@@ -4,10 +4,10 @@ import {
   IconArrowBackUp, IconChevronRight, IconEyeOff,
   IconExternalLink, IconHistory, IconRefresh, IconX
 } from '@tabler/icons-react'
-import { DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
+import { DEVICE_STATUS, freshnessLabel } from '../devices.js'
 import { checkEvidence, eventList, haCoreUpdateUrl, isRunFinished } from '../inspection.js'
 import { formatDuration, formatTime, moduleLabel } from '../utils.js'
-import { Empty } from './shared.jsx'
+import { ChoiceGroup, Empty, StatusBadge } from './shared.jsx'
 
 const filters = { all: '全部', pending: '待处理', deferred: '暂不处理' }
 const runLabels = { queued: '排队中', running: '执行中', finished: '执行完成', failed: '采集执行失败' }
@@ -97,11 +97,8 @@ export function EventsPanel({ overview, inventory, loading, filter, onFilter, on
   const [expanded, setExpanded] = React.useState(null)
   const { counts, items } = eventList(overview, inventory, filter)
   return <Paper component="section" className="nw-context-panel nw-events-panel" radius="lg">
-    <div role="group" aria-label="按处理状态筛选" className="nw-event-filter">
-      {Object.entries(filters).map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => onFilter(key)}>
-        {label}<span>{loading ? '—' : counts[key]}</span>
-      </button>)}
-    </div>
+    <ChoiceGroup aria-label="按处理状态筛选" variant="tabs" value={filter} onChange={onFilter}
+      options={Object.entries(filters).map(([value, label]) => ({ value, label, count: loading ? '—' : counts[value] }))} />
     {loading ? <Empty title="正在读取异常" state="loading" /> : !counts.all
       ? <Empty title="当前没有未恢复异常">请在设备页核对采集时间和缺失数据。</Empty>
       : !items.length ? <Empty title={`没有${filters[filter]}的异常`}><button type="button" className="nw-clear" onClick={() => onFilter('all')}>查看全部异常</button></Empty>
@@ -114,14 +111,14 @@ export function EventsPanel({ overview, inventory, loading, filter, onFilter, on
               <UnstyledButton type="button" className="nw-event-main" aria-expanded={open} onClick={() => setExpanded(open ? null : event.id)} aria-label={`查看 ${name} ${event.checkId} 的异常证据`}>
                 <IconChevronRight size={16} aria-hidden="true" />
                 <span className="nw-event-copy">
-                  <strong>{name} <span>{statusLabel(event.lastStatus)}</span>{node?.stale && <span className="nw-event-stale">{freshnessLabel(node)}</span>}</strong>
+                  <strong>{name} <StatusBadge status={event.lastStatus} />{node?.stale && <span className="nw-event-stale">{freshnessLabel(node)}</span>}</strong>
                   <small title={event.checkId}>{updateUrl ? 'HA Core 有可用更新' : service ? '服务' : moduleLabel(event.module)} · <code>{event.checkId}</code></small>
                   <em title={formatTime(event.openedAt)}>持续 {formatDuration(event.openedAt)} · #{event.lastRunId}</em>
                 </span>
               </UnstyledButton>
               <div className="nw-event-actions">
                 <HaCoreUpdateLink href={updateUrl} name={name} />
-                {node && <Button className="nw-event-link" size="compact-sm" variant="subtle" onClick={() => onSelect(node.id, event)}>设备详情</Button>}
+                {node && <Button className="nw-event-link" data-node-link={event.id} size="compact-sm" variant="subtle" onClick={() => onSelect(node.id, event)}>设备详情</Button>}
                 <Button variant="default" size="compact-sm" disabled={runActive || !bound} aria-label={`复查 ${name} 的 ${moduleLabel(event.module)}`}
                   onClick={() => { if (open) setExpanded(null); onRun(event.module, event.target, event) }}
                   leftSection={<IconRefresh size={15} />}>{bound ? '复查模块' : '未绑定'}</Button>

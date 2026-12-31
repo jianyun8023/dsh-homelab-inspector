@@ -1,46 +1,30 @@
 import * as React from 'react'
-import { statusLabel } from '../devices.js'
+import { Alert, UnstyledButton } from '@mantine/core'
 import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Group,
-  Paper,
-  SegmentedControl,
-  ScrollArea,
-  UnstyledButton
-} from '@mantine/core'
-import {
-  IconAlertTriangle,
-  IconCalendarEvent,
-  IconChevronRight,
-  IconCircleCheck,
-  IconCircleDashed,
-  IconClock,
-  IconDatabaseExport,
-  IconEyeCheck,
-  IconFileSearch,
-  IconGitBranch,
-  IconRefresh,
-  IconShieldCheck,
-  IconX
+  IconChevronRight, IconCloud, IconDatabaseExport, IconEyeCheck, IconFileSearch,
+  IconFilter, IconGitBranch, IconHistory, IconList
 } from '@tabler/icons-react'
-import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
-import { formatTime, statusColor } from '../utils.js'
+import {
+  ChoiceGroup, DetailSection, Empty, InlineError, RangeControls, SearchField,
+  SectionTitle, StatusBadge, StatusFilters, WorkspaceHead
+} from './shared.jsx'
+import { statusLabel } from '../devices.js'
+import { CATEGORY_LABELS, EVIDENCE_LABELS, PROTECTION_FILTERS, protectionAttention, protectionList, protectionPoint, timelineRows, timelineTime } from '../protection.js'
+import { formatShortTime, formatTime } from '../utils.js'
 
+const WINDOWS = [{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }]
+const VIEWS = [{ value: 'tasks', label: '任务列表', icon: IconList }, { value: 'timeline', label: '时间轴', icon: IconHistory }]
+const CATEGORY_ICONS = { backup: IconDatabaseExport, sync: IconGitBranch, telemetry: IconEyeCheck }
+const RECORD_TITLES = { state: '最近观测', artifact: '最近副本', execution: '最近一次执行' }
 const CONDITION_LABELS = { on_time: '按时', observed: '已观测', late: '延迟', partial: '部分对象', failed: '失败', missed: '漏跑 / 超 RPO', stale: '过期', unknown: '证据不足', never_verified: '从未验证' }
-const CATEGORY_LABELS = { backup: '备份', sync: '同步', telemetry: '观测' }
-// 证据等级只说明来源能证明什么，不代表状态好坏。
-const EVIDENCE_LABELS = { state: '仅状态', artifact: '副本', execution: '执行结果' }
 const EVIDENCE_HINTS = {
   state: '来源只给当前状态，没有逐次结果',
   artifact: '看得到副本文件或快照，未核对执行过程',
   execution: '来源报告了执行结果'
 }
 const REASONS = {
-  current: '在保护时限内',
-  awaiting_result: '本次尚未出结果，按上次成功判断',
+  current: '观测有效',
+  awaiting_result: '本次尚无结果，沿用上次恢复点',
   latest_failed: '最近一次失败',
   latest_warn: '最近一次需要关注',
   no_evidence: '暂无执行记录',
@@ -53,41 +37,23 @@ const REASONS = {
   observation_stale: '超过 2 小时没有新观测',
   coverage_gap: '登记范围存在覆盖缺口'
 }
-// 这些原因附带来源给出的具体说明。
-const DETAILED_REASONS = new Set(['latest_failed', 'latest_warn', 'no_result', 'no_completion_time', 'source_error'])
+
+const AUDIT_LABELS = {
+  'observed protection execution': '采集任务记录',
+  'observed object result': '采集对象结果',
+  'recorded recovery verification': '登记恢复验证'
+}
 
 function reasonOf(job) {
-  const label = REASONS[job.reason] || job.reason
-  return job.detail && DETAILED_REASONS.has(job.reason) ? `${label}：${job.detail}` : label
+  if (job.reason === 'latest_warn' && job.stale) return '最近一次需要关注 · 请核对时效'
+  if (job.reason === 'current' && job.evidenceLevel !== 'state' && job.rpoSeconds) return '在保护时限内'
+  return REASONS[job.reason] || job.reason
 }
 
-function backupTime(execution) {
-  const artifact = execution?.evidence?.[0]?.artifactAt
-  return artifact ? '副本 ' + formatTime(artifact) : formatTime(execution?.finishedAt, '无完成时间')
-}
-
-/** 列表中的时间：状态快照来源显示观测时间，其它来源显示上一个恢复点。 */
-function protectedTime(job) {
-  if (job.evidenceLevel === 'state') return job.latest ? '观测 ' + formatTime(job.latest.observedAt) : '无观测'
-  return job.lastSuccess ? backupTime(job.lastSuccess) : backupTime(job.latest)
-}
-
-/** 最近一次尝试与上一个恢复点不同（运行中或失败）时单独说明。 */
-function latestAttempt(job) {
-  const { latest, lastSuccess } = job
-  if (!latest || !lastSuccess || latest.executionId === lastSuccess.executionId) return null
-  return `最近一次 ${statusLabel(latest.status)}${latest.error ? ' · ' + latest.error : ''}`
-}
-
-function EvidenceBadge({ level }) {
-  if (!level) return null
-  return <Badge className="nw-protection-evidence-badge" color="gray" variant="outline" size="xs" title={EVIDENCE_HINTS[level]}>{EVIDENCE_LABELS[level] || level}</Badge>
-}
-
-const CATEGORY_ICONS = { backup: IconDatabaseExport, sync: IconGitBranch, telemetry: IconEyeCheck }
-
-function conditionLabel(condition) {
-  return CONDITION_LABELS[condition] || condition || '未知条件'
+function gapReason(reason) {
+  if (reason === 'registered exclusion') return '登记排除项'
+  if (reason === 'object result is missing') return '缺少对象结果'
+  return reason
 }
 
 function formatRpo(seconds) {
@@ -103,137 +69,288 @@ function formatRetention(retention) {
   return values.length ? values.map(([label, value]) => `${label} ${value}`).join(' · ') : '未返回保留数量'
 }
 
-function formatObjectResult(execution) {
-  if (!execution) return '无执行证据'
-  const items = execution.items || []
-  const success = items.filter((item) => item.status === 'ok').length
-  if (execution.evidence?.[0]?.artifactAt) return `${success}/${items.length} 项有副本`
-  return items.length ? `${success}/${items.length} 对象成功` : '无对象结果'
+function formatObjectResult({ items }, level) {
+  if (!items.length) return '无对象结果'
+  const count = items.filter(item => item.status === 'ok').length
+  const result = level === 'artifact' ? '项有副本' : level === 'state' ? '项状态正常' : '对象成功'
+  return `${count}/${items.length} ${result}`
 }
 
-function formatEvidence(execution) {
-  if (!execution) return '无证据'
-  const evidence = execution.evidence || []
-  const observed = execution.observedAt ? formatTime(execution.observedAt) : '时间未知'
-  return `${evidence.length} 条证据 · 观测 ${observed}`
+function RecordTime({ record }) {
+  const artifact = record.evidence?.[0]?.artifactAt
+  if (artifact) return <time>副本 {formatTime(artifact)}</time>
+  if (record.finishedAt) return <time>{formatTime(record.finishedAt)}</time>
+  return <time>观测 {formatTime(record.observedAt)}</time>
 }
 
-function ProtectionMetric({ label, value, hint, tone = 'neutral' }) {
-  return <div className={`nw-protection-metric tone-${tone}`} data-metric={label}><span className="nw-metric-label">{label}</span><strong>{value}</strong>{hint && <small>{hint}</small>}</div>
-}
-
-function StatusBadge({ status, condition, stale = false }) {
-  const expired = stale && status !== 'fail'
-  const label = expired ? '过期' : statusLabel(status)
-  const reason = condition && status !== 'ok' && conditionLabel(condition)
-  return <Badge color={statusColor(status, expired)} variant="light" leftSection={status === 'unknown' ? <IconCircleDashed size={11} /> : undefined}>
-    {label}{reason && reason !== label ? ` · ${reason}` : ''}
-  </Badge>
-}
-
-function EvidenceSummary({ execution }) {
-  if (!execution) return <span className="nw-protection-unknown-line"><IconCircleDashed size={13} />没有执行证据，状态保持 unknown</span>
-  const primary = execution.evidence?.[0]
-  return <span className="nw-protection-evidence-line"><IconFileSearch size={13} />{formatEvidence(execution)}{primary?.summary ? ` · ${primary.summary}` : ''}</span>
-}
-
-function ServiceRow({ job, selected, onSelect }) {
-  const CategoryIcon = CATEGORY_ICONS[job.category] || IconShieldCheck
-  const latest = job.latest
-  const gapCount = job.coverage?.gaps?.length || 0
-  const summary = latestAttempt(job) || (job.lastSuccess ?? latest)?.evidence?.[0]?.summary
-  return <UnstyledButton type="button" className={`nw-protection-service-row status-${job.status}${selected ? ' is-selected' : ''}`} onClick={() => onSelect(job.jobId)} aria-pressed={selected} aria-label={`${job.name} 详情，${statusLabel(job.status)}${selected ? '，已选中' : ''}`}>
-    <div className="nw-protection-service-name"><CategoryIcon className="nw-row-glyph" size={18} stroke={1.7} aria-hidden="true" /><span><strong>{job.name}</strong><small>{job.source} → {job.target}</small></span></div>
-    <div className="nw-protection-service-status"><Group gap={6}><StatusBadge status={job.status} condition={job.condition} stale={job.stale} /><EvidenceBadge level={job.evidenceLevel} /></Group><small title={reasonOf(job)}>{reasonOf(job)}</small></div>
-    <div className="nw-protection-service-last"><strong>{protectedTime(job)}</strong><span title={summary}>{summary || formatObjectResult(latest)}</span></div>
-    <div className="nw-protection-service-plan"><strong>{job.schedule || '计划未知'}</strong><span>下一次 {job.nextAt ? formatTime(job.nextAt) : '未计算'}</span><small>{formatRpo(job.rpoSeconds)}</small></div>
-    <div className="nw-protection-service-coverage"><strong>{job.coverage?.includedCount ? `${job.coverage.coveredCount}/${job.coverage.includedCount}` : job.coverage?.status === 'complete' ? '已观测' : '—'}</strong><span>{gapCount ? `${gapCount} 个覆盖缺口` : '无登记缺口'}</span><IconChevronRight size={16} /></div>
+function TaskRow({ job, open }) {
+  const Icon = CATEGORY_ICONS[job.category]
+  const point = protectionPoint(job)
+  const { coveredCount, includedCount, excludedCount, missingCount } = job.coverage
+  return <UnstyledButton type="button" className={`nw-protection-service-row status-${job.status}`}
+    onClick={event => open(event, job.jobId)} aria-label={`${job.name} 详情，${statusLabel(job.status)}，${reasonOf(job)}`}>
+    <span className="nw-task-name">
+      <Icon size={18} stroke={1.8} aria-hidden="true" />
+      <strong>{job.name}</strong><small>{job.source} → {job.target}</small>
+    </span>
+    <StatusBadge status={job.status} />
+    <small className="nw-task-reason" title={job.detail || undefined}>{reasonOf(job)}</small>
+    <span className="nw-task-point">
+      <strong title={point?.at && formatTime(point.at)}>{point?.at ? `${point.label} ${formatShortTime(point.at)}` : job.evidenceLevel === 'state' ? '暂无观测' : '暂无恢复点'}</strong>
+      <small title={EVIDENCE_HINTS[job.evidenceLevel]}>{EVIDENCE_LABELS[job.evidenceLevel]}</small>
+    </span>
+    <span className="nw-task-plan"><strong>{job.schedule || '计划未知'}</strong>
+      <small title={job.nextAt && formatTime(job.nextAt)}>{job.nextAt && `下次 ${formatShortTime(job.nextAt)} · `}{formatRpo(job.rpoSeconds)}</small>
+    </span>
+    <span className="nw-task-coverage">
+      <strong>{includedCount ? `${coveredCount}/${includedCount}` : '未登记对象'}</strong>
+      {Boolean(excludedCount || missingCount) && <small>{[missingCount && `缺失 ${missingCount}`, excludedCount && `排除 ${excludedCount}`].filter(Boolean).join(' · ')}</small>}
+    </span>
+    <IconChevronRight size={16} className="nw-list-arrow" aria-hidden="true" />
   </UnstyledButton>
 }
 
-function Timeline({ entries = [], window }) {
-  const time = entry => Date.parse(entry.artifactAt || entry.startedAt || entry.finishedAt || entry.observedAt)
-  const sorted = [...entries].sort((left, right) => time(right) - time(left))
-  return <section className="nw-protection-section nw-protection-timeline-section"><header className="nw-protection-section-head"><div><h2>计划与实际时间轴</h2></div><Badge color="gray" variant="light">{window || '24h'} · {sorted.length} 条</Badge></header>
-    {!sorted.length ? <Empty title="时间窗内没有执行记录">没有计划或实际执行证据，不能把空窗口解释为按时完成。</Empty> : <div className="nw-protection-timeline" role="list" aria-label="备份与同步计划实际时间轴"><div className="nw-protection-timeline-labels"><span><IconCalendarEvent size={13} />计划</span><span><IconClock size={13} />实际</span></div>{sorted.map((entry) => <div className="nw-protection-timeline-row" role="listitem" key={`${entry.jobId}-${entry.executionId}`}><div className="nw-protection-timeline-job"><i className={`nw-protection-timeline-dot status-${entry.status}`} /><strong>{entry.jobName}</strong><small>{CATEGORY_LABELS[entry.category] || entry.category}</small></div><div className="nw-protection-timeline-plan"><time>{entry.scheduledAt ? formatTime(entry.scheduledAt) : '事件驱动 / 未计划'}</time></div><div className={`nw-protection-timeline-actual status-${entry.status}`}><time>{formatTime(entry.artifactAt || entry.startedAt || entry.finishedAt || entry.observedAt)}</time><span>{entry.artifactAt ? '副本时间' : entry.finishedAt ? `结束 ${formatTime(entry.finishedAt)}` : '无结束证据'} · {statusLabel(entry.status)}</span></div></div>)}</div>}
+function TaskList({ protection, filter, onFilter, open }) {
+  const { jobs } = protection
+  const { visible, counts, categories } = protectionList(jobs, filter)
+  const issues = filter.status === 'issues'
+  const active = filter.query || filter.category !== 'all' || filter.status !== 'all'
+  const reset = <button type="button" className="nw-clear" onClick={() => onFilter(PROTECTION_FILTERS)}>清除筛选</button>
+  return <>
+    <StatusFilters icon={IconCloud} counts={counts} value={filter.status} onChange={status => onFilter({ ...filter, status })} />
+    <section className="nw-panel nw-protection-services" aria-label="保护任务">
+      <div className="nw-task-filters">
+        <ChoiceGroup aria-label="筛选保护任务" variant="tabs" value={filter.category}
+          options={Object.entries({ all: '全部类型', ...CATEGORY_LABELS }).map(([value, label]) => ({ value, label, count: categories[value] }))}
+          onChange={category => onFilter({ ...filter, category })} />
+        <div className="nw-filters">
+          <SearchField label="搜索保护任务" placeholder="搜索任务、来源或目标" value={filter.query} onChange={query => onFilter({ ...filter, query })} />
+          <button type="button" className="nw-stale" aria-pressed={issues} onClick={() => onFilter({ ...filter, status: issues ? 'all' : 'issues' })}>
+            <IconFilter size={15} aria-hidden="true" />失败或未知 {counts.fail + counts.unknown}
+          </button>
+          {active && visible.length > 0 && reset}
+          <span role="status" className="nw-matches">{visible.length} / {jobs.length} 项</span>
+        </div>
+      </div>
+      {visible.length ? <>
+        <div className="nw-protection-table-head" aria-hidden="true">
+          <span>任务 / 路径</span><span>状态</span><span>恢复点 / 观测</span><span>计划 / 时限</span><span>对象覆盖</span>
+        </div>
+        {visible.map(job => <TaskRow key={job.jobId} job={job} open={open} />)}
+      </> : <Empty title={active ? '没有符合条件的任务' : '尚未登记保护任务'}>{active ? reset : '可在巡检配置中登记备份与同步任务。'}</Empty>}
+    </section>
+    {visible.length > 0 && <AttentionPanels protection={protection} jobs={visible} open={open} />}
+  </>
+}
+
+function Timeline({ entries, open }) {
+  return <section className="nw-panel" aria-label="备份与同步计划实际时间轴">
+    <SectionTitle title="计划与实际时间轴">{entries.length} 条</SectionTitle>
+    {!entries.length ? <Empty title="时间窗内没有执行记录">当前窗口没有执行证据，无法判断任务是否按时完成。</Empty>
+      : timelineRows(entries).map(entry =>
+        <UnstyledButton type="button" className={`nw-protection-timeline-row status-${entry.status}`} key={`${entry.jobId}-${entry.executionId}`}
+          onClick={event => open(event, entry.jobId, entry.executionId)} aria-label={`查看 ${entry.jobName} 任务详情，${statusLabel(entry.status)}，${formatTime(timelineTime(entry))}`}>
+          <strong>{entry.jobName}</strong>
+          <StatusBadge status={entry.status} />
+          <span>计划 <time>{formatTime(entry.scheduledAt, '未提供')}</time></span>
+          <span>{entry.artifactAt ? '副本' : entry.startedAt ? '开始' : entry.finishedAt ? '结束' : '观测'} <time>{formatTime(timelineTime(entry))}</time>
+            {entry.startedAt && !entry.artifactAt && <small>结束 {formatTime(entry.finishedAt, '未提供')}</small>}
+          </span>
+          <IconChevronRight size={16} className="nw-list-arrow" aria-hidden="true" />
+        </UnstyledButton>)}
   </section>
 }
 
-function FailureCard({ failure, onSelect }) {
-  return <UnstyledButton type="button" className="nw-protection-failure" onClick={() => onSelect(failure.jobId)} aria-label={`查看失败任务 ${failure.jobName}`}><div><IconAlertTriangle className="nw-row-glyph" size={17} stroke={1.7} aria-hidden="true" /><span><strong>{failure.jobName}</strong><small>{failure.finishedAt ? formatTime(failure.finishedAt) : '完成时间未知'} · {conditionLabel(failure.condition)}</small></span></div><p>{failure.error || failure.items?.find((item) => item.error)?.error || '执行失败，未提供错误详情'}</p><IconChevronRight size={16} /></UnstyledButton>
-}
-
-function CoverageGap({ gap, onSelect }) {
-  return <UnstyledButton type="button" className="nw-protection-gap" onClick={() => onSelect(gap.jobId)} aria-label={`查看覆盖缺口 ${gap.name}`}><Badge size="xs" color={statusColor(gap.status)} variant="light">{statusLabel(gap.status)}</Badge><span><strong>{gap.name}</strong><small>{gap.objectType} · {gap.reason}</small></span><IconChevronRight size={15} /></UnstyledButton>
-}
-
-function AuditItem({ event }) {
-  return <div className="nw-protection-audit-item"><i className={`nw-protection-audit-dot status-${event.status}`} /><div><strong>{event.action}</strong><small>{event.actor} · {formatTime(event.at)}</small>{event.objectId && <code>{event.objectId}</code>}{event.evidence?.length ? <span>{event.evidence.length} 条证据</span> : <span>无证据</span>}</div></div>
-}
-
-function ProtectionDetailPanel({ selected, detail, loading, error, onClose }) {
-  const job = detail?.job
-  const latest = job?.latest
-  return <section className="nw-protection-detail-panel nw-protection-detail-body" aria-label="保护任务详情">
-    <header className="nw-protection-detail-head"><div><h2>{job?.name || selected}</h2><span>{job ? `${job.source} → ${job.target}` : '读取保护任务详情'}</span></div><ActionClose onClose={onClose} /></header>
-    {loading && <Empty title="读取保护详情" state="loading">正在从 Collector 获取执行、对象和证据记录。</Empty>}
-    {error && <InlineError className="nw-inline-error">{error}</InlineError>}
-    {job && <div className="nw-protection-detail-content">
-      {detail.truncated && <Alert color="yellow" role="status">执行历史已截断：显示 {detail.returnedCount}/{detail.totalCount} 条，审计时间轴仅覆盖已返回执行。</Alert>}
-      <div className="nw-protection-detail-status"><StatusBadge status={job.status} condition={job.condition} stale={job.stale} /><EvidenceBadge level={job.evidenceLevel} /><strong>{reasonOf(job)}</strong><small>{job.observedAt ? `最近观测 ${formatTime(job.observedAt)}` : '没有观测时间'}{job.lastSuccess && latestAttempt(job) ? ` · 上次成功 ${backupTime(job.lastSuccess)}` : ''}</small></div>
-      <div className="nw-protection-facts"><Paper><small>计划</small><strong>{job.schedule || '未知'}</strong><span>下一次 {job.nextAt ? formatTime(job.nextAt) : '未计算'}</span></Paper><Paper><small>目标 / RPO</small><strong>{job.target}</strong><span>{formatRpo(job.rpoSeconds)}</span></Paper><Paper><small>保留</small><strong>{formatRetention(job.retention)}</strong><span>{job.timezone}</span></Paper><Paper><small>配置证据</small><strong>{formatTime(job.configObservedAt, '未读取来源配置')}</strong><span>{job.configError || (job.configObservedAt ? '已读取来源' : '按本机清单显示')}</span></Paper></div>
-      <section className="nw-protection-detail-section"><div className="nw-protection-detail-title"><h3>{latest?.evidence?.[0]?.artifactAt ? '最近副本' : '最近一次执行'}</h3><Badge color={statusColor(latest?.status || 'unknown')} variant="light">{latest ? conditionLabel(latest.condition) : '无记录'}</Badge></div>{!latest ? <Empty title="无执行证据">不能因为控制器或配置存在就显示备份成功。</Empty> : <><div className="nw-protection-execution-times"><Paper><small>计划时间</small><strong>{latest.scheduledAt ? formatTime(latest.scheduledAt) : '未提供'}</strong></Paper><Paper><small>开始</small><strong>{latest.startedAt ? formatTime(latest.startedAt) : '未提供'}</strong></Paper><Paper><small>{latest.evidence?.[0]?.artifactAt ? '副本时间' : '结束'}</small><strong>{backupTime(latest)}</strong></Paper><Paper><small>对象结果</small><strong>{formatObjectResult(latest)}</strong></Paper></div><EvidenceSummary execution={latest} /><div className="nw-protection-items">{(latest.items || []).map((item) => <div className={`nw-protection-item status-${item.status}`} key={item.objectId}><span className="nw-protection-item-dot" /><span><strong>{item.name}</strong><small>{item.objectType} · {backupTime(item)}</small>{!item.error && item.evidence?.[0]?.summary && <small>{item.evidence[0].summary}</small>}{item.error && <em>{item.error}</em>}<code>{item.evidence?.[0]?.ref || '无对象证据'}</code></span><StatusBadge status={item.status} /></div>)}</div>{latest.rawEvidence && <details className="nw-raw"><summary>原始执行证据</summary><pre>{latest.rawEvidence}</pre></details>}</>}</section>
-      {detail.executions?.length > 0 && <section className="nw-protection-detail-section">
-        <div className="nw-protection-detail-title"><h3>窗口内的执行与副本</h3><span>{detail.executions.length} 条</span></div>
-        <div className="nw-backup-history">{detail.executions.map(row => <div key={row.executionId}>
-          <time>{backupTime(row)}</time><span>{row.error || row.evidence?.[0]?.summary || formatObjectResult(row)}</span>
-          <StatusBadge status={row.status} />
-        </div>)}</div>
-      </section>}
-      <section className="nw-protection-detail-section"><div className="nw-protection-detail-title"><h3>覆盖范围</h3><span>{job.coverage.coveredCount}/{job.coverage.includedCount} 已覆盖 · {job.coverage.excludedCount} 项排除</span></div><div className="nw-protection-coverage-block"><strong>登记对象</strong>{job.coverage.included.length ? job.coverage.included.map((object) => <span key={object.id}><IconCircleCheck size={13} />{object.name}</span>) : <small>来源未声明对象清单；不推断为全部覆盖。</small>}</div><div className="nw-protection-coverage-block is-excluded"><strong>排除与缺口</strong>{job.coverage.excluded.length ? job.coverage.excluded.map((object) => <span key={object.id}><IconAlertTriangle size={13} />{object.name} · {object.reason || '登记排除项'}</span>) : <small>没有登记排除项</small>}</div></section>
-      <section className="nw-protection-detail-section"><div className="nw-protection-detail-title"><h3>恢复验证</h3><StatusBadge status={job.recovery.status} condition={job.recovery.condition} /></div><Alert color="gray" icon={<IconShieldCheck size={16} />}>{job.recovery.condition === 'never_verified' ? 'Never verified：存在备份证据不等于已经验证可恢复。当前没有真实恢复演练记录。' : `${job.recovery.verificationCount} 次恢复验证，最近 ${job.recovery.lastVerifiedAt ? formatTime(job.recovery.lastVerifiedAt) : '时间未知'}`}</Alert></section>
-      <section className="nw-protection-detail-section"><div className="nw-protection-detail-title"><h3>审计时间轴</h3><span>{detail.audit.length} 条事件</span></div>{detail.audit.length ? <div className="nw-protection-audit">{detail.audit.map((event) => <AuditItem event={event} key={event.eventId} />)}</div> : <Empty title="没有审计事件">当前任务尚未留下可钻取的执行事件。</Empty>}</section>
-    </div>}
-  </section>
-}
-
-function ActionClose({ onClose }) {
-  return <Button className="nw-protection-close" variant="subtle" color="gray" onClick={onClose} aria-label="关闭保护任务详情"><IconX size={18} /></Button>
-}
-
-export function ProtectionPage({ filter, onFilter, protection, loading, error, window, onWindow, onRefresh, selected, onSelect, detail, detailLoading, detailError, onCloseDetail }) {
-  if (selected) return <ProtectionDetailPanel selected={selected} detail={detail} loading={detailLoading} error={detailError} onClose={onCloseDetail} />
-  const jobs = protection?.jobs || []
-  const severity = { fail: 0, unknown: 1, warn: 2, ok: 3 }
-  const visible = jobs.filter(job => filter === 'all' || (filter === 'issues' ? ['fail', 'unknown'].includes(job.status) : job.category === filter))
-    .sort((a, b) => severity[a.status] - severity[b.status] || Number(b.category === 'backup') - Number(a.category === 'backup'))
-  const counts = protection?.counts || { ok: 0, warn: 0, fail: 0, unknown: 0 }
-  const backups = jobs.filter(job => job.category === 'backup')
-  const gaps = protection?.coverageGaps || []
-  const failures = protection?.recentFailures || []
-  const included = jobs.reduce((sum, job) => sum + (job.coverage?.includedCount || 0), 0)
-  const covered = jobs.reduce((sum, job) => sum + (job.coverage?.coveredCount || 0), 0)
-  return <div className="nw-page nw-protection-page">
-    <WorkspaceHead title="备份与同步"><Group gap="sm" wrap="nowrap"><SegmentedControl value={window} onChange={onWindow} aria-label="保护时间窗" data={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }]} /><Button variant="default" leftSection={<IconRefresh size={16} />} onClick={onRefresh} loading={loading}>刷新来源</Button></Group></WorkspaceHead>
-    {error && <InlineError className="nw-inline-error" color="yellow">部分保护来源刷新失败：{error}。对应任务已保持 unknown 或原有失败状态。</InlineError>}
-    <div className="nw-protection-metrics">
-      <ProtectionMetric label="备份任务" value={protection ? backups.length : '—'} hint={protection ? `共 ${jobs.length} 项任务` : '等待读取'} />
-      <ProtectionMetric label="正常" value={protection ? counts.ok : '—'} hint="在保护时限内" tone="ok" />
-      <ProtectionMetric label="提醒 / 失败" value={protection ? `${counts.warn} / ${counts.fail}` : '—'} hint="需要人工关注" tone={counts.fail ? 'fail' : 'warn'} />
-      <ProtectionMetric label="未知" value={protection ? counts.unknown : '—'} hint="证据不足" tone="stale" />
-      <ProtectionMetric label="对象覆盖" value={protection ? `${covered}/${included}` : '—'} hint={gaps.length ? `${gaps.length} 个缺口` : '登记范围'} tone={!protection || !included ? 'neutral' : gaps.length ? 'warn' : 'ok'} />
-      <ProtectionMetric label="恢复验证" value={protection?.recovery?.verificationCount || (protection ? '0' : '—')} hint="仅计实际验证" tone="stale" />
-    </div>
-    {!protection && loading ? <Paper className="nw-protection-empty-panel" radius="lg"><Empty title="读取保护投影" state="loading">正在从 Collector 获取保护任务执行证据。</Empty></Paper> : !protection ? <Paper className="nw-protection-empty-panel" radius="lg"><Empty title="保护数据不可用">Collector 没有返回保护投影；不会用控制器 Healthy 或配置存在替代备份成功。</Empty></Paper> : <>
-      <Paper className="nw-protection-services" radius="lg"><header className="nw-protection-panel-head"><div><h2>任务与最近记录</h2></div><SegmentedControl aria-label="筛选保护任务" value={filter} onChange={onFilter} size="xs" data={[
-        { value: 'all', label: `全部 ${jobs.length}` },
-        { value: 'backup', label: `备份 ${backups.length}` },
-        { value: 'sync', label: '同步' }, { value: 'telemetry', label: '观测' },
-        { value: 'issues', label: `失败或未知 ${counts.fail + counts.unknown}` }
-      ]} /></header><div className="nw-protection-table-head"><span>服务</span><span>状态 / 证据</span><span>上次成功 / 副本</span><span>计划 / 下一次</span><span>覆盖</span></div><ScrollArea type="auto" offsetScrollbars><div className="nw-protection-service-list">{!visible.length && <Empty title="此分类暂无任务" />}{visible.map((job) => <ServiceRow key={job.jobId} job={job} selected={selected === job.jobId} onSelect={onSelect} />)}</div></ScrollArea></Paper>
-      {protection?.truncated && <Alert color="yellow" role="status">执行历史已截断：显示 {protection.returnedCount}/{protection.totalCount} 条。请缩小时间窗查看；时间轴与最近失败列表不代表完整历史。</Alert>}
-      <Timeline entries={protection?.timeline || []} window={protection?.window || window} />
-      <div className="nw-protection-lower-grid"><Paper className="nw-protection-section nw-protection-failures"><header className="nw-protection-section-head"><div><h2>最近失败</h2></div><Badge color={failures.length ? 'red' : 'gray'} variant="light">{failures.length}</Badge></header>{failures.length ? <div className="nw-protection-failure-list">{failures.map((failure) => <FailureCard key={failure.executionId} failure={failure} onSelect={onSelect} />)}</div> : <Empty title="时间窗内没有失败记录">仍请检查每个任务的最近完成时间和证据。</Empty>}</Paper><Paper className="nw-protection-section nw-protection-gaps"><header className="nw-protection-section-head"><div><h2>覆盖缺口</h2></div><Badge color={gaps.length ? 'yellow' : 'gray'} variant="light">{gaps.length}</Badge></header>{gaps.length ? <div className="nw-protection-gap-list">{gaps.slice(0, 12).map((gap) => <CoverageGap key={`${gap.jobId}-${gap.objectId}`} gap={gap} onSelect={onSelect} />)}</div> : <Empty title="没有登记缺口">仅表示 inventory 没有登记排除项，不等于未发现所有业务数据。</Empty>}</Paper></div>
-    </>}
+function AttentionPanels({ protection, jobs, open }) {
+  const { recentFailures, coverageGaps, included, covered, recoveryCount } = protectionAttention(protection, jobs)
+  return <div className="nw-attention">
+    <section className="nw-panel">
+      <SectionTitle title="最近失败">{recentFailures.length} 条</SectionTitle>
+      {!recentFailures.length && <Empty title="当前列表未返回失败记录" />}
+      {recentFailures.map(failure => <UnstyledButton type="button" key={`${failure.jobId}-${failure.executionId}`} className="nw-attention-row"
+        onClick={event => open(event, failure.jobId, failure.reason ? undefined : failure.executionId)} aria-label={`查看失败任务 ${failure.jobName}`}>
+        <span><strong>{failure.jobName}</strong> <small>{formatTime(failure.finishedAt, '无完成时间')} · {CONDITION_LABELS[failure.condition]}</small>
+          <span className="nw-error-text">{REASONS[failure.reason] || failure.error || failure.items.find(item => item.error)?.error || '未提供错误详情'}</span>
+        </span>
+        <IconChevronRight size={16} className="nw-list-arrow" aria-hidden="true" />
+      </UnstyledButton>)}
+    </section>
+    <section className="nw-panel">
+      <SectionTitle title="覆盖缺口">{coverageGaps.length} 项</SectionTitle>
+      <div className="nw-coverage-summary">{included ? `登记对象已覆盖 ${covered}/${included}` : '未登记覆盖对象'} · 恢复验证 {recoveryCount} 次</div>
+      {!coverageGaps.length && <Empty title="没有登记缺口">仅统计配置中登记的范围。</Empty>}
+      {coverageGaps.map(gap => <UnstyledButton type="button" className="nw-attention-row" key={`${gap.jobId}-${gap.objectId}`}
+        onClick={event => open(event, gap.jobId)} aria-label={`查看覆盖缺口 ${gap.name}`}>
+        <span><strong>{gap.name}</strong> <StatusBadge status={gap.status} />
+          <small>{gap.jobName} · {gap.objectType} · {gapReason(gap.reason)}</small>
+        </span>
+        <IconChevronRight size={16} className="nw-list-arrow" aria-hidden="true" />
+      </UnstyledButton>)}
+    </section>
   </div>
+}
+
+function ExecutionRecord({ job, record, historical }) {
+  const artifact = record?.evidence[0]?.artifactAt
+  const state = job.evidenceLevel === 'state'
+  return <section className="nw-panel nw-record" data-historical={historical || undefined}>
+    <SectionTitle title={historical ? '所选历史记录' : RECORD_TITLES[job.evidenceLevel]}>
+      {record && <StatusBadge status={record.status}>{CONDITION_LABELS[record.condition]}</StatusBadge>}
+    </SectionTitle>
+    {!record && (historical
+      ? <Empty title="时间窗内未找到所选记录">请核对时间范围或检查历史记录是否被截断。</Empty>
+      : <Empty title="没有来源记录">尚无可核对的执行或观测证据。</Empty>)}
+    {record && <>
+      <dl className="nw-record-times">
+        {job.evidenceLevel === 'execution' && <>
+          <div><dt>计划时间</dt><dd>{formatTime(record.scheduledAt, '未提供')}</dd></div>
+          <div><dt>开始</dt><dd>{formatTime(record.startedAt, '未提供')}</dd></div>
+          <div><dt>结束</dt><dd>{formatTime(record.finishedAt, '未提供')}</dd></div>
+        </>}
+        {job.evidenceLevel === 'artifact' && <div><dt>副本时间</dt><dd>{formatTime(artifact, '未提供')}</dd></div>}
+        {(state || historical) && <div><dt>观测时间</dt><dd>{formatTime(record.observedAt)}</dd></div>}
+        <div><dt>对象结果</dt><dd>{formatObjectResult(record, job.evidenceLevel)}</dd></div>
+      </dl>
+      {record.error && (historical || record.error !== job.detail) && <p className="nw-error-text">{record.error}</p>}
+      <details className="nw-raw">
+        <summary><IconFileSearch size={15} aria-hidden="true" /> {record.evidence.length} 条证据{record.evidence[0]?.summary && ` · ${record.evidence[0].summary}`}</summary>
+        <p>记录 {record.executionId}{record.runId && ` · run ${record.runId}`}</p>
+        {record.evidence.map((proof, index) => <p key={index}>{proof.summary || proof.kind} · <code>{proof.ref}</code></p>)}
+      </details>
+      {record.items.map(item => <details className="nw-object" key={item.objectId}>
+        <summary>
+          <strong>{item.name}</strong><small>{item.error || item.evidence[0]?.summary || item.objectType}</small>
+          <StatusBadge status={item.status} /><IconChevronRight size={15} aria-hidden="true" />
+        </summary>
+        <div>{item.objectType} · <RecordTime record={item} />
+          {item.evidence.length ? item.evidence.map((proof, i) => <code key={i}>{proof.ref}</code>) : <span> · 无对象证据</span>}
+        </div>
+      </details>)}
+      {record.rawEvidence && <details className="nw-raw"><summary>原始执行证据</summary><pre>{record.rawEvidence}</pre></details>}
+    </>}
+  </section>
+}
+
+function Policy({ job }) {
+  const { coverage, recovery } = job
+  return <>
+    <section className="nw-panel">
+      <SectionTitle title="计划与来源">{job.timezone}</SectionTitle>
+      <dl className="nw-policy">
+        <div><dt>计划</dt><dd>{job.schedule || '未知'}</dd></div>
+        <div><dt>下一次</dt><dd>{formatTime(job.nextAt, '未计算')}</dd></div>
+        <div><dt>保护时限</dt><dd>{formatRpo(job.rpoSeconds)}</dd></div>
+        <div><dt>保留策略</dt><dd>{formatRetention(job.retention)}</dd></div>
+        <div><dt>配置来源</dt><dd>{job.provider} · {formatTime(job.configObservedAt, '本机清单')}</dd></div>
+      </dl>
+      {job.configError && job.configError !== job.detail && <p className="nw-error-text">{job.configError}</p>}
+    </section>
+    <section className="nw-panel">
+      <SectionTitle title="覆盖范围">{coverage.includedCount ? `${coverage.coveredCount}/${coverage.includedCount} 已覆盖` : '未登记对象'}</SectionTitle>
+      {coverage.gaps.map(gap => <div className="nw-gap" key={gap.objectId}>
+        <strong>{gap.name}</strong> <StatusBadge status={gap.status} />
+        <small>{gapReason(gap.reason)}</small>
+      </div>)}
+      <details className="nw-raw">
+        <summary>登记对象 {coverage.includedCount} · 排除 {coverage.excludedCount}</summary>
+        {coverage.included.map(object => <p key={object.id}>{object.name}</p>)}
+        {coverage.excluded.map(object => <p key={object.id}>排除 · {object.name} · {object.reason || '登记排除项'}</p>)}
+        {!coverage.includedCount && <p>来源未提供对象清单，无法判断完整覆盖范围。</p>}
+      </details>
+    </section>
+    <section className="nw-panel">
+      <SectionTitle title="恢复验证">
+        <StatusBadge status={recovery.status}>{recovery.condition === 'never_verified' ? '从未验证' : statusLabel(recovery.status)}</StatusBadge>
+      </SectionTitle>
+      <p>{recovery.condition === 'never_verified' ? '暂无恢复演练记录，无法确认备份可恢复。'
+        : `已验证 ${recovery.verificationCount} 次，通过 ${recovery.verifiedCount} 次，最近一次 ${formatTime(recovery.lastVerifiedAt, '时间未知')}`}</p>
+    </section>
+  </>
+}
+
+function TaskDetail({ detail, error, loading, windowLabel, executionId }) {
+  if (error) return <InlineError>{error}</InlineError>
+  if (loading || !detail) return <Empty title="正在读取任务详情" state="loading" />
+  const { job, audit, executions } = detail
+  const historical = Boolean(executionId && executionId !== job.latest?.executionId)
+  const record = historical ? executions.find(row => row.executionId === executionId) : job.latest
+  const point = protectionPoint(job)
+  return <>
+    <header className="nw-task-head">
+      <div><h2>{job.name}</h2><StatusBadge status={job.status} /></div>
+      <span>{job.source} → {job.target} · {CATEGORY_LABELS[job.category]}</span>
+      <p><strong>{historical && '当前任务 · '}{reasonOf(job)}</strong>{job.detail && ` · ${job.detail}`}</p>
+      <span>{EVIDENCE_HINTS[job.evidenceLevel]}</span>
+      <div className="nw-task-times">
+        <time>最近观测 {formatTime(job.observedAt, '时间未知')}</time>
+        {job.evidenceLevel !== 'state' && <time>{point?.at ? `最近恢复点 ${formatTime(point.at)}` : '暂无恢复点'}</time>}
+      </div>
+    </header>
+    {detail.truncated && <Alert color="yellow" role="status">执行历史已截断，显示 {detail.returnedCount}/{detail.totalCount} 条。审计仅覆盖已返回的执行记录。</Alert>}
+    <div className="nw-task-detail-grid">
+      <div className="nw-task-reports">
+        <ExecutionRecord job={job} record={record} historical={historical} />
+        <section className="nw-panel">
+          <SectionTitle title="历史记录">{windowLabel} · {executions.length} 条</SectionTitle>
+          {!executions.length ? <Empty title="当前窗口没有记录" /> :
+            <div className="nw-backup-history">{executions.map(row => <div key={row.executionId}>
+              <RecordTime record={row} /><span>{row.error || row.evidence[0]?.summary || formatObjectResult(row, job.evidenceLevel)}</span>
+              <StatusBadge status={row.status} />
+            </div>)}</div>}
+        </section>
+        <details className="nw-panel nw-audit">
+          <summary>审计时间轴 · {audit.length} 条事件</summary>
+          {!audit.length && <Empty title="没有审计事件" />}
+          {audit.map(event => <div key={event.eventId}>
+            <span><strong>{AUDIT_LABELS[event.action] || event.action}</strong> {event.objectId && <code>{event.objectId}</code>}
+              <small>{event.actor} · {formatTime(event.at)} · {event.evidence.length} 条证据</small>
+            </span>
+            <StatusBadge status={event.status} />
+          </div>)}
+        </details>
+      </div>
+      <aside><Policy job={job} /></aside>
+    </div>
+  </>
+}
+
+export function ProtectionPage({ filter, onFilter, protection, loading, error, window, onWindow, onRefresh, selected, onSelect, detail, detailLoading, detailError }) {
+  const [view, setView] = React.useState(selected?.view ?? 'tasks')
+  const origin = React.useRef(null)
+  function open(event, jobId, executionId) {
+    const button = event.currentTarget
+    const content = button.closest('.nw-content')
+    origin.current = { button, content, scrollTop: content.scrollTop }
+    onSelect({ jobId, executionId, view })
+  }
+  React.useLayoutEffect(() => {
+    if (selected && origin.current) origin.current.content.scrollTop = 0
+    if (!selected && origin.current) {
+      const { button, content, scrollTop } = origin.current
+      content.scrollTop = scrollTop
+      button.focus({ preventScroll: true })
+      origin.current = null
+    }
+  }, [selected])
+  return <>
+    {selected && <DetailSection className="nw-page nw-protection-detail-body" aria-label="保护任务详情"
+      backLabel={view === 'tasks' ? '返回任务列表' : '返回时间轴'} onBack={() => onSelect(null)}>
+      <TaskDetail detail={detail?.job.jobId === selected.jobId ? detail : null} executionId={selected.executionId} loading={detailLoading} error={detailError}
+        windowLabel={WINDOWS.find(option => option.value === window).label} />
+    </DetailSection>}
+    <div hidden={Boolean(selected)}>
+      <div className="nw-page nw-protection-page">
+        <WorkspaceHead title="备份与同步" views={<ChoiceGroup aria-label="切换视图" value={view} options={VIEWS} onChange={setView} />}>
+          <RangeControls label="保护时间窗" options={WINDOWS} value={window} onChange={onWindow} loading={loading}
+            onRefresh={onRefresh} refreshLabel="刷新来源" />
+        </WorkspaceHead>
+        {error && <InlineError color={protection ? 'yellow' : 'red'}>{protection ? '部分来源刷新失败' : '备份与同步数据不可用'} · {error}</InlineError>}
+        {!protection ? loading && <Empty title="正在读取保护数据" state="loading" /> : <>
+          {protection.truncated && <Alert color="yellow" role="status">执行历史已截断，显示 {protection.returnedCount}/{protection.totalCount} 条。请缩小时间窗查看完整记录。</Alert>}
+          {view === 'timeline' ? <Timeline entries={protection.timeline} open={open} /> :
+            <TaskList protection={protection} filter={filter} onFilter={onFilter} open={open} />}
+        </>}
+      </div>
+    </div>
+  </>
 }

@@ -1,10 +1,10 @@
 import * as React from 'react'
-import { Badge, Button, Paper, ScrollArea, SegmentedControl, UnstyledButton } from '@mantine/core'
-import { IconArrowLeft, IconChevronRight, IconDatabase, IconRefresh, IconTemperature, IconTimeline, IconX } from '@tabler/icons-react'
-import { Empty, InlineError, WorkspaceHead } from './shared.jsx'
+import { Paper, ScrollArea, UnstyledButton } from '@mantine/core'
+import { IconChevronRight, IconDatabase, IconTemperature, IconTimeline, IconX } from '@tabler/icons-react'
+import { BackButton, Empty, InlineError, RangeControls, StatusBadge, WorkspaceHead } from './shared.jsx'
 import { formatCapacity, workloadTiles, workloadSectionTitle } from '../storage-tiles.js'
 import { diskKey, storageTemperatureHistory, temperaturePlot } from '../storage-history.js'
-import { formatTime, statusColor, formatShortTime } from '../utils.js'
+import { formatTime, formatShortTime } from '../utils.js'
 
 const DURATIONS = [
   { label: '7 天', value: 'week' },
@@ -87,7 +87,7 @@ function DiskDetail({ disk, detail, loading, error, duration, generatedAt, chang
         <h2>{disk.label || disk.deviceName || disk.modelName}</h2>
         <span>{[disk.hostId, disk.label && disk.deviceName, disk.protocol, formatCapacity(disk.capacity)].filter(Boolean).join(' · ')}</span>
       </div>
-      <Badge color={statusColor(diskState(disk, generatedAt))} variant="light">{stateLabel(disk, generatedAt)}</Badge>
+      <StatusBadge status={diskState(disk, generatedAt)}>{stateLabel(disk, generatedAt)}</StatusBadge>
       <UnstyledButton type="button" className="nw-disk-close" aria-label="关闭硬盘详情" onClick={onClose}><IconX size={17} /></UnstyledButton>
     </header>
     <div className="nw-disk-detail-body" ref={body}>
@@ -145,18 +145,15 @@ export function StoragePage({ storage, loading, error, duration, onDuration, onR
   const attention = disks.filter((disk) => diskState(disk, storage.generatedAt) !== 'ok').length
   return <div className={`nw-page nw-storage-page${selected ? ' has-selection' : ''}`}>
     <WorkspaceHead title="硬盘">
-      {selected && <button type="button" className="nw-disk-back" ref={back} onClick={() => onSelect(null)}><IconArrowLeft size={17} />返回硬盘列表</button>}
-      <div className="nw-storage-controls">
-        <SegmentedControl value={duration} onChange={onDuration} aria-label="温度历史范围" data={DURATIONS} />
-        <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={onRefresh} disabled={loading}>刷新</Button>
-      </div>
+      {selected && <BackButton className="nw-disk-back" ref={back} onClick={() => onSelect(null)}>返回硬盘列表</BackButton>}
+      <RangeControls label="温度历史范围" value={duration} options={DURATIONS} onChange={onDuration} onRefresh={onRefresh} loading={loading} />
     </WorkspaceHead>
     {error && <InlineError className="nw-inline-error" title="Scrutiny 数据不可用">{error}</InlineError>}
-    <div className="nw-storage-summary">
+    <div className="nw-metrics nw-storage-summary">
       <div><small>活跃硬盘</small><strong>{storage ? disks.length : '—'}</strong></div>
       <div><small>标称总容量</small><strong>{storage ? formatCapacity(totalCapacity) : '—'}</strong></div>
       <div><small>当前温度</small><strong>{activeTemps.length ? `${Math.min(...activeTemps)}–${Math.max(...activeTemps)}°C` : '—'}</strong></div>
-      <div className={attention ? "tone-warn" : undefined}><small>需关注</small><strong>{storage ? attention : '—'}</strong></div>
+      <div className={attention ? "status-warn" : undefined}><small>需关注</small><strong>{storage ? attention : '—'}</strong></div>
     </div>
     <div className="nw-storage-grid">
       <Paper component="main" className="nw-disk-panel">

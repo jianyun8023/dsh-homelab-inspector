@@ -8,7 +8,6 @@ import {
   Group,
   Modal,
   Paper,
-  SegmentedControl,
   Textarea
 } from '@mantine/core'
 import { deviceList, DEVICE_FILTERS, DEVICE_STATUS, freshnessLabel, statusLabel } from '../devices.js'
@@ -17,27 +16,26 @@ import { focusFirst, haCoreUpdateUrl, isRunFinished } from '../inspection.js'
 import { EventsPanel, HaCoreUpdateLink, RunStatus } from './Inspections.jsx'
 import { PANEL_GROUPS, PANEL_PAGES } from '../panel-routes.js'
 import {
-  IconAlertTriangle,
-  IconArrowBackUp,
   IconClock,
   IconExternalLink,
   IconPlayerPlay,
   IconRefresh,
   IconLayoutSidebarLeftCollapse,
   IconMessageCircle,
-  IconBell, IconCircleCheck, IconCircleX, IconCloud, IconDatabase,
-  IconDevices, IconHelpCircle, IconHistory, IconMapPin, IconSearch,
-  IconSettings, IconShieldOff, IconSitemap, IconWorld,
+  IconBell, IconCloud, IconDatabase,
+  IconDevices, IconHistory, IconMapPin,
+  IconSettings, IconSitemap, IconWorld,
 } from '@tabler/icons-react'
 import { DnsPage } from './Dns.jsx'
 import { ConfigEditor } from './ConfigEditor.jsx'
+import { PROTECTION_FILTERS } from '../protection.js'
 import { ProtectionPage } from './Protection.jsx'
 import { SiteGroups } from './Sites.jsx'
 import { StoragePage } from './Storage.jsx'
-import { Empty, InlineError, NodeList, WorkspaceHead } from './shared.jsx'
+import { ChoiceGroup, DetailSection, Empty, InlineError, NodeList, SearchField, SectionTitle, StatusBadge, StatusFilters, WorkspaceHead } from './shared.jsx'
 import { Topology } from './Topology.jsx'
 import { useNwScheme } from '../theme.js'
-import { formatClock, formatTime, moduleLabel, statusColor, statusRank, shortConfigVersion } from '../utils.js'
+import { formatClock, formatTime, moduleLabel, statusRank, shortConfigVersion } from '../utils.js'
 
 const NAV_ICONS = {
   nodes: IconDevices, overview: IconBell, sites: IconMapPin, topology: IconSitemap, storage: IconDatabase,
@@ -45,9 +43,6 @@ const NAV_ICONS = {
 }
 const VIEW_LABELS = { nodes: '设备列表', sites: '按站点', overview: '未恢复异常' }
 const MORE_GROUPS = PANEL_GROUPS.filter((group) => group.more)
-const FILTER_ICONS = {
-  all: IconDevices, ok: IconCircleCheck, warn: IconAlertTriangle, fail: IconCircleX, unmonitored: IconShieldOff, unknown: IconHelpCircle
-}
 function isRunActive(run) { return run && !isRunFinished(run) }
 
 function ObservabilityStatus({ observability, exploreUrl }) {
@@ -71,8 +66,8 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
   const module = requestedModule ? detail?.modules.includes(requestedModule) && requestedModule : detail?.modules[0]
   const review = focus?.module === module ? focus : undefined
   const results = focusFirst(detail?.latest || [], (item) => item.module === module)
-  return <section className="nw-detail-panel nw-detail-body" aria-label="节点详情">
-    <Button className="nw-detail-back" variant="subtle" size="compact-sm" leftSection={<IconArrowBackUp size={16} />} onClick={onBack}>返回{PANEL_PAGES[backPage]}</Button>
+  return <DetailSection className="nw-detail-panel nw-detail-body" aria-label="节点详情"
+    backLabel={`返回${PANEL_PAGES[backPage]}`} onBack={onBack}>
     <header className="nw-detail-head">
       <DeviceIcon components={detail?.components} />
       <div><h2>{detail?.name || selected}{freshness && <Badge color="gray" variant="light" ml="xs">{freshness}</Badge>}</h2>
@@ -93,7 +88,7 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
     {detailError && <InlineError className="nw-inline-error">{detailError}</InlineError>}
     {detail && <>
       <section className="nw-detail-results">
-        <div className="nw-section-title"><h3>最新巡检结果</h3><span>{detail.latest?.length || 0} 个模块</span></div>
+        <SectionTitle title="最新巡检结果">{detail.latest?.length || 0} 个模块</SectionTitle>
         {!detail.latest?.length && <Empty title="无有效历史">该节点还没有可展示的有效巡检结果。</Empty>}
         {requestedModule && !module && <p className="nw-warn-text">当前设备未绑定 {moduleLabel(requestedModule)}，无法复查该模块。</p>}
         {results.map((result) => {
@@ -102,20 +97,20 @@ function DetailPanel({ selected, focus, detail, detailError, loading, onRun, run
           const updateUrl = !result.error && result.target === detail.id &&
             checks.map((check) => haCoreUpdateUrl(detail, result.module, check.checkId, check.status)).find(Boolean)
           return <Card className={`nw-result status-${result.status}`} key={`${result.module}-${result.runId}`} radius="lg" withBorder>
-            <header><Group gap="xs"><span className="nw-status-dot" /><strong>{moduleLabel(result.module)}</strong><Badge size="xs" color={statusColor(result.status)} variant="light">{DEVICE_STATUS[result.status] || result.status}</Badge>
+            <header><Group gap="xs"><strong>{moduleLabel(result.module)}</strong><StatusBadge status={result.status} />
               <HaCoreUpdateLink href={updateUrl} name={detail.name} />
             </Group><div className="nw-result-audit"><span>run #{result.runId}</span>{result.configVersion && <span title={result.configVersion}>配置 {shortConfigVersion(result.configVersion, 10)}</span>}<span>{formatTime(result.observedAt)}</span></div></header>
             {result.error && <p className="nw-error-text">采集错误：{result.error}</p>}
             {checkId && checkId !== 'target.error' && checks[0]?.checkId !== checkId && <p className="nw-warn-text">本次未返回 {checkId}，无法确认恢复。</p>}
             {!checks.length && <p className="nw-muted">无可用检查项；请查看采集错误或原始输出。</p>}
-            <div className="nw-checks">{checks.map((check) => <Paper component="details" className={`nw-check status-${check.status}`} open={check.checkId === checkId || undefined} data-focus={check.checkId === checkId || undefined} key={check.checkId} radius="md"><summary><Badge className={`nw-check-status status-${check.status}`} size="xs" color={statusColor(check.status)} variant="light">{DEVICE_STATUS[check.status] || check.status}</Badge><span><strong>{check.label}</strong><small>{check.message}</small></span></summary><code>{check.checkId}</code></Paper>)}</div>
+            <div className="nw-checks">{checks.map((check) => <Paper component="details" className={`nw-check status-${check.status}`} open={check.checkId === checkId || undefined} data-focus={check.checkId === checkId || undefined} key={check.checkId} radius="md"><summary><StatusBadge status={check.status} /><span><strong>{check.label}</strong><small>{check.message}</small></span></summary><code>{check.checkId}</code></Paper>)}</div>
             <details className="nw-raw"><summary>原始输出</summary>{result.configVersion && <p>配置版本 {result.configVersion}</p>}{result.rawOutput ? <pre>{result.rawOutput}</pre> : <p>未保留或未采集</p>}</details>
           </Card>
         })}
       </section>
       <ObservabilityStatus observability={detail.observability} exploreUrl={detail.grafanaExploreUrl} />
     </>}
-  </section>
+  </DetailSection>
 }
 
 function NodesPage({ overview, sites, filters, setFilters, onSelect, grouped, views, runButton, error }) {
@@ -124,19 +119,12 @@ function NodesPage({ overview, sites, filters, setFilters, onSelect, grouped, vi
   const reset = () => setFilters(DEVICE_FILTERS)
   return <div className="nw-page nw-nodes-page">
     <WorkspaceHead title={grouped ? '按站点查看设备' : '设备概览'} views={views}>{runButton}</WorkspaceHead>
-    <div className="nw-status-filters" role="group" aria-label="按状态筛选">
-      {Object.entries(FILTER_ICONS).map(([value, Icon]) => {
-        if (value === 'unknown' && !counts.unknown && filters.status !== value) return null
-        return <button key={value} type="button" className={`status-${value}${overview && value !== 'all' && !counts[value] ? ' is-zero' : ''}`} aria-pressed={filters.status === value} disabled={!overview} onClick={() => setFilters({ ...filters, status: value })}>
-          <Icon size={22} stroke={1.8} aria-hidden="true" />
-          <span>{value === 'all' ? '全部' : DEVICE_STATUS[value]}</span>
-          <strong>{overview ? counts[value] : '—'}</strong>
-        </button>
-      })}
-    </div>
+    <StatusFilters icon={IconDevices} loading={!overview} value={filters.status}
+      counts={{ ...counts, unknown: counts.unknown || filters.status === 'unknown' ? counts.unknown : undefined }}
+      onChange={status => setFilters({ ...filters, status })} />
     <Paper component="section" className={grouped ? "nw-grouped-panel" : "nw-main-panel nw-table-panel"}>
       <div className="nw-filters">
-        <label className="nw-search"><IconSearch size={17} /><input type="search" aria-label="搜索设备" placeholder="搜索设备、地址或组件" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} /></label>
+        <SearchField label="搜索设备" placeholder="搜索设备、地址或组件" value={filters.query} onChange={query => setFilters({ ...filters, query })} />
         <select className="nw-select" value={filters.site} onChange={(event) => setFilters({ ...filters, site: event.target.value })} aria-label="按站点筛选">
           <option value="">全部站点</option>
           {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -210,7 +198,7 @@ function ReplayAnomalyList({ anomalies = [], nodes = [] }) {
       {sorted.map((anomaly) => <div key={anomaly.id} className={`nw-event status-${anomaly.lastStatus}`}>
         <span className="nw-event-main">
           <i className="nw-status-mark" aria-hidden="true" />
-          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId} <span>{statusLabel(anomaly.lastStatus)}</span></strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
+          <span className="nw-event-copy"><strong title={`${anomaly.module} · ${anomaly.checkId}`}>{anomaly.module} · {anomaly.checkId} <StatusBadge status={anomaly.lastStatus} /></strong><small>{nodeMap.get(anomaly.target)?.name || anomaly.target}</small><em>run #{anomaly.lastRunId} · 开始于 {formatTime(anomaly.openedAt)}</em></span>
         </span>
       </div>)}
     </div>}
@@ -233,10 +221,8 @@ function TimeMachinePage({ history, historyMeta, loading, error, views, projecti
           <header className="nw-replay-head">
             <div><h2>回放 #{projectionRunId}{runTick ? ` · ${formatTime(runTick.observedAt)}` : ''}</h2></div>
             {projection && <Group gap="xs">
-              <Badge color="green" variant="light">OK {projection.counts?.ok ?? 0}</Badge>
-              <Badge color="yellow" variant="light">WARN {projection.counts?.warn ?? 0}</Badge>
-              <Badge color="red" variant="light">FAIL {projection.counts?.fail ?? 0}</Badge>
-              {projection.counts?.unmonitored > 0 && <Badge color="gray" variant="light">未覆盖 {projection.counts.unmonitored}</Badge>}
+              {['ok', 'warn', 'fail', 'unmonitored'].map(status => status !== 'unmonitored' || projection.counts?.[status] > 0
+                ? <StatusBadge key={status} status={status}>{statusLabel(status)} {projection.counts?.[status] ?? 0}</StatusBadge> : null)}
             </Group>}
             <Button variant="default" onClick={onExitRun}>退出回放</Button>
           </header>
@@ -265,9 +251,14 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   const [submitting, setSubmitting] = React.useState(false)
   const [dismissedRun, setDismissedRun] = React.useState(null)
   const pending = data?.anomalies?.filter((event) => !event.acknowledged).length
+  const contentRef = React.useRef(null)
+  const nodeOrigin = React.useRef(null)
   const setSelected = (id, event) => {
     setEventFocus(event)
-    if (page !== 'node') setBackPage(page)
+    if (page !== 'node') {
+      setBackPage(page)
+      nodeOrigin.current = { page, key: event?.id ?? id, scrollTop: contentRef.current.scrollTop }
+    }
     onOpen('node', id)
   }
   const [detail, setDetail] = React.useState(null)
@@ -281,21 +272,28 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   const [detailRevision, setDetailRevision] = React.useState(0)
   const [storageDuration, setStorageDuration] = React.useState('week')
   const [selectedDisk, setSelectedDisk] = React.useState(null)
-  const [protectionFilter, setProtectionFilter] = React.useState('all')
+  const [protectionFilter, setProtectionFilter] = React.useState(PROTECTION_FILTERS)
   const [protectionWindow, setProtectionWindow] = React.useState('24h')
   const [selectedProtection, setSelectedProtection] = React.useState(null)
   const [dnsDetails, setDnsDetails] = React.useState(null)
   const handledRunRef = React.useRef(null)
-  const contentRef = React.useRef(null)
 
-  React.useEffect(() => { contentRef.current.scrollTop = 0 }, [page, target])
+  // 节点详情会卸载原列表，返回时按稳定的设备或异常 id 找回触发行。
+  React.useLayoutEffect(() => {
+    const content = contentRef.current
+    const origin = nodeOrigin.current
+    const row = page === origin?.page && content.querySelector(`[data-node-link="${CSS.escape(origin.key)}"]`)
+    content.scrollTop = row ? origin.scrollTop : 0
+    if (row) row.focus({ preventScroll: true })
+    if (page !== 'node') nodeOrigin.current = null
+  }, [page, target])
   React.useEffect(() => visible ? projection.start() : undefined, [projection, visible])
   React.useEffect(() => { if (page === 'time') void projection.loadHistory({ limit: 80 }) }, [page, projection])
   React.useEffect(() => { if (page === 'storage') void projection.loadStorage(storageDuration) }, [page, storageDuration, projection])
   React.useEffect(() => { if (page === 'protection') void projection.loadProtection(protectionWindow) }, [page, protectionWindow, projection])
   React.useEffect(() => {
     if (page !== 'protection' || !selectedProtection) return
-    void projection.loadProtectionDetail(selectedProtection, protectionWindow)
+    void projection.loadProtectionDetail(selectedProtection.jobId, protectionWindow)
   }, [page, protectionWindow, selectedProtection, projection])
   React.useEffect(() => {
     if (page === 'storage' && selectedDisk) void projection.loadStorageDevice(selectedDisk.source, selectedDisk.id)
@@ -367,21 +365,15 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
   }, [projection])
 
   const currentGroup = PANEL_GROUPS.find((group) => group.pages.includes(page === 'node' ? backPage : page))
-  const views = currentGroup?.pages.length > 1 && <div className="nw-view-switch" role="group" aria-label="切换视图">
-    {currentGroup.pages.map((key) => {
-      const Icon = NAV_ICONS[key]
-      return <button type="button" key={key} aria-pressed={page === key} onClick={() => onOpen(key)}>
-        <Icon size={16} aria-hidden="true" />{VIEW_LABELS[key] || PANEL_PAGES[key]}
-      </button>
-    })}
-  </div>
+  const views = currentGroup?.pages.length > 1 && <ChoiceGroup aria-label="切换视图" value={page} onChange={key => onOpen(key)}
+    options={currentGroup.pages.map(key => ({ value: key, label: VIEW_LABELS[key] || PANEL_PAGES[key], icon: NAV_ICONS[key] }))} />
   const runButton = <Button className="nw-primary" size="sm" leftSection={<IconPlayerPlay size={16} />}
     onClick={() => run(null, null)} disabled={runActive || !data}>{runActive ? '巡检进行中' : '全量只读巡检'}</Button>
 
   return <div className="nw-cockpit" data-demo={demoMode ? 'true' : 'false'} data-nw-scheme={scheme}>
     <header className="nw-panel-toolbar">
       <div><ActionIcon variant="subtle" color="gray" aria-label="切换 DSH 侧栏" onClick={onToggleSidebar}><IconLayoutSidebarLeftCollapse size={18} /></ActionIcon><strong>巢巡</strong>{demoMode && <Badge className="nw-demo-badge" color="yellow" variant="light">DEMO</Badge>}</div>
-      <div><small title={data?.generatedAt ? formatTime(data.generatedAt) : undefined}>{data?.generatedAt ? `刷新于 ${formatClock(data.generatedAt)}` : '等待当前投影'}</small><ActionIcon variant="subtle" color="gray" aria-label="刷新当前状态" onClick={refresh}><IconRefresh size={17} /></ActionIcon><Button variant="subtle" color="gray" size="compact-sm" onClick={onBackToChat}>返回对话</Button></div>
+      <div><small title={data?.generatedAt ? formatTime(data.generatedAt) : undefined}>{data?.generatedAt ? `设备状态 ${formatClock(data.generatedAt)}` : '等待当前投影'}</small><ActionIcon variant="subtle" color="gray" aria-label="刷新设备状态" title="刷新设备状态" onClick={refresh}><IconRefresh size={17} /></ActionIcon><Button variant="subtle" color="gray" size="compact-sm" onClick={onBackToChat}>返回对话</Button></div>
     </header>
     <nav className="nw-workbench-nav" aria-label="巢巡内容">
       {PANEL_GROUPS.map((group) => {
@@ -431,7 +423,11 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
             try { await onAnalyze(value, review) } catch (cause) { setNotice(cause.message) } finally { setAnalyzing(false) }
           }} />
       </div>}
-      {page === 'protection' && <ProtectionPage filter={protectionFilter} onFilter={setProtectionFilter} protection={protection} loading={protectionLoading} error={protectionError} window={protectionWindow} onWindow={(value) => { setProtectionWindow(value); setSelectedProtection(null) }} onRefresh={() => projection.loadProtection(protectionWindow, true)} selected={selectedProtection} onSelect={setSelectedProtection} detail={protectionDetail} detailLoading={protectionDetailLoading} detailError={protectionDetailError} onCloseDetail={() => setSelectedProtection(null)} />}
+      {page === 'protection' && <ProtectionPage filter={protectionFilter} onFilter={setProtectionFilter}
+        protection={protection} loading={protectionLoading} error={protectionError} window={protectionWindow}
+        onWindow={setProtectionWindow} onRefresh={() => projection.loadProtection(protectionWindow, true)}
+        selected={selectedProtection} onSelect={setSelectedProtection} detail={protectionDetail}
+        detailLoading={protectionDetailLoading} detailError={protectionDetailError} />}
       {page === 'storage' && <StoragePage storage={storage} loading={storageLoading} error={storageError}
         duration={storageDuration} onDuration={setStorageDuration} selection={selectedDisk} onSelect={setSelectedDisk}
         detail={storageDetail} detailLoading={storageDetailLoading} detailError={storageDetailError}
@@ -453,9 +449,9 @@ export function Cockpit({ projection, demoMode, page, target, visible = true, on
     <Modal opened={Boolean(ackCandidate)} onClose={() => !ackBusy && setAckCandidate(null)} title="暂不处理该异常" centered withinPortal={false} aria-label="确认异常" styles={{ inner: { position: 'absolute', width: '100%', inset: 0 }, content: { maxHeight: '100%' } }} overlayProps={{ style: { position: 'absolute', inset: 0 } }}>
       {ackCandidate && <div className="nw-ack-form">
         <p className="nw-ack-target"><strong>{data?.nodes.find((node) => node.id === ackCandidate.target)?.name || ackCandidate.target} · {ackCandidate.checkId}</strong><small>此操作只标记待处理状态。到期时若异常仍未恢复，将再次提醒。</small></p>
-        <SegmentedControl fullWidth value={ackDuration} onChange={setAckDuration} data={[{ label: '7 天', value: '7d' }, { label: '30 天', value: '30d' }, { label: '永久', value: 'forever' }]} aria-label="确认期限" />
+        <ChoiceGroup value={ackDuration} onChange={setAckDuration} options={[{ label: '7 天', value: '7d' }, { label: '30 天', value: '30d' }, { label: '永久', value: 'forever' }]} aria-label="确认期限" />
         <Textarea label="备注（可选）" placeholder="例如：已知设备下电，等待备件" value={ackNote} onChange={(event) => setAckNote(event.currentTarget.value)} maxLength={200} autosize minRows={2} />
-        <Group justify="flex-end"><Button variant="default" disabled={ackBusy} onClick={() => setAckCandidate(null)}>取消</Button><Button loading={ackBusy} onClick={confirmAck}>确认暂不处理</Button></Group>
+        <Group justify="flex-end"><Button variant="default" disabled={ackBusy} onClick={() => setAckCandidate(null)}>取消</Button><Button className="nw-primary" loading={ackBusy} onClick={confirmAck}>确认暂不处理</Button></Group>
       </div>}
     </Modal>
   </div>

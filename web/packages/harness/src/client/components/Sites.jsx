@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { Badge, Group, Paper } from '@mantine/core'
-import { NodeList } from './shared.jsx'
+import { Group, Paper } from '@mantine/core'
+import { DEVICE_STATUS } from '../devices.js'
+import { NodeList, StatusBadge } from './shared.jsx'
 import { groupNodesBySite } from '../sites.js'
 
 export function SiteGroups({ nodes, sites, onSelect }) {
@@ -10,12 +11,8 @@ export function SiteGroups({ nodes, sites, onSelect }) {
         <header className="nw-site-head">
           <div className="nw-site-title"><strong>{site.name}</strong><small>{site.nodes.length} 台设备</small></div>
           <Group gap="xs" className="nw-site-counts">
-            {site.counts.ok > 0 && <Badge color="green" variant="light">正常 {site.counts.ok}</Badge>}
-            {site.counts.warn > 0 && <Badge color="yellow" variant="light">警告 {site.counts.warn}</Badge>}
-            {site.counts.fail > 0 && <Badge color="red" variant="light">失败 {site.counts.fail}</Badge>}
-            {site.counts.unknown > 0 && <Badge color="gray" variant="light">未知 {site.counts.unknown}</Badge>}
-            {site.counts.unmonitored > 0 && <Badge color="gray" variant="light">未覆盖 {site.counts.unmonitored}</Badge>}
-            {site.counts.stale > 0 && <Badge color="gray" variant="light">过期或缺失 {site.counts.stale}</Badge>}
+            {Object.entries({ ...DEVICE_STATUS, stale: '过期或缺失' }).map(([status, label]) => site.counts[status] > 0 &&
+              <StatusBadge key={status} status={status}>{label} {site.counts[status]}</StatusBadge>)}
           </Group>
         </header>
         <NodeList nodes={site.nodes} onSelect={onSelect} empty="该站点暂无节点投影" />

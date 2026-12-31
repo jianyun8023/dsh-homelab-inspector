@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Button, Group } from '@mantine/core'
+import { BackButton, ChoiceGroup } from './shared.jsx'
 import { freshnessLabel, statusLabel } from '../devices.js'
 import { formatTime } from '../utils.js'
 import { COMPONENTS, componentById } from '../../registry/components.js'
@@ -28,7 +29,7 @@ const sectionOf = type => type === 'job' ? 2 : type === 'service' || type === 'c
 
 function Action({ children, primary, danger, ...props }) {
   return <Button size="compact-sm" variant={primary ? 'filled' : 'default'} color={danger ? 'red' : undefined}
-    className={danger ? 'nw-cw-danger' : undefined} {...props}>{children}</Button>
+    className={danger ? 'nw-cw-danger' : primary ? 'nw-primary' : undefined} {...props}>{children}</Button>
 }
 
 function Field({ label, aria, path, value, options, onChange, type = 'text', min, max, placeholder, disabled, hint }) {
@@ -464,9 +465,8 @@ function ResourceDetail({ model, type, row, index, evidence, onInspect, forms, c
   }
   return <article className="nw-cw-stack" data-path={path}>
     <header><small>{TITLES[type]} / {idOf(row)}</small><h3>{titleOf(row)}</h3></header>
-    {tabs.length > 0 && <div className="nw-cw-tabs">
-      {tabs.map(label => <button type="button" key={label} aria-pressed={current === label} onClick={() => setTab(label)}>{label}</button>)}
-    </div>}
+    {tabs.length > 0 && <ChoiceGroup aria-label="配置详情" variant="tabs" value={current} onChange={setTab}
+      options={tabs.map(label => ({ value: label, label }))} />}
     {current === '概览' && <>
       <Identity type={type} row={row} path={path} disabled={Boolean(idOf(row))} edit={edit} />
       {type === 'site' && <>
@@ -671,9 +671,10 @@ export function ConfigWorkspace({ model, evidence, onInspect, forms = [], onEdit
         back()
       }
     }}>
-      <nav className="nw-cw-tabs" aria-label="配置分区">
-        {SECTIONS.map((label, i) => <button key={label} type="button" aria-pressed={i === page}
-          disabled={Boolean(wizard)} onClick={() => { setPage(i); choose(null); setTrail([]) }}>{label}</button>)}
+      <nav aria-label="配置分区">
+        <ChoiceGroup aria-label="选择资源类型" variant="tabs" value={page}
+          options={SECTIONS.map((label, value) => ({ label, value, disabled: Boolean(wizard) }))}
+          onChange={value => { setPage(value); choose(null); setTrail([]) }} />
       </nav>
       <div className="nw-cw-content" data-active={active}>
         <fieldset className="nw-cw-rail" disabled={Boolean(wizard)}>
@@ -682,7 +683,7 @@ export function ConfigWorkspace({ model, evidence, onInspect, forms = [], onEdit
             filters={filters[page] || {}} filter={(key, value) => setFilters({ ...filters, [page]: { ...filters[page], [key]: value } })} />
         </fieldset>
         <div className="nw-cw-detail" ref={detail} tabIndex={-1}>
-          {active && !wizard && !removing && <Action onClick={back}>{trail.length ? '返回上一级' : '返回列表'}</Action>}
+          {active && !wizard && !removing && <BackButton onClick={back}>{trail.length ? '返回上一级' : '返回列表'}</BackButton>}
           {wizard ? <Wizard {...wizard} model={model} forms={forms} capabilities={capabilities} dataSources={dataSources} close={back}
             finish={(next, target) => { onEdit(next); open(target) }} />
             : !selected ? <div className="nw-cw-empty">
